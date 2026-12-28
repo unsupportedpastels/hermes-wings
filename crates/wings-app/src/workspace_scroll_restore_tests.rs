@@ -5,6 +5,7 @@ use super::super::tests::{
 use crate::install_test_guards;
 use crate::workspace::{ConnectionMode, WingsWorkspace};
 use gpui::{TestAppContext, VisualTestContext, point, px};
+use wings_shell::model::NavDestination;
 use wings_transcript::model::{MessageRole, TranscriptMessage};
 
 fn chat(id: &str, count: usize) -> Vec<TranscriptMessage> {
@@ -75,6 +76,27 @@ fn switching_back_restores_the_visible_reply_after_new_output(cx: &mut TestAppCo
     settle(&mut v);
     let (max_a, at_a) = scroll_pos(&w, &v);
     assert!(at_a > -max_a + px(900.0));
+    assert!((top_of(&w, &v, &id) - y).abs() <= 1.0);
+}
+
+#[gpui::test]
+fn escape_from_settings_returns_to_the_reading_place(cx: &mut TestAppContext) {
+    let (w, mut v, id, y) = open_at(cx, 900.0);
+    let nav = |v: &mut VisualTestContext, escape: bool| {
+        w.update(v, |ws, w, cx| {
+            if escape {
+                crate::page_focus::escape(ws, w, cx);
+            } else {
+                ws.navigate_to(NavDestination::Settings, std::time::Instant::now(), w, cx);
+            }
+            ws.shell.active_nav
+        })
+        .unwrap()
+    };
+    assert_eq!(nav(&mut v, false), NavDestination::Settings);
+    settle(&mut v);
+    assert_eq!(nav(&mut v, true), NavDestination::Chats);
+    settle(&mut v);
     assert!((top_of(&w, &v, &id) - y).abs() <= 1.0);
 }
 

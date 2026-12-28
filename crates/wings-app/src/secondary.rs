@@ -115,6 +115,7 @@ pub struct SecondarySurfaceHost {
     idle_generation: u64,
     ahead: ahead::Ahead,
     pub(crate) reveal: reveal::RevealGate,
+    pub(crate) page_focus: crate::page_focus::PageFocus,
 }
 impl Default for SecondarySurfaceHost {
     fn default() -> Self {
@@ -160,6 +161,7 @@ impl SecondarySurfaceHost {
             idle_generation: 0,
             ahead: Default::default(),
             reveal: Default::default(),
+            page_focus: Default::default(),
         }
     }
     pub(crate) fn owns_slot(&self, cx: &App) -> bool {
@@ -696,8 +698,10 @@ impl SecondarySurfaceHost {
                 );
             reveal::wrap_with_veil(slot, self.reveal.is_veiled(), resolved)
         } else if owns && count > 0 && !has_note {
-            div()
-                .debug_selector(|| "portal-secondary-hosted".to_owned())
+            let slot = div();
+            #[cfg(test)]
+            let slot = self.page_focus.track(slot);
+            slot.debug_selector(|| "portal-secondary-hosted".to_owned())
                 .relative()
                 .flex_1()
                 .min_w_0()
@@ -760,6 +764,3 @@ pub(crate) mod reveal;
 #[cfg(test)]
 #[path = "secondary_tests.rs"]
 mod tests;
-#[cfg(test)]
-#[path = "secondary_page_tests.rs"]
-mod page_tests;

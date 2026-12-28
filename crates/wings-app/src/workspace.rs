@@ -666,6 +666,7 @@ impl Render for WingsWorkspace {
         self.sync_notifications(None);
         crate::status_menu::sync(self, cx);
         crate::menu_gate::sync_focus(self, window, cx);
+        crate::page_focus::sync(self, window, cx);
         crate::live_client::stream_gate::catch_up(self, window, cx);
         let theme = self.theme;
         crate::backdrop::sync_window(&theme, window, cx);

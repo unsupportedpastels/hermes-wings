@@ -208,6 +208,11 @@ fn capture_key_up(ws: &mut Ws, event: &KeyUpEvent, _: &mut Window, _: &mut Cx<'_
     }
 }
 
+/// Drops the held presses whose release may go to a web page.
+pub(crate) fn forget_presses(ws: &mut Ws) {
+    ws.live.menu_focus.return_stack.press_origins.clear();
+}
+
 #[derive(Default)]
 pub(crate) struct FocusReturnStack {
     prev_mask: u128,

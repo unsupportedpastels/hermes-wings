@@ -316,7 +316,8 @@ impl WingsWorkspace {
                 }
                 self.navigate_to(NavDestination::Chats, Instant::now(), window, cx);
             }
-            F::Escape {} | F::CloseRequested { .. } => {
+            F::Escape {} => crate::page_focus::escape(self, window, cx),
+            F::CloseRequested { .. } => {
                 self.navigate_to(NavDestination::Chats, Instant::now(), window, cx);
             }
             F::Toast {

@@ -575,11 +575,6 @@ if (typeof window.addEventListener === "function") {
     }
     if (inspectRouteChange(rawHash) && B.hideChrome && lastRoute && lastRoute !== "/") { applyHash(lastRoute, true, true); }
   });
-  origAdd("keydown", function (ev) {
-    if (!ev || ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) { return; }
-    ev.preventDefault();
-    if (!ev.repeat && !unsavedText()) { sendEvt("guest.escapeUnhandled", {}); }
-  });
 }
 
 var pendingFonts = null, fontRetryBound = false;

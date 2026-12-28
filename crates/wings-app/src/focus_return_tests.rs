@@ -36,6 +36,8 @@ mod scenarios;
 
 #[path = "keyboard_matrix_tests.rs"]
 mod keyboard_matrix;
+#[path = "page_focus_tests.rs"]
+mod page_focus;
 
 pub(super) const PNG_1X1: &[u8] = &[
     137, 80, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0, 0,

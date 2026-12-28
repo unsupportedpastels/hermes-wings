@@ -83,20 +83,6 @@ impl WingsWorkspace {
             NavDestination::Settings
         };
         self.navigate_to(dest, Instant::now(), window, cx);
-        if dest == NavDestination::Settings {
-            // The chat's focused editor just left the dispatch tree. Give the page
-            // first refusal on Escape; the fallback card has no native view.
-            if self.secondary.last_note.is_none()
-                && let Some(view) = self
-                    .secondary
-                    .with_host(cx, |h| h.native_view().cloned())
-                    .flatten()
-            {
-                window.focus(&view.focus_handle(cx), cx);
-            } else {
-                self.restore_root_focus(Some(window), cx);
-            }
-        }
     }
     /// Handles global keyboard shortcuts and active overlay/search text entry.
     pub fn handle_key_down(
@@ -481,7 +467,9 @@ impl WingsWorkspace {
         if crate::workspace::stage_pill::menu::dismiss(self, cx) {
             return true;
         }
-        if self.shell.active_nav.is_native() && self.dismiss_inline_preview(cx) {
+        // What the chat still holds behind a page is not on screen, and stays.
+        let chat_shown = self.shell.active_nav.is_native();
+        if chat_shown && self.dismiss_inline_preview(cx) {
             return true;
         }
         if self.shell.command_palette_open {
@@ -519,8 +507,8 @@ impl WingsWorkspace {
             self.workspace.sidebar.escape_search();
         } else if self.voice.capturing() {
             crate::voice_ctrl::cancel_dictation(self, cx);
-        } else if sel::dismiss(self) || self.subagent_hover.clear() {
-        } else if self.workspace.transcript.active_hover != LinkHoverState::None {
+        } else if chat_shown && (sel::dismiss(self) || self.subagent_hover.clear()) {
+        } else if chat_shown && self.workspace.transcript.active_hover != LinkHoverState::None {
             self.hover_ctrl.cancel();
             self.workspace.transcript.clear_hover();
         } else if self.shell.active_nav == NavDestination::Chats
@@ -550,7 +538,12 @@ impl WingsWorkspace {
         cx.notify();
         true
     }
-    fn handle_escape(&mut self, is_held: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn handle_escape(
+        &mut self,
+        is_held: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if crate::menu_gate::dismiss_window_menus(window, cx) {
             crate::menu_gate::restore_focus_if_clear(self, window, cx);
             cx.notify();

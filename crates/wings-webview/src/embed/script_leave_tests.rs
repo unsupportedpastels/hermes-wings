@@ -66,9 +66,7 @@ for (const search of [{ type: "search" }, { closest: () => ({}) }, { getAttribut
 console.log("leave ok");
 "###;
 
-#[test]
-fn page_holds_only_real_unsaved_work() {
-    let source = format!("{HARNESS}\n{LEAVE_PAGE_JS}\n{CHECKS}");
+fn run_node(source: &str) {
     let Ok(out) = Command::new("node")
         .arg("-e")
         .arg(source)
@@ -81,4 +79,59 @@ fn page_holds_only_real_unsaved_work() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{err}");
     assert!(String::from_utf8_lossy(&out.stdout).contains("leave ok"));
+}
+
+#[test]
+fn page_holds_only_real_unsaved_work() {
+    run_node(&format!("{HARNESS}\n{LEAVE_PAGE_JS}\n{CHECKS}"));
+}
+
+const ESCAPE_CHECKS: &str = r###"
+let field1 = null;
+Object.defineProperty(document, "activeElement", { get: () => field1 });
+const el = (is, over) => field(Object.assign({ matches: s => s.split(", ").includes(is) }, over));
+// The page's own listener on the window comes later, as in Desktop, and claims what reaches it.
+let reached = 0;
+page.addEventListener("keydown", ev => { if (!ev.defaultPrevented) { reached += 1; ev.preventDefault(); } });
+function press(over, target) {
+  const ev = new Event("keydown", { cancelable: true });
+  Object.assign(ev, { key: "Escape" }, over);
+  Object.defineProperty(ev, "target", { value: target || field({ matches: () => false }) });
+  sent = 0; reached = 0;
+  page.dispatchEvent(ev);
+  return [sent, reached];
+}
+assert.deepEqual(press(), [1, 0]);
+assert.deepEqual(press({ repeat: true }), [0, 0], "held: leaves once, and is still claimed");
+assert.deepEqual(press({ key: "a" }), [0, 1]);
+assert.deepEqual(press({ isComposing: true }), [0, 1]);
+assert.deepEqual(press({ keyCode: 229 }), [0, 1]);
+
+const name = el("input", { value: "old" });
+field1 = name;
+assert.deepEqual(press({}, name), [1, 0], "focused, not edited");
+type(name, "new"); assert.deepEqual(press({}, name), [0, 0], "in the middle of an edit");
+field1 = null; assert.deepEqual(press(), [1, 0], "the edit is kept and no longer in hand");
+field1 = name; type(name, "old"); assert.deepEqual(press({}, name), [1, 0], "put back");
+
+const list = el("[role=combobox][aria-expanded=true]:not([cmdk-input])");
+assert.deepEqual(press({}, list), [0, 0], "its list is open");
+const search = el("input[type=search]", { value: "q" });
+assert.deepEqual(press({}, search), [0, 1], "the search empties first");
+search.value = ""; assert.deepEqual(press({}, search), [1, 0]);
+sheet = {}; assert.deepEqual(press(), [0, 1], "the sheet closes first");
+console.log("leave ok");
+"###;
+
+#[test]
+fn escape_leaves_the_page_once_and_only_when_nothing_in_it_needs_the_key() {
+    let window = r###"
+const page = new EventTarget();
+var origAdd = page.addEventListener.bind(page), sent = 0, sheet = null;
+document.querySelector = () => sheet;
+function sendEvt(type) { if (type === "guest.escapeUnhandled") { sent += 1; } }
+"###;
+    run_node(&format!(
+        "{HARNESS}\n{window}\n{LEAVE_PAGE_JS}\n{ESCAPE_CHECKS}"
+    ));
 }

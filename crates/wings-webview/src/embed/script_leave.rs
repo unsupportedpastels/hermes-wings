@@ -1,4 +1,5 @@
-//! Tells the host whether a hidden page still holds something the user would lose.
+//! Leaving a page: when Escape does, and whether a hidden page still holds something the user
+//! would lose.
 //!
 //! A `beforeunload` listener alone says nothing: Desktop registers several that only save caches,
 //! one of them on every page. So the listeners are asked, the way a browser asks them, and text the
@@ -36,6 +37,25 @@ function unsavedText() {
   return found;
 }
 
+// Escape does not leave a field in the middle of an edit.
+function editingText() {
+  var el = document.activeElement;
+  return Boolean(typedFields && el && typedFields.has(el) && fieldText(el) !== textBefore.get(el));
+}
+
+// A drop-down that is open under its field closes on Escape without claiming the key. The command
+// lists always say they are open.
+function listOpen(el) {
+  return Boolean(el && typeof el.matches === "function" && el.matches("[role=combobox][aria-expanded=true]:not([cmdk-input])"));
+}
+
+// What the page closes or clears later in the same press: a sheet and the connections search listen
+// on the window, and a search field empties itself as the key's default action.
+function pageTakesEscape(el) {
+  if (document.querySelector("[data-slot=sheet-scrim]")) { return true; }
+  return Boolean(el && el.value && typeof el.matches === "function" && el.matches("input[type=search], .conn-search input"));
+}
+
 // A write that went through saved every typed text it carried.
 function textWasSaved(body) {
   if (!typedFields || !typedFields.size || body == null) { return; }
@@ -58,6 +78,20 @@ if (textBefore && typeof document !== "undefined" && typeof document.addEventLis
     if (!textBefore.has(el)) { textBefore.set(el, ""); }
     typedFields.set(el, fieldText(el));
   }, true);
+}
+
+// First among the page's listeners on the window: Desktop's page overlay claims Escape there and
+// stays, because its pages cover nothing to go back to.
+if (typeof origAdd === "function") {
+  // Looked at before the page's own handlers, which may close the field or its list.
+  var escapeKept = false;
+  origAdd("keydown", function (ev) { if (ev && ev.key === "Escape") { escapeKept = editingText() || listOpen(ev.target); } }, true);
+  origAdd("keydown", function (ev) {
+    if (!ev || ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229 || pageTakesEscape(ev.target)) { return; }
+    // Claimed, or the web view hands the same press on to the window and so to the chat.
+    ev.preventDefault();
+    if (!ev.repeat && !escapeKept) { sendEvt("guest.escapeUnhandled", {}); }
+  });
 }
 
 function unloadRefused() {

@@ -91,6 +91,7 @@ mod notice_actions;
 mod notif_items;
 mod open_failed;
 mod page_calls;
+mod page_focus;
 mod page_log;
 mod palette;
 mod pictures;
