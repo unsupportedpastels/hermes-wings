@@ -50,6 +50,8 @@ mod fit_tests;
 #[cfg(test)]
 mod freshness_tests;
 #[cfg(test)]
+mod held_turn_tests;
+#[cfg(test)]
 mod older_tests;
 mod output;
 pub mod scheduled_report;

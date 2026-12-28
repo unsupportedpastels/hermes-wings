@@ -1,7 +1,8 @@
 //! Live-turn retention, snapshot/tail turn preservation, and mid-turn deduplication for `History`.
 #[path = "same_turn_tool.rs"]
 mod same_turn_tool;
-use self::same_turn_tool::TurnMatch;
+pub(super) use self::same_turn_tool::drop_rows_before_page;
+use self::same_turn_tool::{TurnMatch, take_over};
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -664,7 +665,7 @@ pub(super) fn dedupe_mid_turn_rows_with_superseded(
     let tool_idx = ToolIndex::build(page_rows, turn_start);
     let mut persisted_tools: HashMap<String, usize> = HashMap::new();
     let mut persisted_assistants: HashSet<String> = HashSet::new();
-    let mut persisted_reasonings: HashSet<String> = HashSet::new();
+    let mut persisted_reasonings: HashMap<String, usize> = HashMap::new();
     let mut reasoning_pos = BTreeSet::new();
     for (rel, r) in page_rows[turn_start..].iter().enumerate() {
         let abs = turn_start + rel;
@@ -681,12 +682,12 @@ pub(super) fn dedupe_mid_turn_rows_with_superseded(
             reasoning_pos.insert(abs);
             let t = r.text.trim();
             if !t.is_empty() {
-                persisted_reasonings.insert(t.to_owned());
+                persisted_reasonings.insert(t.to_owned(), abs);
             }
         }
     }
     let mut drop_indices = Vec::new();
-    let mut tool_transfers: Vec<(usize, Option<u64>, Option<String>)> = Vec::new();
+    let mut taken_over: Vec<(usize, usize)> = Vec::new();
     let mut anchored_reasonings: Vec<(Option<String>, String, Vec<usize>)> = Vec::new();
     let mut pending_reasonings: Vec<usize> = Vec::new();
     let mut prev_matched_tool: Option<String> = None;
@@ -705,10 +706,7 @@ pub(super) fn dedupe_mid_turn_rows_with_superseded(
             .filter(|id| persisted_tools.contains_key(*id))
             .map(str::to_owned);
         let dup_tool = if let Some(ref id) = matched_tool_id {
-            let p_idx = persisted_tools[id];
-            if let Some(lt) = live_row.tool.as_ref() {
-                tool_transfers.push((p_idx, lt.duration_ms, lt.inline_diff.clone()));
-            }
+            taken_over.push((abs, persisted_tools[id]));
             if !pending_reasonings.is_empty() && !suppressed_reasoning {
                 anchored_reasonings.push((
                     prev_matched_tool.clone(),
@@ -731,7 +729,10 @@ pub(super) fn dedupe_mid_turn_rows_with_superseded(
             && !live_row.streaming
             && live_row.durable.is_none()
             && !trimmed.is_empty()
-            && persisted_reasonings.contains(trimmed);
+            && persisted_reasonings.contains_key(trimmed);
+        if dup_reasoning {
+            taken_over.push((abs, persisted_reasonings[trimmed]));
+        }
         if dup_durable || superseded_durable || dup_tool || dup_assistant || dup_reasoning {
             drop_indices.push(abs);
         } else if live_row.role == "reasoning"
@@ -744,8 +745,8 @@ pub(super) fn dedupe_mid_turn_rows_with_superseded(
             pending_reasonings.clear();
         }
     }
-    for (p_idx, dur, diff) in tool_transfers {
-        transfer_tool_meta(&mut page_rows[p_idx], dur, diff.as_deref());
+    for (live, stored) in taken_over {
+        take_over(&chat.rows[live], &mut page_rows[stored]);
     }
     let mut ins_reasoning_gaps = BTreeSet::new();
     let mut pending: BTreeMap<usize, Vec<Row>> = BTreeMap::new();
@@ -766,7 +767,7 @@ pub(super) fn dedupe_mid_turn_rows_with_superseded(
         let mut moved = Vec::new();
         for ri in r_indices {
             let trimmed = chat.rows[ri].text.trim().to_owned();
-            if persisted_reasonings.insert(trimmed) {
+            if persisted_reasonings.insert(trimmed, seg_hi).is_none() {
                 let mut cloned = chat.rows[ri].clone();
                 cloned.streaming = false;
                 moved.push(cloned);

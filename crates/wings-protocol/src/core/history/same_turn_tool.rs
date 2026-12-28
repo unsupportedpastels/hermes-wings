@@ -8,6 +8,58 @@ pub(super) enum TurnMatch {
     Confirmed,
 }
 
+/// The stored copy of a row seen live takes its place: it stays the same row on screen and keeps
+/// what the gateway does not store. A page can start behind the call its result belongs to; the
+/// live row then knows more.
+pub(super) fn take_over(live: &Row, stored: &mut Row) {
+    stored.key = live.key;
+    if stored.role == "reasoning" {
+        stored.duration_ms = stored.duration_ms.or(live.duration_ms);
+    }
+    let Some(tool) = live.tool.as_ref() else {
+        return;
+    };
+    let known = tool.args_json.as_deref().is_some_and(|a| a != "{}");
+    if !stored.paired && known && tool.result_json.is_some() {
+        stored.tool_name.clone_from(&live.tool_name);
+        stored.text.clone_from(&live.text);
+        stored.tool = Some(tool.clone());
+        (stored.preview, stored.paired) = (None, true);
+        return;
+    }
+    super::transfer_tool_meta(stored, tool.duration_ms, tool.inline_diff.as_deref());
+}
+
+/// A page that starts inside the running turn holds the newer part of its live rows. The rows
+/// before its first call are stored too and come with the older pages, so they leave with their
+/// copies; otherwise they would follow the page that they come before.
+pub(in crate::core::history) fn drop_rows_before_page(
+    chat: &mut Chat,
+    live_start: usize,
+    page: &[Row],
+) -> bool {
+    if page
+        .iter()
+        .any(|r| Chat::is_turn_start(r) || r.display_kind.is_some())
+    {
+        return false;
+    }
+    let call = |r: &Row| {
+        let id = (r.role == "tool").then(|| super::merge::row_tool_call_id(r));
+        id.flatten().map(str::to_owned)
+    };
+    let stored: std::collections::HashSet<_> = page.iter().filter_map(call).collect();
+    let live = chat.rows.get(live_start..).unwrap_or_default();
+    let Some(first) = live
+        .iter()
+        .position(|r| call(r).is_some_and(|id| stored.contains(&id)))
+    else {
+        return false;
+    };
+    super::remove_rows_batch(chat, (live_start..live_start + first).collect());
+    true
+}
+
 impl TurnMatch {
     pub(super) fn between(prev: &Chat, next: &Chat) -> Self {
         if !prev.busy

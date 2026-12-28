@@ -235,6 +235,9 @@ impl Tab {
                 {
                     page.rows[ui].media = live.media.clone();
                 }
+                if let Some(ui) = joined_user {
+                    page.rows[ui].key = live.key;
+                }
                 has_mid_turn =
                     self.chat.busy && joined_user.is_some_and(|i| i + 1 < page.rows.len());
                 // The REST commit may beat message.complete while a reply or reasoning block is
@@ -311,6 +314,22 @@ impl Tab {
                 drop,
                 &mut page.rows,
                 last_u + 1,
+                &persisted_ids,
+                page.suppressed_reasoning,
+                superseded,
+            );
+        } else if matches!(kind, Kind::Tail)
+            && joined_user.is_none()
+            && self.chat.busy
+            && (self.chat.stream.is_none()
+                || page.rows.last().is_some_and(|r| r.role != "assistant"))
+            && merge::drop_rows_before_page(&mut self.chat, drop, &page.rows)
+        {
+            matched_live_tail = merge::dedupe_mid_turn_rows_with_superseded(
+                &mut self.chat,
+                drop,
+                &mut page.rows,
+                0,
                 &persisted_ids,
                 page.suppressed_reasoning,
                 superseded,

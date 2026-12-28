@@ -33,6 +33,51 @@ fn hidden_content(msg: &Value) -> &Value {
         .unwrap_or(&Value::Null)
 }
 
+/// What a hidden stored row still shows, without its words. The gateway hides what the agent says
+/// in a turn it started itself until that turn has ended, not what the agent does: Hermes Desktop
+/// draws the calls, results and thoughts of such rows (`chat-messages/hydration.ts`).
+pub(in crate::core) fn work_of(msg: &Value) -> Option<Value> {
+    const WORK: [&str; 6] = [
+        "tool_calls",
+        "display_reasoning",
+        "reasoning",
+        "reasoning_content",
+        "reasoning_details",
+        "tool_call_id",
+    ];
+    const KEPT: [&str; 9] = [
+        "id",
+        "row_id",
+        "session_id",
+        "profile",
+        "role",
+        "timestamp",
+        "display_metadata",
+        "tool_call_labels",
+        "finish_reason",
+    ];
+    let role = field(msg, "role");
+    if msg["display_kind"] != "hidden"
+        || !matches!(role, "assistant" | "tool" | "function")
+        || display_metadata_flag(msg, "model_only")
+    {
+        return None;
+    }
+    if role != "assistant" {
+        let mut shown = msg.clone();
+        shown["display_kind"] = Value::Null;
+        return Some(shown);
+    }
+    let some = |v: &Value| !v.is_null() && v != "" && v.as_array().is_none_or(|a| !a.is_empty());
+    let row = msg.as_object()?;
+    WORK.iter().any(|k| some(&msg[*k])).then(|| {
+        row.iter()
+            .filter(|(k, _)| WORK.contains(&k.as_str()) || KEPT.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    })
+}
+
 /// Whether a hidden stored row starts a new turn rather than continuing the previous one.
 ///
 /// Matches Hermes Desktop's `startsHiddenTurn`: a `[System:` recovery nudge or a hidden prompt
@@ -68,8 +113,8 @@ pub(in crate::core) struct HiddenTurnTracker {
 }
 
 impl HiddenTurnTracker {
-    /// Record a skipped row whose `display_kind` is `"hidden"`. `shown` are the rows drawn so far:
-    /// a stop without text is stored as a hidden row behind them.
+    /// Record a row without [`work_of`] whose `display_kind` is `"hidden"`. `shown` are the rows
+    /// drawn so far: a stop without text is stored as a hidden row behind them.
     pub(in crate::core) fn observe_hidden(&mut self, msg: &Value, shown: &mut [Row]) {
         if display_metadata_flag(msg, "model_only") {
             return;

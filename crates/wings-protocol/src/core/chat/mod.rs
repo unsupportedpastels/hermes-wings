@@ -277,8 +277,10 @@ impl Chat {
             }
         }
         let mut hidden = hidden_turn::HiddenTurnTracker::default();
+        let work: Vec<_> = array(messages).iter().map(hidden_turn::work_of).collect();
+        let rows = array(messages).iter().zip(&work);
         let mut reads = tool_title::ReadCalls::default();
-        for (index, m) in array(messages).iter().enumerate() {
+        for (index, m) in rows.map(|(m, w)| w.as_ref().unwrap_or(m)).enumerate() {
             if history::normalize::is_model_only(m) {
                 continue;
             }

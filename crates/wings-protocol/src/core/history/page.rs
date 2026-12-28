@@ -177,6 +177,9 @@ pub(super) fn parse(
         if normalize::is_model_only(raw) {
             continue;
         }
+        if let Some(work) = chat::hidden_turn::work_of(raw) {
+            *raw = work;
+        }
         if raw["display_kind"] == "hidden" {
             hidden.observe_hidden(raw, &mut page.rows);
             continue;

@@ -290,6 +290,9 @@ fn filter_leading_page(
 
 fn apply_overlap_match(old: &Row, new: &mut Row, by_call_id: bool) {
     new.key = old.key;
+    if new.role == "reasoning" {
+        new.duration_ms = new.duration_ms.or(old.duration_ms);
+    }
     let same_call = if by_call_id {
         merge::row_tool_call_id(old).is_some()
             && merge::row_tool_call_id(old) == merge::row_tool_call_id(new)
