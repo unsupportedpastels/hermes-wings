@@ -219,6 +219,7 @@ pub(crate) fn render_tool_card_with_slots(
         row_py,
         theme,
     )
+    .debug_selector(|| format!("tool-row-{}", item.id))
     .map(|row| {
         if !can_open {
             return row.cursor_default();

@@ -453,3 +453,5 @@ fn large_chat_opens_only_tail_120_without_auto_older_reads(cx: &mut gpui::TestAp
 
 #[path = "held_turn_app_tests.rs"]
 mod held_turn;
+#[path = "long_turn_place_tests.rs"]
+mod long_turn_place;

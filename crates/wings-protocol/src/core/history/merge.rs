@@ -1,8 +1,8 @@
 //! Live-turn retention, snapshot/tail turn preservation, and mid-turn deduplication for `History`.
 #[path = "same_turn_tool.rs"]
 mod same_turn_tool;
-pub(super) use self::same_turn_tool::drop_rows_before_page;
-use self::same_turn_tool::{TurnMatch, take_over};
+use self::same_turn_tool::TurnMatch;
+pub(super) use self::same_turn_tool::{drop_rows_before_page, take_over};
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 

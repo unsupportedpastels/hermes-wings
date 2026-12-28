@@ -11,7 +11,7 @@ pub(super) enum TurnMatch {
 /// The stored copy of a row seen live takes its place: it stays the same row on screen and keeps
 /// what the gateway does not store. A page can start behind the call its result belongs to; the
 /// live row then knows more.
-pub(super) fn take_over(live: &Row, stored: &mut Row) {
+pub(in crate::core::history) fn take_over(live: &Row, stored: &mut Row) {
     stored.key = live.key;
     if stored.role == "reasoning" {
         stored.duration_ms = stored.duration_ms.or(live.duration_ms);

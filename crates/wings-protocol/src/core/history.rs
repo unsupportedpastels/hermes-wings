@@ -15,6 +15,7 @@ mod http;
 mod http_fallback;
 pub(in crate::core) mod internal_notification;
 pub(super) mod lifecycle;
+mod live_page;
 pub(super) mod machine_notice;
 mod media;
 mod merge;

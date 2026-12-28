@@ -361,3 +361,78 @@ fn a_call_joined_while_it_runs_gets_one_full_row_from_its_live_result() {
     assert_eq!(rows.last(), list(&f["live"]).last());
     assert_eq!(store.asked(), 1);
 }
+
+/// Calls `gone` of a long turn finished while the connection was down, the first of them already
+/// running, with a thought before each later one.
+fn missed(messages: &mut [Value], gone: std::ops::Range<usize>) {
+    for i in gone.rev() {
+        let row = 3 + 2 * i;
+        messages[row]["reasoning"] = json!(format!("Thought {i}."));
+        messages[row]["reasoning_content"] = json!(format!("Thought {i}."));
+    }
+}
+
+#[test]
+fn a_gap_in_a_long_live_turn_is_filled_in_its_place() {
+    for (hidden, after) in [(true, 0), (false, 0), (true, 4), (false, 4)] {
+        let n = 300;
+        let gone = n - after - 10..n - after;
+        let (mut messages, events) = long_turn(n);
+        missed(&mut messages, gone.start + 1..gone.end);
+        for m in messages[3..].iter_mut().filter(|_| !hidden) {
+            m.as_object_mut().unwrap().remove("display_kind");
+        }
+        let store = Store::start(&messages[..2]);
+        let (mut c, mut rx) = modern_client(&store.base, "default");
+        open(&mut c, &mut rx, 1, 2);
+        // Up to the start of the first missed call.
+        live(&mut c, &events[..2 + 2 * gone.start], 0);
+        let seen = keys(&c);
+
+        let count = messages.len();
+        *store.rows.lock().unwrap() = messages;
+        c.event(Event::Disconnected("Gateway stopped responding".into()));
+        c.reconnect();
+        c.event(Event::Connecting("again".into()));
+        c.event(Event::Connected);
+        let id = take_rpc(&mut rx, "session.events.since");
+        let gap = json!({"events": [], "snapshot_required": true, "replay_epoch": "ep-1"});
+        c.event(Event::Result {
+            id,
+            result: Ok(gap),
+        });
+        let id = take_rpc(&mut rx, "session.resume");
+        let v = omitted_resume("held", 5_000, 5_000, count as u64, true, pending());
+        c.event(Event::Result { id, result: Ok(v) });
+        // The turn goes on before its page is there.
+        for (i, e) in events[1 + 2 * gone.end..].iter().enumerate() {
+            send(
+                &mut c,
+                5_001 + i as u64,
+                e["type"].as_str().unwrap(),
+                &e["payload"],
+            );
+        }
+        settle(&mut c);
+
+        let mut want = Vec::new();
+        for i in 0..n {
+            if gone.contains(&i) && i > gone.start {
+                want.push(json!(format!("Thought {i}.")));
+            }
+            want.push(json!(format!("Read f{i}.rs")));
+        }
+        let rows = shown(&c.chat.rows);
+        let read: Vec<_> = rows.iter().skip(3).map(|r| r[1].clone()).collect();
+        assert_eq!(read, want, "hidden: {hidden}, then {after} calls live");
+        assert_eq!(keys(&c)[..seen.len()], seen, "no row is a new one");
+        // The end of the turn changes nothing above it.
+        let done = json!({"text": "All read.", "turn_id": "turn-2", "status": "complete"});
+        let before = keys(&c);
+        send(&mut c, 6_000, "message.complete", &done);
+        settle(&mut c);
+        assert_eq!(keys(&c)[..before.len()], before);
+        assert_eq!(c.chat.rows.last().unwrap().text, "All read.");
+        assert_eq!(c.chat.rows.len(), before.len() + 1);
+    }
+}

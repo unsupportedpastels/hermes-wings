@@ -198,6 +198,13 @@ impl Tab {
             {
                 return Err("History has not arrived yet");
             }
+            if !(h.replace || h.ids.is_empty())
+                && page.ids.is_disjoint(&h.ids)
+                && live_page::fill_running_turn(&mut self.chat, &page.rows)
+            {
+                h.newest_row = page.boundary_row_id;
+                return Ok(page.reactions);
+            }
             drop = h.prefix.min(self.chat.rows.len());
             // A reconnect tail overlapping a previously expanded window keeps
             // its older prefix, cursor, widget keys and full tool details.
