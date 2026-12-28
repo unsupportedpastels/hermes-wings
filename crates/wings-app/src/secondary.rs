@@ -760,3 +760,6 @@ pub(crate) mod reveal;
 #[cfg(test)]
 #[path = "secondary_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "secondary_page_tests.rs"]
+mod page_tests;

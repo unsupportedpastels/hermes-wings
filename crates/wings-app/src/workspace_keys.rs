@@ -83,6 +83,20 @@ impl WingsWorkspace {
             NavDestination::Settings
         };
         self.navigate_to(dest, Instant::now(), window, cx);
+        if dest == NavDestination::Settings {
+            // The chat's focused editor just left the dispatch tree. Give the page
+            // first refusal on Escape; the fallback card has no native view.
+            if self.secondary.last_note.is_none()
+                && let Some(view) = self
+                    .secondary
+                    .with_host(cx, |h| h.native_view().cloned())
+                    .flatten()
+            {
+                window.focus(&view.focus_handle(cx), cx);
+            } else {
+                self.restore_root_focus(Some(window), cx);
+            }
+        }
     }
     /// Handles global keyboard shortcuts and active overlay/search text entry.
     pub fn handle_key_down(
