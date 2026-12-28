@@ -12,6 +12,8 @@ mod scheme;
 pub use dialogs::run_save_dialog;
 #[cfg(target_os = "windows")]
 pub use env::backend_available;
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) use env::show_host;
 
 /// The window's own `HWND`.
 #[cfg(target_os = "windows")]
@@ -29,7 +31,7 @@ mod imp {
     use ::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use ::windows::Win32::UI::WindowsAndMessaging::{
         DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, MoveWindow, PostMessageW,
-        SW_HIDE, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow, WM_NCDESTROY,
+        SetWindowLongPtrW, WM_NCDESTROY,
     };
     use ::windows_core::{Interface, PCWSTR};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -449,9 +451,7 @@ mod imp {
                 }
             }
             let show = self.visible.get() && self.bounds.get().is_some();
-            let cmd = if show { SW_SHOWNOACTIVATE } else { SW_HIDE };
-            // SAFETY: `hwnd` is owned by this backend on the STA UI thread.
-            let _ = unsafe { ShowWindow(hwnd, cmd) };
+            env::show_host(hwnd, self.parent_hwnd, show);
             if let Some(ctrl) = controller.as_ref() {
                 // SAFETY: `ctrl` is a live `ICoreWebView2Controller` on the STA UI thread.
                 let _ = unsafe { ctrl.SetIsVisible(show) };
@@ -609,6 +609,7 @@ mod imp {
             self.shared.cancel_pending_downloads();
             *self.shared.deferred_file.borrow_mut() = None;
             self.shared.host_nav.borrow_mut().reset();
+            env::show_host(self.shared.child_hwnd.get(), self.shared.parent_hwnd, false);
             if let Some(mut ready) = self.shared.ready.borrow_mut().take() {
                 if let Some(tokens) = ready.tokens.take() {
                     tokens.revoke_all(&ready.controller, &ready.webview);

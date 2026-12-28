@@ -187,6 +187,23 @@ pub(super) fn create_child_host_hwnd(
     .map_err(|err| format!("CreateWindowExW failed: {err}"))
 }
 
+/// Shows or hides a page's host window. Windows leaves the keyboard with a hidden page, where
+/// everything typed is lost, so the app's window takes it.
+#[cfg(target_os = "windows")]
+pub(crate) fn show_host(
+    host: ::windows::Win32::Foundation::HWND,
+    parent: ::windows::Win32::Foundation::HWND,
+    show: bool,
+) {
+    use ::windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
+
+    if !show {
+        crate::native_window::keyboard_from(host, parent);
+    }
+    // SAFETY: `host` is a window of this thread, live as long as its page.
+    let _ = unsafe { ShowWindow(host, if show { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+}
+
 #[cfg(target_os = "windows")]
 pub(super) fn resolve_user_data_folder(partition: &str) -> PathBuf {
     let base = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);

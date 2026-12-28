@@ -56,6 +56,19 @@ pub fn round_corners(window: &Window) {
     let _ = window;
 }
 
+/// Takes the keyboard back from a page or preview inside `window`. A page there is a window of its
+/// own on Windows and keeps the keyboard when the app around it is clicked. Other systems hand it
+/// over themselves.
+pub fn take_keyboard(window: &Window) {
+    #[cfg(windows)]
+    platform::take_keyboard(window);
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+#[cfg(windows)]
+pub(crate) use platform::keyboard_from;
+
 /// Fades the whole window, text included. `1.0` is solid.
 pub fn set_opacity(window: &Window, opacity: f32) {
     platform::set_opacity(window, opacity.clamp(0.0, 1.0));
@@ -113,9 +126,10 @@ mod platform {
         HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_ROUTINE_FLAGS, RRF_RT_REG_DWORD,
         RRF_RT_REG_SZ, RegGetValueW,
     };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW,
-        WS_EX_LAYERED,
+        GWL_EXSTYLE, GetWindowLongPtrW, IsChild, LWA_ALPHA, SetLayeredWindowAttributes,
+        SetWindowLongPtrW, WS_EX_LAYERED,
     };
     use windows_core::{PCWSTR, w};
 
@@ -164,6 +178,24 @@ mod platform {
         match HasWindowHandle::window_handle(window).ok()?.as_raw() {
             RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut core::ffi::c_void)),
             _ => None,
+        }
+    }
+
+    /// Gives `parent` the keyboard if `child`, or a window inside it, has it.
+    pub(crate) fn keyboard_from(child: HWND, parent: HWND) {
+        // SAFETY: both are windows of this thread; asking about a closed one answers no.
+        unsafe {
+            let focused = GetFocus();
+            let inside = focused == child || IsChild(child, focused).as_bool();
+            if inside && focused != parent && !focused.is_invalid() {
+                let _ = SetFocus(Some(parent));
+            }
+        }
+    }
+
+    pub(super) fn take_keyboard(window: &gpui::Window) {
+        if let Some(hwnd) = hwnd(window) {
+            keyboard_from(hwnd, hwnd);
         }
     }
 
@@ -241,5 +273,63 @@ mod tests {
     #[test]
     fn linux_offers_no_transparency() {
         assert_eq!(support(), WindowSupport::default());
+    }
+    /// The windows are never shown, so this needs no desktop.
+    #[cfg(windows)]
+    #[test]
+    fn a_hidden_or_clicked_away_page_gives_the_keyboard_back() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_STYLE, WS_CHILD, WS_OVERLAPPED,
+        };
+        use windows_core::w;
+
+        let open = |style: WINDOW_STYLE, parent| {
+            // SAFETY: `STATIC` is a system class, and `parent` is none or a live window.
+            unsafe {
+                CreateWindowExW(
+                    Default::default(),
+                    w!("STATIC"),
+                    w!(""),
+                    style,
+                    0,
+                    0,
+                    9,
+                    9,
+                    parent,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .expect("window")
+        };
+        let app = open(WS_OVERLAPPED, None);
+        let page = open(WS_CHILD, Some(app));
+        let inner = open(WS_CHILD, Some(page));
+        let other = open(WS_CHILD, Some(app));
+        // SAFETY: all four windows are live and belong to this thread.
+        let focus = |hwnd| unsafe {
+            let _ = SetFocus(Some(hwnd));
+            assert_eq!(GetFocus(), hwnd);
+        };
+        // SAFETY: reads this thread's own state.
+        let focused = || unsafe { GetFocus() };
+
+        for held in [page, inner] {
+            focus(held);
+            crate::windows::show_host(page, app, true);
+            assert_eq!(focused(), held, "a page that stays keeps the keyboard");
+            crate::windows::show_host(page, app, false);
+            assert_eq!(focused(), app, "hidden");
+            focus(held);
+            keyboard_from(app, app);
+            assert_eq!(focused(), app, "clicked away");
+        }
+        focus(other);
+        crate::windows::show_host(page, app, false);
+        assert_eq!(focused(), other, "another page keeps the keyboard");
+        // SAFETY: `app` is live and takes its children with it.
+        unsafe { DestroyWindow(app) }.expect("close");
     }
 }
