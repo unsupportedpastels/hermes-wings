@@ -597,23 +597,14 @@ mod tests {
         let w1 = cx.add_window(|w, cx| Ws::new_for_options(options.clone(), w, cx));
         let w2 = cx.add_window(|w, cx| Ws::new_for_options(options, w, cx));
         // Simulate 25 pump ticks where w1 shows s-1 and w2 shows s-2 on the same agent.
-        #[cfg(unix)]
-        let mut last_ino: Option<u64> = None;
+        let mut last = None;
         let mut writes = 0usize;
         let mut note = |p: &Path| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if let Ok(m) = std::fs::metadata(p) {
-                    let ino = m.ino();
-                    if last_ino != Some(ino) {
-                        last_ino = Some(ino);
-                        writes += 1;
-                    }
-                }
+            let now = wings_platform::file_identity(p);
+            if now.is_some() && now != last {
+                last = now;
+                writes += 1;
             }
-            #[cfg(not(unix))]
-            let _ = p;
         };
         for _ in 0..25 {
             cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.chat.stored = "s-1".into());

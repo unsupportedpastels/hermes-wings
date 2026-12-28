@@ -47,6 +47,7 @@ fn kill(signal: &str) {
 }
 
 /// Runs the app until it ends in the given way and starts the next version of it.
+#[cfg(unix)]
 fn after(end: &str, next: &str) -> (Option<Crash>, String) {
     let dir = folder();
     let run = std::process::Command::new(std::env::current_exe().unwrap())

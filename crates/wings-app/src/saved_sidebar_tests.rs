@@ -357,21 +357,14 @@ fn repeated_syncs_do_not_rewrite_the_saved_list(cx: &mut TestAppContext) {
     let list_file = walk(&folder.0)
         .into_iter()
         .find(|f| f.ends_with(".list"))
+        .map(std::path::PathBuf::from)
         .expect("saved list file");
-    #[cfg(unix)]
-    let before_ino = {
-        use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(&list_file).expect("stat before").ino()
-    };
+    let before = wings_platform::file_identity(&list_file).expect("identity before");
     for _ in 0..5 {
         sync(&r, &mut vcx);
         vcx.executor().advance_clock(Duration::from_secs(6));
         vcx.run_until_parked();
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let after_ino = std::fs::metadata(&list_file).expect("stat after").ino();
-        assert_eq!(after_ino, before_ino, "saved list rewritten on repeat sync");
-    }
+    let after = wings_platform::file_identity(&list_file).expect("identity after");
+    assert_eq!(after, before, "saved list rewritten on repeat sync");
 }

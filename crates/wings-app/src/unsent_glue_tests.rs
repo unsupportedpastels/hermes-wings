@@ -246,10 +246,8 @@ fn repeated_saves_across_two_tabs_of_one_agent_do_not_rewrite_files(cx: &mut Tes
         finish_writes(cx);
     });
     let drafts_path = dir.0.join(DRAFTS_FILE_NAME);
-    #[cfg(unix)]
-    let ino = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
-    #[cfg(unix)]
-    let before_ino = ino(&drafts_path);
+    let id = |p: &Path| wings_platform::file_identity(p).unwrap().index;
+    let before_drafts = id(&drafts_path);
     let unsent_snapshot = || -> Vec<(std::path::PathBuf, u64)> {
         let mut out = Vec::new();
         for entry in std::fs::read_dir(dir.0.join(DIR_NAME))
@@ -264,10 +262,7 @@ fn repeated_saves_across_two_tabs_of_one_agent_do_not_rewrite_files(cx: &mut Tes
             {
                 let p = f.path();
                 if p.extension().is_some_and(|e| e == "json") {
-                    #[cfg(unix)]
-                    let id = ino(&p);
-                    #[cfg(not(unix))]
-                    let id = std::fs::metadata(&p).unwrap().len();
+                    let id = id(&p);
                     out.push((p, id));
                 }
             }
@@ -287,10 +282,9 @@ fn repeated_saves_across_two_tabs_of_one_agent_do_not_rewrite_files(cx: &mut Tes
         }
         finish_writes(cx);
     });
-    #[cfg(unix)]
     assert_eq!(
-        ino(&drafts_path),
-        before_ino,
+        id(&drafts_path),
+        before_drafts,
         "wings-drafts.json was rewritten"
     );
     assert_eq!(
