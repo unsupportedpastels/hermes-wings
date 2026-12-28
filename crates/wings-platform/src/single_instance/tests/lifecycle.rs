@@ -5,6 +5,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The owner of a folder made here; the temporary folder itself can belong to root.
+pub(super) fn my_uid() -> u32 {
+    let dir = fresh_dir("u");
+    std::fs::create_dir(&dir).unwrap();
+    let uid = std::fs::metadata(&dir).unwrap().uid();
+    std::fs::remove_dir(&dir).unwrap();
+    uid
+}
+
 /// Repeatedly acquiring, serving, and dropping `Primary` joins the accept thread, closes the
 /// listening socket fd, removes the socket path, and releases the lock immediately each time.
 #[test]

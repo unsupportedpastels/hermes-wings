@@ -3,6 +3,7 @@ mod lifecycle;
 mod sweep;
 
 use super::*;
+use lifecycle::my_uid;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -60,10 +61,6 @@ fn long_dir(tag: &str) -> PathBuf {
         .unwrap();
     assert!(dir.join(SOCKET_FILE_NAME).as_os_str().len() > SUN_PATH_MAX);
     dir
-}
-
-fn my_uid() -> u32 {
-    std::fs::metadata(std::env::temp_dir()).unwrap().uid()
 }
 
 /// Test-local helper: first place for `runtime_base` and `/tmp/hermes-wings-<uid>`,
