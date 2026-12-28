@@ -6,7 +6,7 @@ Design tokens, icons, copy strings, and protocol metadata are pinned to Hermes D
 
 ## Install
 
-**macOS 14 or newer.** This downloads and builds everything, then puts `Hermes Wings.app` in your Applications folder:
+**For Macs with Apple silicon and macOS 27.** This downloads and builds everything, then puts `Hermes Wings.app` in your Applications folder:
 
 ```bash
 git clone https://github.com/unsupportedpastels/hermes-wings.git
@@ -16,7 +16,7 @@ cd hermes-wings
 
 You need Xcode with Apple's Metal toolchain, Rust `1.100.1` and 8 GB of free disk space. On a new Mac, install Xcode from the App Store first, because `git` does not work without Apple's developer tools. The script checks for everything else. If something is missing, it prints the command that gets it and stops without changing anything.
 
-It downloads about 500 MB. It took under 3 minutes on a MacBook Pro with an 18-core M5 Pro; most Macs need longer. It has not been tried on a Mac with an Intel processor.
+It downloads about 500 MB. It took under 3 minutes on a MacBook Pro with an 18-core M5 Pro; most Macs need longer. Intel Macs and older macOS versions are not supported.
 
 Then open **Hermes Wings**. It asks for the address of your Hermes and signs you in. You need a running [Hermes Agent](https://github.com/NousResearch/hermes-agent), on this Mac or another machine.
 
@@ -31,7 +31,7 @@ Tell your agent: *"Install https://github.com/unsupportedpastels/hermes-wings on
 
 Agents, follow these steps:
 
-1. Check that this is a Mac (`uname -s` prints `Darwin`). On Windows or Linux, tell the user what the list above says and stop.
+1. Check that this is a Mac with Apple silicon and macOS 27 or newer (`uname -sm` prints `Darwin arm64`, `sw_vers -productVersion` starts with `27` or higher). On an Intel Mac or an older macOS, say that it is not supported and stop. On Windows or Linux, tell the user what the list above says and stop.
 2. Run `xcode-select -p`. If it fails, `git` does not work yet: ask the user to install Xcode from the App Store and open it once, then continue.
 3. Clone the repository into a normal folder, not inside `~/.hermes`.
 4. Run `./tools/install.sh --dry-run`. It changes nothing. If it lists missing items, show the user the commands. Ask before running them; Xcode and every `sudo` command need the user.
