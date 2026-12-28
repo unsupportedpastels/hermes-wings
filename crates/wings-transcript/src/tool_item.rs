@@ -168,7 +168,7 @@ impl Render for ToolProgressLabel {
     }
 }
 
-/// Returns the deterministic [`TranscriptState::attachment_images`] key for a tool row's image.
+/// Returns the deterministic [`TranscriptState::attachment_images`](crate::model::TranscriptState::attachment_images) key for a tool row's image.
 pub fn tool_image_attachment_id(row_key: u64) -> String {
     format!("row-{row_key}-tool-image")
 }

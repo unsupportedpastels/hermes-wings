@@ -42,7 +42,7 @@ pub(in crate::core) fn manual_run_text(raw: &str) -> Option<&str> {
     manual_run(result).map(|_| result)
 }
 
-/// Splits the text kept by [`manual_run_text`].
+/// Splits the text kept by `manual_run_text`.
 pub fn manual_run(result: &str) -> Option<ScheduledReport<'_>> {
     let mut lines = result.lines();
     let head = lines.next()?.strip_prefix("Cron job '")?;

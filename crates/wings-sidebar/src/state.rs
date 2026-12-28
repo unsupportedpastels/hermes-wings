@@ -433,7 +433,7 @@ impl SidebarState {
 
     /// Filters and folds recent branch clusters, returning `(visible, hidden_count)`.
     ///
-    /// Keeps the first [`Self::chat_limit`] clusters plus any cluster containing a live-turn
+    /// Keeps the first `Self::chat_limit` clusters plus any cluster containing a live-turn
     /// or selected row above the fold.
     pub fn visible_clusters(&self) -> (Vec<BranchClusterModel>, usize) {
         self.filter_clusters(

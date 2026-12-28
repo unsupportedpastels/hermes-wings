@@ -2,7 +2,7 @@
 //!
 //! Mirrors Desktop's `testDesktopConnectionConfig` (`apps/desktop/electron/main.ts`):
 //! validates HTTP first via [`crate::remote_probe::test_remote_connection`], then
-//! performs a real WebSocket upgrade against `/api/ws` using [`crate::transport::dial_socket`]
+//! performs a real WebSocket upgrade against `/api/ws` using `crate::transport::dial_socket`
 //! and immediately closes the socket on success.
 
 use crate::api::Connection;

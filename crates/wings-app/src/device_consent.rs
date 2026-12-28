@@ -1,4 +1,4 @@
-//! "Let <agent> use this computer?": the card an agent's first reach for this computer leaves in
+//! "Let `<agent>` use this computer?": the card an agent's first reach for this computer leaves in
 //! its chat (Desktop `components/assistant-ui/tool/device-consent.tsx`), and what keeps this
 //! window in step with `wings_platform::services`.
 //!

@@ -14,7 +14,7 @@ impl Client {
     /// Cancels an active foreground Bot Chat visit (matching `profile` when given).
     ///
     /// If an attach RPC is already in flight, dropping its receiver causes
-    /// [`Self::deliver_bot_attach`] to detach the returned subscription once it arrives.
+    /// `Self::deliver_bot_attach` to detach the returned subscription once it arrives.
     pub fn cancel_bot(&mut self, profile: Option<&str>) -> bool {
         let matches = self
             .bot

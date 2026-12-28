@@ -4,7 +4,7 @@
 //! lazily spawns at most one reusable surface slot on [`WebViewHost::ensure_surface`],
 //! routes subsequent [`WebViewHost::navigate_surface`] calls through that same
 //! slot, and drops both the [`WebViewBackend`] and its [`gpui::NativeView`] handle
-//! once the page is closed and holds no unsaved work ([`leave`]).
+//! once the page is closed and holds no unsaved work (`leave`).
 
 use std::collections::VecDeque;
 use std::fmt;

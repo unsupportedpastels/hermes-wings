@@ -142,9 +142,9 @@ fn on_shortcut<A: Action>(id: &'static str, cx: &mut App) {
 /// (`secondary-` resolves to `cmd-` on macOS and `ctrl-` elsewhere), and the
 /// top-level menu bar (`Hermes Wings`, `File`, `Edit`, `View`, `Window`).
 ///
-/// The keymap binds its keys before [`set_app_menus`] so macOS populates
+/// The keymap binds its keys before `set_app_menus` so macOS populates
 /// menu-item key equivalents. Edit actions (`Undo`, `Redo`, `Cut`, `Copy`,
-/// `Paste`, `Select All`) use [`MenuItem::os_action`] so AppKit routes standard
+/// `Paste`, `Select All`) use `MenuItem::os_action` so AppKit routes standard
 /// responder selectors to embedded webviews while leaving no swallowing global
 /// listener ahead of native `ComposerInput` key handling.
 pub fn install_app_menus(cx: &mut App) {

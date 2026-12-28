@@ -262,7 +262,7 @@ impl super::super::Client {
         self.note_local_session_touched(session_id);
     }
 
-    /// Holds a change to a chat that is streaming here until [`Self::release_busy_changes`].
+    /// Holds a change to a chat that is streaming here until `Self::release_busy_changes`.
     pub fn hold_busy_change(&mut self, session_id: &str) {
         let held = &mut self.mail.changes.held_busy;
         held.push_session(session_id.to_owned());

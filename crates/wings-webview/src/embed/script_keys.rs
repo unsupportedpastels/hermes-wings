@@ -23,5 +23,5 @@ hermesDesktop.setF12ShortcutActive = function (active) {
   setTimeout(function () { reportRecorder(recorderVisible()); }, 0);
 };"###;
 
-/// Bridge method sent by [`RECORDER_JS`] with one boolean argument.
+/// Bridge method sent by `RECORDER_JS` with one boolean argument.
 pub const RECORDER_METHOD: &str = "wingsShortcutRecorder";

@@ -25,7 +25,7 @@ pub struct SidebarLayout {
     pub projects: HashMap<String, Vec<String>>,
     /// Loose chat ids per [`owner_key`].
     pub chats: HashMap<String, ChatOrder>,
-    /// Pinned chats per machine, as [`pin_key`]s.
+    /// Pinned chats per machine, as `pin_key`s.
     pub pins: HashMap<String, Vec<String>>,
     /// Hides the agent of pinned chats.
     pub pins_compact: bool,

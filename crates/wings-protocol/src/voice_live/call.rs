@@ -86,7 +86,7 @@ pub enum Do {
     Error(String),
     /// The user said the word that ends the call.
     HangUp,
-    /// The call was left silent with no running task for [`IDLE_CALL_MS`].
+    /// The call was left silent with no running task for `IDLE_CALL_MS`.
     IdleTimeout,
 }
 

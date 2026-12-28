@@ -85,7 +85,7 @@ pub(crate) fn push_submit_refusal(text: &mut String, reason: &serde_json::Value)
     }
 }
 
-/// Splits the refusal code [`push_submit_refusal`] appended off `message`.
+/// Splits the refusal code `push_submit_refusal` appended off `message`.
 pub fn strip_submit_refusal(message: &str) -> (&str, Option<&'static str>) {
     SUBMIT_REFUSALS
         .iter()

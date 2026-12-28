@@ -1,6 +1,6 @@
 //! A microphone whose sound is cleaned as it arrives, for conversations and dictation.
 //!
-//! The capture callback only copies samples into a [`Track`]. A worker reads them 10 ms at a time,
+//! The capture callback only copies samples into a `Track`. A worker reads them 10 ms at a time,
 //! pairs each with what was playing, and cleans it. If cleaning fails or cannot keep up, the raw
 //! sound goes on instead, so a call never stops because of it.
 

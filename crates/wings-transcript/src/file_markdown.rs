@@ -1,6 +1,6 @@
 //! Scoped helpers for rendering static Markdown files with the transcript's own renderer.
 //!
-//! Reuses [`crate::markdown::parse_room_message`] and [`crate::markdown_render::render_block`]
+//! Reuses [`crate::markdown::parse_room_message`] and `crate::markdown_render::render_block`
 //! while matching `preview-file.tsx` typography, skipping chat-only cards (directives, bare URL
 //! embeds, artifact fences), admitting in-note `#fragment` and local file links, and allowing
 //! relative `..` image paths whose workspace containment is enforced by the caller.

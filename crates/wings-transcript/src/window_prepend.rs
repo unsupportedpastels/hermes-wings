@@ -229,7 +229,7 @@ impl WindowMetrics {
         inner.rows[at - 1].end - before
     }
 
-    /// Arms a one-shot [`Hold`] anchoring row `index` against the first emitted row on the next
+    /// Arms a one-shot `Hold` anchoring row `index` against the first emitted row on the next
     /// framed render (reusing [`Self::hold_delta`] and the caller's pre-scroll `ScrollHold`).
     pub fn arm_row_hold(&self, index: usize, include_row_margins: bool) {
         self.0

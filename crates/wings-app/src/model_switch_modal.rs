@@ -1,4 +1,4 @@
-//! "Switch to <model>?": the question the gateway asks before a costly, data-sharing or
+//! "Switch to `<model>`?": the question the gateway asks before a costly, data-sharing or
 //! large-context switch (Desktop `lib/guarded-model-switch.ts` on `ui/confirm-dialog.tsx`).
 //!
 //! It shows only in a window showing the chat that asks; elsewhere the chat is marked in the

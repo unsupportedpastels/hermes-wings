@@ -1,6 +1,6 @@
 //! Top workspace tab bar for the Portal shell center column.
 //!
-//! Holds the scrolling tab strip ([`tab_strip`]), the `+N` button with its list of all tabs, the
+//! Holds the scrolling tab strip (`tab_strip`), the `+N` button with its list of all tabs, the
 //! sidebar and overview toggles, and the View menu.
 
 use std::cell::Cell;

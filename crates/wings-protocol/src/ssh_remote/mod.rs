@@ -3,7 +3,7 @@
 //! Each open machine has one loopback address here that Wings holds for as long
 //! as it runs, so the address never changes and no other program can take it
 //! over between reconnects. Connecting to it is what a gateway connection does
-//! anyway: [`ready`] runs before every WebSocket dial and brings the tunnel up,
+//! anyway: `ready` runs before every WebSocket dial and brings the tunnel up,
 //! or finds it still working. Reconnecting with backoff, waking after sleep and
 //! sharing one connection between windows therefore work as for any gateway.
 
