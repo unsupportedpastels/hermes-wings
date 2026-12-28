@@ -4,6 +4,49 @@ Wings is a native Rust desktop client for Hermes Agent built on GPUI (`=0.3.0`, 
 
 Design tokens, icons, copy strings, and protocol metadata are pinned to Hermes Desktop baseline `584faae` (`crates/wings-protocol/src/lib.rs`, `crates/wings-tokens/design-manifest.json`).
 
+## Install
+
+**macOS 14 or newer.** This downloads and builds everything, then puts `Hermes Wings.app` in your Applications folder:
+
+```bash
+git clone https://github.com/unsupportedpastels/hermes-wings.git
+cd hermes-wings
+./tools/install.sh
+```
+
+You need Xcode with Apple's Metal toolchain, Rust `1.100.1` and 8 GB of free disk space. The script checks for all of them first. If something is missing, it prints the command that gets it and stops without changing anything.
+
+It downloads about 500 MB. On an Apple silicon MacBook Pro it took under 3 minutes; an older Mac needs longer. It has not been tried on a Mac with an Intel processor.
+
+Then open **Hermes Wings**. It asks for the address of your Hermes and signs you in. You need a running [Hermes Agent](https://github.com/NousResearch/hermes-agent), on this Mac or another machine.
+
+- **Update:** quit Hermes Wings, then run `git pull && ./tools/install.sh` in the same folder. Your settings stay. If the new app fails its startup check, the old one stays in place.
+- **Uninstall:** delete `Hermes Wings.app`. To remove its settings too, delete `~/Library/Application Support/hermes-wings` and the `hermes-wings` entries in Keychain Access.
+- **Windows:** there is a [build script](#windows), but the result has had little testing.
+- **Linux:** it builds, but opens no window yet.
+
+### Installing with an agent
+
+Tell your agent: *"Install https://github.com/unsupportedpastels/hermes-wings on my Mac."*
+
+Agents, follow these steps:
+
+1. Check that this is a Mac (`uname -s` prints `Darwin`). On Windows or Linux, tell the user what the list above says and stop.
+2. Clone the repository into a normal folder, not inside `~/.hermes`.
+3. Run `./tools/install.sh --dry-run`. It changes nothing. If it lists missing items, show the user the commands. Ask before running them; Xcode and every `sudo` command need the user.
+4. Run `./tools/install.sh`. It asks no questions and can take many minutes, so allow at least 60 minutes before timing out. Do not use `sudo`.
+5. It worked if the exit code is `0` and the output has a line starting with `install: DONE:`, followed by the path of the app. The script has then already run the app's own startup check.
+6. Tell the user where the app is and ask them to open it. They enter the address of their Hermes and sign in **inside the app**.
+
+Do not:
+
+- ask for a password, token or sign-in code in the chat, or put one on the command line
+- quit Hermes Wings for the user; if the script says it is running, ask them to quit it
+- build with `cargo build` alone; that leaves out Settings, Inbox, Library and other pages
+- change `~/.hermes` or an existing Hermes installation
+
+If a step fails, the script prints the reason and the path of its log. Running the same command again continues where it can. `./tools/install.sh --help` lists all options, such as `--dest <folder>`.
+
 ## Status
 
 Wings is early software (`0.1.0`).
@@ -28,6 +71,8 @@ Wings is early software (`0.1.0`).
 - **OS integration:** Keychain credential storage (macOS `/usr/bin/security`, Linux `secret-tool`, Windows Credential Manager), single-instance locking, native notifications, completion sound, audio input and output, keep-awake, recoverable OS trash, deep links (`hermes://`, plus `hermes-dev://` in debug builds), and an opt-in JSON Lines performance log (`WINGS_PERF_LOG`). Wings keeps its state under its own `hermes-wings` config directory so it does not collide with Hermes Desktop.
 
 ## Build and Run
+
+This part is for development. To use the app, see [Install](#install).
 
 ### Prerequisites
 

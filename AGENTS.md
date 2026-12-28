@@ -1,5 +1,7 @@
 # AGENTS.md — Wings (`hermes-wings`)
 
+**Asked to install the app, not to work on its code?** Follow [Installing with an agent](README.md#installing-with-an-agent) and ignore the rest of this file.
+
 Wings is a native Rust desktop client for Hermes Agent built on GPUI (the `gpui` UI framework). It renders five core chat and workspace surfaces natively in GPUI and hosts secondary pages inside a single lazy operating-system (OS) webview serving the Hermes Desktop Portal React bundle (`dist-webapp`).
 
 - **Pinned Hermes Desktop baseline:** `584faae` (`crates/wings-protocol/src/lib.rs`, `crates/wings-tokens/design-manifest.json`).
