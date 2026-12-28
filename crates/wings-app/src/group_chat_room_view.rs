@@ -632,6 +632,9 @@ mod activity_tests;
 #[path = "group_chat_crowd_tests.rs"]
 mod crowd_tests;
 #[cfg(test)]
+#[path = "group_chat_links_tests.rs"]
+mod links_tests;
+#[cfg(test)]
 #[path = "group_chat_parity_tests.rs"]
 pub(super) mod parity_tests;
 #[cfg(test)]

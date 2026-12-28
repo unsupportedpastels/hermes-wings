@@ -791,3 +791,6 @@ pub(crate) fn build_linear_sections(
 #[cfg(test)]
 #[path = "link_click_tests.rs"]
 mod click_tests;
+#[cfg(test)]
+#[path = "link_whole_tests.rs"]
+mod whole_tests;

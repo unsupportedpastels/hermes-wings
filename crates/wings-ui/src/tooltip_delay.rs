@@ -197,6 +197,11 @@ pub fn track_tooltip(inner: AnyView, cx: &mut App) -> AnyView {
     track_with_id(inner, None, cx)
 }
 
+/// Like [`track_tooltip`] for the tooltip of the control `id`.
+pub fn track_tooltip_for(inner: AnyView, id: ElementId, cx: &mut App) -> AnyView {
+    track_with_id(inner, Some(id), cx)
+}
+
 fn track_with_id(inner: AnyView, id: Option<ElementId>, cx: &mut App) -> AnyView {
     let seq = mark_open(id.clone(), cx);
     let release_id = id.clone();

@@ -21,7 +21,7 @@ pub(crate) use super::markdown_table_align::{
 };
 #[cfg(test)]
 pub(crate) use element::clamp_subpixel_advance;
-pub(crate) use element::{InlineFlow, render_mixed_row};
+pub(crate) use element::{FlowLink, InlineFlow, render_mixed_row};
 
 use super::{split_inline_code_tokens, split_inline_text_tokens};
 use crate::markdown::Inline;

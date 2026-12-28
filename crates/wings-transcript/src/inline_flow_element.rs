@@ -6,9 +6,9 @@ use std::rc::Rc;
 use wings_ui::scale::{design, px};
 
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, Div, Element, ElementId, GlobalElementId,
-    InspectorElementId, LayoutId, PaintQuad, ParentElement, Pixels, ShapedLine, SharedString, Size,
-    Style, Styled, TextAlign, TextRun, Window, auto, div, fill, relative, size,
+    AnyElement, App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId,
+    LayoutId, PaintQuad, ParentElement, Pixels, ShapedLine, SharedString, Size, Style, Styled,
+    TextAlign, TextRun, Window, auto, div, fill, relative, size,
 };
 use wings_ui::tracked_text::{
     resolve_max_width, sanitize_known_dim, sanitize_non_negative, shape_single,
@@ -32,6 +32,15 @@ use crate::view::display_text::{bounds_intersect, finite_origin, has_finite_non_
 
 #[path = "inline_flow_order.rs"]
 mod inline_flow_order;
+#[path = "inline_flow_links.rs"]
+mod links;
+#[path = "inline_flow_widgets.rs"]
+mod widgets;
+pub(crate) use links::FlowLink;
+use links::{LinkPiece, LinkPlacer, LinkText, PlacedLink};
+#[cfg(test)]
+pub(crate) use widgets::clamp_subpixel_advance;
+use widgets::{FlowWidget, measure_flow_widgets};
 
 fn is_positive_finite(value: f32) -> bool {
     value.is_finite() && value > 0.0
@@ -44,19 +53,13 @@ enum FlowSlot {
     Code { run_idx: usize, code_idx: usize },
 }
 
-struct FlowWidget {
-    element: AnyElement,
-    /// Optional `(text, style, chrome_w)` for unceiled advance measurement (links & PR/Linear chips).
-    subpixel: Option<(String, InlineStyle, f32)>,
-    copy_text: WidgetCopyText,
-}
-
 /// Custom GPUI [`Element`] that flows merged styled text runs alongside embedded widgets.
 #[derive(Default)]
 pub(crate) struct InlineFlow {
     runs: Vec<InlineTextRun>,
     slots: Vec<FlowSlot>,
     widgets: Vec<FlowWidget>,
+    links: Vec<FlowLink>,
     codes: Vec<InlineCodeSpec>,
     fill_width: bool,
     text_align: TextAlign,
@@ -157,6 +160,7 @@ impl InlineFlow {
             element,
             subpixel: None,
             copy_text: None,
+            link: None,
         });
         self.slots.push(FlowSlot::Widget(idx));
     }
@@ -173,7 +177,18 @@ impl InlineFlow {
             element,
             subpixel: Some((text, style, chrome_w)),
             copy_text: None,
+            link: None,
         });
+    }
+
+    /// Appends a link; `pieces` appends the widgets its label is drawn in.
+    pub(crate) fn push_link(&mut self, link: FlowLink, pieces: impl FnOnce(&mut Self)) {
+        let start = self.widgets.len();
+        pieces(self);
+        for widget in &mut self.widgets[start..] {
+            widget.link = Some(self.links.len());
+        }
+        self.links.push(link);
     }
 
     #[cfg(test)]
@@ -339,6 +354,8 @@ impl FlowShared {
 pub(crate) struct InlineFlowLayout {
     shared: Rc<FlowShared>,
     widgets: Vec<AnyElement>,
+    links: Vec<FlowLink>,
+    link_pieces: Vec<Option<LinkPiece>>,
     selection: Option<FlowSelectionMeta>,
 }
 
@@ -356,6 +373,7 @@ pub(crate) struct InlineFlowPrepaint {
     texts: Vec<PaintedText>,
     code_quads: Vec<PaintQuad>,
     painted_widgets: Vec<usize>,
+    links: Vec<PlacedLink>,
     selection: ElementSelectionPrepaint,
 }
 
@@ -397,7 +415,7 @@ impl Element for InlineFlow {
         let mut run_code = vec![None; runs.len()];
 
         let (sel_binding, copy_texts) = self.take_selection_inputs();
-        let (widgets, metrics) = measure_flow_widgets(
+        let (widgets, metrics, link_pieces) = measure_flow_widgets(
             std::mem::take(&mut self.widgets),
             font_size,
             &base_run,
@@ -498,6 +516,8 @@ impl Element for InlineFlow {
             InlineFlowLayout {
                 shared,
                 widgets,
+                links: std::mem::take(&mut self.links),
+                link_pieces,
                 selection,
             },
         )
@@ -543,6 +563,7 @@ impl Element for InlineFlow {
         let lefts = (packed.ellipsis.is_none())
             .then(|| inline_flow_order::lefts(&packed.lines, &shared.runs, shared.rtl))
             .flatten();
+        let mut links = LinkPlacer::default();
         for (line_idx, line) in cached.packed.lines.iter().enumerate() {
             let text_y = line.y + (line.height - lh) * 0.5;
             let dx = line_align_offset(state.shared.text_align, bw, line.width);
@@ -621,6 +642,8 @@ impl Element for InlineFlow {
                         {
                             widget.prepaint_at(origin, window, cx);
                             sel.push_widget(*widget_idx, origin, *height);
+                            let row = (line_idx, at + 1 == line.fragments.len());
+                            links.place(&state.link_pieces, *widget_idx, row, origin, *height);
                             out.painted_widgets.push(*widget_idx);
                         }
                     }
@@ -659,6 +682,8 @@ impl Element for InlineFlow {
             }
         }
         out.selection = sel.finish();
+        let all = std::mem::take(&mut state.links);
+        out.links = links.finish(all, &state.link_pieces, window);
         out
     }
 
@@ -709,54 +734,21 @@ impl Element for InlineFlow {
                     .paint(origin, pt.line_height, TextAlign::Left, None, window, cx);
             }
         }
+        let text = LinkText {
+            pieces: &state.link_pieces,
+            font_size: state.shared.font_size,
+            line_height: state.shared.line_height,
+            base_run: &state.shared.base_run,
+        };
+        for link in prepaint.links.drain(..) {
+            link.paint(&text, window, cx);
+        }
         for &idx in &prepaint.painted_widgets {
             if let Some(widget) = state.widgets.get_mut(idx) {
                 widget.paint(window, cx);
             }
         }
     }
-}
-
-pub(crate) fn clamp_subpixel_advance(layout_w: f32, chrome_w: f32, shaped_w: f32) -> f32 {
-    let lw = sanitize_non_negative(layout_w);
-    if !chrome_w.is_finite() || !shaped_w.is_finite() {
-        return lw;
-    }
-    add_finite(chrome_w.max(0.0), shaped_w.max(0.0)).min(lw)
-}
-
-fn measure_flow_widgets(
-    raw: Vec<FlowWidget>,
-    font_size: Pixels,
-    base_run: &TextRun,
-    window: &mut Window,
-    cx: &mut App,
-) -> (Vec<AnyElement>, Vec<(f32, f32, f32)>) {
-    let (mut elements, mut metrics) =
-        (Vec::with_capacity(raw.len()), Vec::with_capacity(raw.len()));
-    let avail = size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
-    for mut widget in raw {
-        let sz = widget.element.layout_as_root(avail, window, cx);
-        let (lw, lh) = (
-            sanitize_non_negative(design(sz.width)),
-            sanitize_non_negative(design(sz.height)),
-        );
-        let adv = match widget.subpixel {
-            Some((ref text, style, chrome_w))
-                if !text.is_empty()
-                    && !text.contains(['\n', '\r'])
-                    && is_positive_finite(design(font_size)) =>
-            {
-                let tr = run_with_style(base_run, text.len(), style);
-                let shaped = design(shape_single(text.clone(), font_size, &tr, window).width());
-                clamp_subpixel_advance(lw, chrome_w, shaped)
-            }
-            _ => lw,
-        };
-        elements.push(widget.element);
-        metrics.push((lw, adv, lh));
-    }
-    (elements, metrics)
 }
 
 fn shape_fragment(

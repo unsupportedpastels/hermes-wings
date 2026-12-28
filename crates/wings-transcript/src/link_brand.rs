@@ -23,7 +23,7 @@ use wings_ui::icon::icon;
 use wings_ui::tooltip::{TipKind, TooltipTimingExt as _, tooltip_view};
 
 use crate::link_card_parts::is_http_url;
-use crate::markdown_render::inline_flow::InlineFlow;
+use crate::markdown_render::inline_flow::{FlowLink, InlineFlow};
 use crate::markdown_render::{LinkClick, shared_link_click, split_inline_link_tokens};
 use crate::model::{ActionHandler, TranscriptAction};
 use crate::user_text::InlineStyle;
@@ -110,8 +110,33 @@ pub(crate) fn build_brand_link_icon(kind: Icon, ink: Hsla) -> Svg {
     .mr(px(BRAND_LINK_GAP_PX))
 }
 
-/// Builds a single inline link segment, optionally prefixed with a leading brand glyph that
-/// stays glued to the segment text (`whitespace_nowrap`) and shares the exact click handler.
+/// The look of a link label, or of one word of it, optionally after a leading brand glyph that
+/// stays glued to the text (`whitespace_nowrap`).
+///
+/// 6ecdb1f: `MarkdownLink` -> `PrettyLink` -> `ExternalLink` (`markdown-text.tsx:376`,
+/// `external-link.tsx:364`) emits `<a class="ref">` without `data-ref`, styled by
+/// `styles.css:936-939,982-1022` (`--ref-color: var(--dt-primary)`, no resting underline,
+/// underline on hover; `redesign.css:845` targets `a:not(.ref)`).
+fn link_face(lbl: &str, opens: bool, brand: Option<Icon>, t: &Theme) -> Div {
+    let ink = link_ink(opens, t);
+    let brand = brand.filter(|_| opens);
+    let sel = (crate::file_markdown::is_active() && opens)
+        .then(|| format!("file-md-link-{}", lbl.trim()));
+    div()
+        .when_some(sel, |el, s| el.debug_selector(move || s.clone()))
+        .when(brand.is_some(), |el| {
+            el.flex().items_center().whitespace_nowrap()
+        })
+        .text_color(ink)
+        .when_some(brand, |el, kind| el.child(build_brand_link_icon(kind, ink)))
+        .child(crate::find::marks::track_find_inline_link(lbl.to_owned()))
+}
+
+fn link_ink(opens: bool, t: &Theme) -> Hsla {
+    if opens { t.primary() } else { t.text_primary() }
+}
+
+/// Builds a link drawn in one piece, with its own underline, hand and click.
 pub(crate) fn link_el_with_brand(
     id: &str,
     lbl: &str,
@@ -119,29 +144,14 @@ pub(crate) fn link_el_with_brand(
     brand: Option<Icon>,
     t: &Theme,
 ) -> Stateful<Div> {
-    let ink = ck.map_or_else(|| t.text_primary(), |_| t.primary());
-    let brand = ck.and(brand);
-    let sel = (crate::file_markdown::is_active() && ck.is_some())
-        .then(|| format!("file-md-link-{}", lbl.trim()));
-    // 6ecdb1f: `MarkdownLink` -> `PrettyLink` -> `ExternalLink` (`markdown-text.tsx:376`,
-    // `external-link.tsx:364`) emits `<a class="ref">` without `data-ref`, styled by
-    // `styles.css:936-939,982-1022` (`--ref-color: var(--dt-primary)`, no resting underline,
-    // underline on hover; `redesign.css:845` targets `a:not(.ref)`).
-    div()
+    link_face(lbl, ck.is_some(), brand, t)
         .id(ElementId::Name(SharedString::from(id.to_owned())))
-        .when_some(sel, |el, s| el.debug_selector(move || s.clone()))
-        .when(brand.is_some(), |el| {
-            el.flex().items_center().whitespace_nowrap()
-        })
-        .text_color(ink)
         .when_some(ck, |el, ck| {
             let ck = Rc::clone(ck);
             el.cursor_pointer()
                 .hover(Styled::underline)
                 .on_click(move |ev, w, cx| ck(ev, w, cx))
         })
-        .when_some(brand, |el, kind| el.child(build_brand_link_icon(kind, ink)))
-        .child(crate::find::marks::track_find_inline_link(lbl.to_owned()))
 }
 
 /// Attaches a hover tooltip showing `url` when `url` is a valid target (matching Desktop
@@ -190,18 +200,19 @@ pub(crate) fn push_inline_link(
     let click = inline_link_click(url, handler);
     let brand = click.as_ref().and_then(|_| brand_icon_for_url(url));
     let tip = (click.is_some() || crate::selection_overlay::link_menu::is_mailto_url(url))
-        .then(|| SharedString::from(url.to_owned()));
+        .then_some(*theme);
     #[cfg(test)]
     let mailto_sel = (click.is_some() && crate::selection_overlay::link_menu::is_mailto_url(url))
         .then(|| SharedString::from(format!("transcript-link-mailto-{}", label.trim())));
     push_segments(
         flow,
-        node_id,
         label,
         LinkMeta {
-            click: click.as_ref(),
+            node_id,
+            url,
+            click,
             brand,
-            tip: tip.as_ref(),
+            tip,
             #[cfg(test)]
             debug_sel: mailto_sel.as_ref(),
         },
@@ -211,9 +222,11 @@ pub(crate) fn push_inline_link(
 }
 
 struct LinkMeta<'a> {
-    click: Option<&'a LinkClick>,
+    node_id: &'a str,
+    url: &'a str,
+    click: Option<LinkClick>,
     brand: Option<Icon>,
-    tip: Option<&'a SharedString>,
+    tip: Option<Theme>,
     #[cfg(test)]
     debug_sel: Option<&'a SharedString>,
 }
@@ -232,10 +245,11 @@ pub(crate) fn push_inline_link_with_brand(
 ) {
     push_segments(
         flow,
-        node_id,
         label,
         LinkMeta {
-            click,
+            node_id,
+            url: "",
+            click: click.cloned(),
             brand,
             tip: None,
             debug_sel: None,
@@ -245,17 +259,27 @@ pub(crate) fn push_inline_link_with_brand(
     );
 }
 
+/// Draws the label word by word, so the paragraph can break in it. The words are only text: the
+/// link they belong to answers the pointer.
 fn push_segments(
     flow: &mut InlineFlow,
-    node_id: &str,
     label: &str,
     meta: LinkMeta<'_>,
     style: InlineStyle,
     theme: &Theme,
 ) {
-    let mut pending_brand = meta.click.and(meta.brand);
+    let opens = meta.click.is_some();
+    let mut pending_brand = meta.brand.filter(|_| opens);
+    let link = FlowLink {
+        id: ElementId::Name(SharedString::from(meta.node_id.to_owned())),
+        url: SharedString::from(meta.url.to_owned()),
+        ink: link_ink(opens, theme),
+        click: meta.click,
+        tip: meta.tip,
+    };
     let parts = split_inline_link_tokens(label);
-    let mut push_seg = |flow: &mut InlineFlow, id: &str, seg: &str, shrink: bool| {
+    let split = parts.len() > 1;
+    let mut push_seg = |flow: &mut InlineFlow, seg: &str| {
         let seg_brand = (!seg.trim().is_empty())
             .then(|| pending_brand.take())
             .flatten();
@@ -264,14 +288,8 @@ fn push_segments(
         } else {
             0.0
         };
-        let tip_theme = *theme;
-        let el = link_el_with_brand(id, seg, meta.click, seg_brand, theme)
-            .when_some(meta.tip.cloned(), |el, tip| {
-                el.timed_tooltip(TipKind::Default, move |_, cx| {
-                    tooltip_view(tip.clone(), tip_theme, cx)
-                })
-            })
-            .when(shrink && seg_brand.is_none(), Styled::min_w_0);
+        let el = link_face(seg, opens, seg_brand, theme)
+            .when(split && seg_brand.is_none(), Styled::min_w_0);
         #[cfg(test)]
         let el = el.when_some(meta.debug_sel.cloned(), |el, s| {
             el.debug_selector(move || s.to_string())
@@ -288,11 +306,13 @@ fn push_segments(
             flow.push_subpixel_widget(wrap, seg.to_owned(), style, chrome_w);
         }
     };
-    if parts.len() > 1 {
-        for (i, seg) in parts.into_iter().enumerate() {
-            push_seg(flow, &format!("{node_id}-s{i}"), seg, true);
+    flow.push_link(link, |flow| {
+        if split {
+            for seg in parts {
+                push_seg(flow, seg);
+            }
+        } else {
+            push_seg(flow, label);
         }
-    } else {
-        push_seg(flow, node_id, label, false);
-    }
+    });
 }

@@ -2,8 +2,8 @@
 
 use crate::scale::px;
 use gpui::{
-    AnyView, App, AppContext, Context, Div, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, div,
+    AnyView, App, AppContext, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, Styled, Window, div,
 };
 use wings_tokens::generated::{font_size, radius};
 
@@ -13,7 +13,7 @@ use crate::theme::Theme;
 mod delay;
 pub use delay::{
     TIP_DELAY_DEFAULT, TIP_DELAY_HOVERABLE, TIP_DELAY_INSTANT, TIP_SKIP_DELAY, TipKind,
-    TooltipTimingExt, effective_delay, is_warm, track_tooltip,
+    TooltipTimingExt, effective_delay, is_warm, track_tooltip, track_tooltip_for,
 };
 
 /// Tooltip line height (`12px * 1.45 = 17.4px`, `portal-floating.css:434`).
@@ -46,6 +46,7 @@ pub fn tooltip_surface(label: impl Into<SharedString>, theme: &Theme) -> Div {
         .font_weight(Theme::weight_regular())
         .text_color(theme.text_primary())
         .whitespace_nowrap()
+        .debug_selector(|| "portal-tooltip".to_owned())
         .child(label.into())
 }
 

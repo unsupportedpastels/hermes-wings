@@ -300,6 +300,9 @@ mod ext_tests;
 #[path = "selection_focus_tests.rs"]
 mod focus_tests;
 #[cfg(test)]
+#[path = "link_whole_tests.rs"]
+mod link_whole_tests;
+#[cfg(test)]
 #[path = "selection_margin_tests.rs"]
 mod margin_tests;
 #[cfg(test)]
