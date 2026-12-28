@@ -412,3 +412,6 @@ fn a_way_back_that_forgets_the_keyboard_still_reaches_the_message_box(cx: &mut T
     });
     rig.assert_back("select_nav");
 }
+
+#[path = "page_focus_inbox_tests.rs"]
+mod inbox;

@@ -258,6 +258,55 @@ fn a_change_reads_only_the_agent_it_is_about(cx: &mut TestAppContext) {
     assert_eq!(rig.rails(cx), [Some(9); 4]);
 }
 
+#[gpui::test]
+fn the_minute_read_leaves_the_usage_read_of_an_open_model_menu_alone(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    let usage = json!({"on_demand": true, "display_mode": "persistent"});
+    let list = json!({"model": "u1", "provider": "acme", "providers": [
+        {"slug": "ultra", "name": "Ultra", "models": ["u1"], "usage": usage}]});
+    on(cx, |c| c.refresh_agents());
+    // What the start asks for, then the counts of the other agents.
+    for _ in 0..2 {
+        for (id, method, _) in drain_rpcs(&mut rig.rx) {
+            let result = match method.as_str() {
+                "model.options" => list.clone(),
+                "profiles.list" => roster(&["default", "ops", "research"]),
+                "inbox.list" => page(1),
+                _ => continue,
+            };
+            rig.answer(cx, id, Ok(result));
+        }
+        rig.sync(cx);
+    }
+    assert_eq!(rig.rails(cx), [Some(3); 4]);
+    // The menu opens and its read is under way when the minute is over.
+    assert!(on(cx, Client::load_picker_usage));
+    let asked = drain_rpcs(&mut rig.rx);
+    let [(usage_id, ..)] = &asked[..] else {
+        panic!("one read: {asked:?}")
+    };
+    assert!(rig.tick(cx, 20).is_empty());
+    let calls = rig.tick(cx, 81);
+    assert_eq!(who(&calls), ["ops", "research"]);
+    for (id, ..) in calls {
+        rig.answer(cx, id, Ok(page(2)));
+    }
+    assert!(on(cx, |c| c.picker_usage_loading()));
+    let window = json!([{"label": "Month", "used_percent": 14.3}]);
+    let reply = json!({"providers": [{"slug": "ultra", "name": "Ultra", "models": [],
+        "usage": {"on_demand": true, "display_mode": "persistent", "windows": window}}]});
+    rig.answer(cx, *usage_id, Ok(reply));
+    let shown = on(cx, |c| {
+        let row = c.model_catalog.iter().find(|p| p.slug == "ultra").unwrap();
+        (
+            row.usage.as_ref().unwrap().windows.len(),
+            c.picker_usage_loading(),
+        )
+    });
+    assert_eq!(shown, (1, false));
+    assert_eq!(rig.rails(cx), [Some(5); 4]);
+}
+
 /// What the alert tracker says to a new result of `agent`, once its quiet start is over.
 fn alert(cx: &mut TestAppContext, agent: &str, id: &str, unread: usize) -> Option<String> {
     use crate::live_bridge::native_notify::events::*;

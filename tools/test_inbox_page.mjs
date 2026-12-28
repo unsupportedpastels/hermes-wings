@@ -118,6 +118,7 @@ try {
     type: 'host.scopeChanged',
     payload: { connectionId: 'local', profile, activeSessionId, activeCwd: null, gatewayDisplayUrl: server.origin, authGeneration: 0 }
   })
+  const visible = shown => send({ type: 'host.visibilityChanged', payload: { visible: shown } })
   const opened = () => state.events.filter(e => e.type === 'guest.navigateToChatSession').map(e => e.payload)
   const EVERY = [PER_AGENT, PER_AGENT + 1, PER_AGENT + 1]
 
@@ -169,8 +170,24 @@ try {
     check(`a click opens the result of ${agent}`, opened().slice(seen).map(p => [p.connectionId, p.profile, p.sessionId]), [['local', agent, TWIN]])
     check(`${agent}: not marked as read before the chat opened`, inboxCalls().slice(from).filter(c => c.method === 'inbox.read').length, 0)
     const ok = agent === AGENTS[2]
+    // As the app does it: the chat's agent comes to the front and the page is hidden while the chat
+    // opens. The user looks at the Inbox again meanwhile and leaves it with Escape.
+    await scope(agent, null)
+    await visible(false)
+    await wait(500)
+    await visible(true)
+    const left = () => state.events.filter(e => e.type === 'guest.escapeUnhandled').length
+    const before = left()
+    await page.keyboard.press('Escape')
+    await wait(300)
+    check(`${agent}: Escape leaves once while the chat opens`, left() - before, 1)
+    check(`${agent}: and marks nothing as read`, inboxCalls().slice(from).filter(c => c.method === 'inbox.read').length, 0)
+    await visible(false)
+    await scope(agent, TWIN)
     await send({ type: 'host.nativeEvent', payload: { name: 'wings.chatOpened', detail: { profile: agent, sessionId: TWIN, ok } } })
     await wait(2500)
+    await visible(true)
+    await wait(1500)
     check(`${agent}: ${ok ? 'an opened' : 'a failed'} chat ${ok ? 'is' : 'is not'} marked as read`,
       inboxCalls().slice(from).filter(c => c.method === 'inbox.read').map(c => [c.profile, c.session_id, c.read]), ok ? [[agent, TWIN, true]] : [])
     check(`${agent}: the row says so`, (await rows()).find(r => r.name === `Twin of ${agent}`)?.unread, !ok)

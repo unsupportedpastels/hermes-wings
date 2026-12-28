@@ -46,6 +46,11 @@ pub(crate) struct BridgePushState {
 }
 
 impl BridgePushState {
+    #[cfg(test)]
+    pub(crate) fn waits_for_chats(&self) -> bool {
+        !self.openings.borrow().is_empty()
+    }
+
     pub(super) fn reset_slot(&self) {
         self.last_slot_gen.set(None);
         self.last_scope.replace(None);
