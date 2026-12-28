@@ -160,13 +160,13 @@ impl Rig {
             })
             .unwrap();
     }
-    fn badge(&self) -> Option<usize> {
+    /// The count kept for the agent in front. Another machine's never shows on the rail.
+    fn badge(&mut self) -> Option<usize> {
         self.win
-            .read_with(&self.v, |ws, _| {
-                wings_shell::nav_rail::top_nav_items(&ws.shell)
-                    .iter()
-                    .find(|i| i.destination == wings_shell::model::NavDestination::Inbox)
-                    .map(|b| b.unread_count)
+            .update(&mut self.v, |ws, _, cx| {
+                assert_eq!((ws.shell.show_inbox, ws.shell.inbox_unread), (false, 0));
+                let key = super::conn_key(ws, cx)?;
+                super::inbox::unread_of(&key, &ws.workspace.active_profile, cx)
             })
             .unwrap()
     }

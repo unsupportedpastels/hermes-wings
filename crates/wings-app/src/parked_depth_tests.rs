@@ -42,6 +42,12 @@ fn confirmed(r: &mut Mounted, rx: &mut UnboundedReceiver<Command>, cx: &mut Test
             "profiles.list" => json!({"profiles":[profile(ALPHA, &[]), profile(PROFILE, &[])]}),
             "inbox.list" => {
                 limits.push(p["limit"].as_u64().unwrap());
+                if p["profile"] == PROFILE {
+                    // The other agent counts too, and has nothing.
+                    let result = Ok(json!({"items":[], "unread_count":0}));
+                    client(cx, |c| c.event(Event::Result { id: *id, result }));
+                    continue;
+                }
                 json!({"items":[{"session_id":"nightly", "job_name":"Nightly", "preview":"Done",
                     "delivered_at":1, "running":false, "unread":true}], "unread_count":1})
             }
@@ -63,11 +69,22 @@ fn confirmed(r: &mut Mounted, rx: &mut UnboundedReceiver<Command>, cx: &mut Test
         "startup={:?} inbox={limits:?}",
         startup.iter().map(|c| &c.1).collect::<Vec<_>>()
     );
-    assert_eq!(limits, [1, 200]);
-    assert_eq!(startup.len(), 11);
+    let others = limits.len() - 2;
+    assert_eq!(limits[others..], [1, 200]);
+    assert_eq!(startup.len(), 11 + others);
     assert_eq!(startup.iter().filter(|c| c.1 == "session.list").count(), 1);
     assert!(!client(cx, |c| c.chats_unconfirmed()));
     project(r);
+    // The other agent counts too: one read, here or as soon as the agent list names it.
+    let late = drain_rpcs(rx);
+    assert_eq!(others + late.len(), 1, "{late:?}");
+    for (id, method, params) in late {
+        assert_eq!(method, "inbox.list");
+        assert_eq!(params, json!({"profile":PROFILE, "limit":1}));
+        let result = Ok(json!({"items":[], "unread_count":0}));
+        client(cx, |c| c.event(Event::Result { id, result }));
+        r.vcx.run_until_parked();
+    }
     assert_eq!(badge(r), 1);
     r.shown(10);
     assert!(drain_rpcs(rx).is_empty());

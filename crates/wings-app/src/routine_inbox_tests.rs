@@ -47,7 +47,8 @@ fn deleting_a_run_repaints_the_parked_home_agent_after_a_newer_mail_page(
         }
     }
     limits.sort();
-    assert_eq!(limits, [1, 200]);
+    // One count for each of two agents, and the page of the one in front.
+    assert_eq!(limits, [1, 1, 200]);
     r.ops_vcx.run_until_parked();
     r.on_client(|c| c.refresh_mail());
     let page = drain_rpcs(&mut r.ops_rx)
@@ -69,7 +70,8 @@ fn deleting_a_run_repaints_the_parked_home_agent_after_a_newer_mail_page(
             .unwrap()
         })
     };
-    assert_eq!(counts(&r), [6, 1]);
+    // All agents count. The other window follows with its next paint.
+    assert_eq!(counts(&r), [6, 7]);
     let _ = drain_rpcs(&mut r.ops_rx);
     let _ = drain_rpcs(&mut r.root_rx);
     r.select(0);
@@ -115,7 +117,7 @@ fn deleting_a_run_repaints_the_parked_home_agent_after_a_newer_mail_page(
         counts(&r),
         after.sidebar_builds - before.sidebar_builds
     );
-    assert_eq!(counts(&r), [6, 0]);
+    assert_eq!(counts(&r), [6, 6]);
     assert_eq!(after.sidebar_builds, before.sidebar_builds);
     assert_eq!(r.on_client(|c| c.selected), 0);
     assert!(drain_rpcs(&mut r.root_rx).is_empty());

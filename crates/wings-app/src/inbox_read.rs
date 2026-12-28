@@ -1,15 +1,19 @@
 //! An Inbox RPC follows the agent socket, not necessarily the home sidebar socket.
+//!
+//! The rail counts like the Inbox page: the unread results of all agents of this machine, whichever
+//! chat is in front. Each agent keeps its own count, read once and again when its chats change.
 use gpui::{App, BorrowAppContext, Context, Window};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use wings_protocol::core::Client;
+use wings_protocol::core::mail::SessionsDelta;
 use wings_protocol::http_proxy::connection_identity_digest;
 use wings_protocol::remote_owner;
 use wings_protocol::sidebar_model::{PortalProject, SidebarSession};
 
 use super::repair::Lost;
 use super::{
-    ConnKey, Pcg, SharedSidecarGlobal, SyncKey, WingsWorkspace, conn_key, fan_out_siblings,
+    ConnKey, Pcg, Phase, SharedSidecarGlobal, SyncKey, WingsWorkspace, conn_key, fan_out_siblings,
     live_pump, norm_profile, with_shared,
 };
 
@@ -39,10 +43,9 @@ impl InboxBadge {
     fn count(&self, client: &Client, profile: &str) -> Option<usize> {
         // A gap repair or a newly discovered run already reads the full Inbox.
         // Compare request ids, not completion order, so neither read can undo a newer one.
-        if norm_profile(client.profile()) == profile && client.mail.version > self.request {
-            Some(client.mail.unread)
-        } else {
-            self.unread
+        match client.agent_mail(profile) {
+            Some((version, unread)) if version > self.request => Some(unread),
+            _ => self.unread,
         }
     }
 }
@@ -121,9 +124,92 @@ fn badge_for<'a>(
         .as_ref()
 }
 
-pub(crate) fn unread(key: &ConnKey, profile: &str, cx: &mut App) -> Option<usize> {
+/// What the socket of one agent said last, whether or not the rail counts it.
+#[cfg(test)]
+pub(crate) fn unread_of(key: &ConnKey, profile: &str, cx: &mut App) -> Option<usize> {
     let source = owner(profile, cx)?;
     badge_for(key, profile, source, cx)?.count(&cx.global::<Pcg>().0, profile)
+}
+
+/// The unread results of all agents of this machine; `None` when none of them has an Inbox.
+pub(crate) fn unread(key: &ConnKey, cx: &App) -> Option<usize> {
+    let shared = cx
+        .try_global::<SharedSidecarGlobal>()
+        .filter(|g| g.matches(key))?;
+    let client = &cx.try_global::<Pcg>()?.0;
+    let agents = client.home_agents();
+    let home = norm_profile(client.home_profile());
+    // Without a list of agents, those read so far. A removed agent no longer counts.
+    let counts = shared.inbox.iter().filter(|(profile, entry)| {
+        entry.owner == Owner::Home
+            && (agents.is_empty() || *profile == home || agents.iter().any(|a| a == *profile))
+    });
+    counts
+        .filter_map(|(profile, entry)| entry.badge.as_ref()?.count(client, profile))
+        .reduce(|sum, count| sum + count)
+}
+
+/// How many agents are asked for their count at the same time.
+const MAX_FIRST_READS: usize = 4;
+
+/// Reads the count of each agent that has none yet, a few at a time. Asks nobody twice: after a
+/// failure the next change there, or a new connection, asks again.
+pub(crate) fn read_missing(
+    ws: &mut WingsWorkspace,
+    w: &mut Window,
+    cx: &mut Context<WingsWorkspace>,
+) {
+    let Some(client) = cx.try_global::<Pcg>().map(|g| &g.0) else {
+        return;
+    };
+    if client.home_agents().len() < 2 || client.home_phase() != Phase::Online {
+        return;
+    }
+    let Some(key) = conn_key(ws, cx) else { return };
+    let Some(shared) = cx.try_global::<SharedSidecarGlobal>() else {
+        return;
+    };
+    // The agent in front is read with its other lists, before all others.
+    let agents = cx.global::<Pcg>().0.home_agents();
+    if !shared.matches(&key) || shared.inbox.is_empty() {
+        return;
+    }
+    let is_open = |p: &&String| shared.slot_in_flight(&key, &SyncKey::Inbox((*p).clone()));
+    let missing = agents.iter().filter(|a| !shared.inbox.contains_key(*a));
+    let room = MAX_FIRST_READS.saturating_sub(agents.iter().filter(is_open).count());
+    let next: Vec<String> = missing.take(room).cloned().collect();
+    for profile in next {
+        refresh_inbox(ws, &profile, false, w, cx);
+    }
+}
+
+/// Reads the count of every other agent whose change may be about its Inbox.
+pub(super) fn read_changed(
+    ws: &mut WingsWorkspace,
+    changes: HashMap<String, SessionsDelta>,
+    w: &mut Window,
+    cx: &mut Context<WingsWorkspace>,
+) {
+    let front = norm_profile(cx.global::<Pcg>().0.profile()).to_owned();
+    for (profile, delta) in changes {
+        let known = cx.try_global::<SharedSidecarGlobal>().and_then(|g| {
+            let badge = g.inbox.get(&profile)?.badge.as_ref();
+            Some(badge.is_none_or(|b| b.unread.is_some()))
+        });
+        // The agent in front has its own, more exact path. One without an Inbox is left alone.
+        if profile == front || known != Some(true) {
+            continue;
+        }
+        let rows = ws.live.dirty_refresh.session_meta.for_profile(&profile);
+        let is_chat = |id: &String| {
+            let source = rows.iter().find(|r| r.id == *id).map(|r| r.source.trim());
+            source.is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("cron"))
+        };
+        let mut ids = delta.session_ids.iter().chain(&delta.deleted_ids);
+        if delta.full_refresh || ids.any(|id| !is_chat(id)) {
+            refresh_inbox(ws, &profile, true, w, cx);
+        }
+    }
 }
 
 pub(crate) fn unread_from(reply: &Value) -> Option<usize> {
@@ -213,14 +299,11 @@ pub(crate) fn refresh_inbox(
             if published {
                 // A parked window may show a newer full mail page even when the
                 // two one-item replies agree. Compare with the displayed rail.
-                let count = badge_for(&key, &profile, source, cx)
-                    .and_then(|b| b.count(&cx.global::<Pcg>().0, &profile));
+                let count = unread(&key, cx);
                 let changed = |view: &mut WingsWorkspace| {
-                    norm_profile(&view.workspace.active_profile) == profile
-                        && view.shell.show_inbox.then_some(view.shell.inbox_unread) != count
+                    view.shell.show_inbox.then_some(view.shell.inbox_unread) != count
                 };
-                // The sender may have switched tabs before its new rail was projected.
-                if norm_profile(&ws.workspace.active_profile) != profile || changed(ws) {
+                if changed(ws) {
                     live_pump::sync_for_window(ws, w, cx, false);
                 }
                 fan_out_siblings(w.window_handle(), &key, cx, changed);
@@ -244,6 +327,7 @@ pub(crate) fn refresh_inbox(
             if rerun {
                 refresh_inbox(ws, &profile, true, w, cx);
             }
+            read_missing(ws, w, cx);
         });
         lost.settle(applied, cx);
     })
@@ -325,3 +409,7 @@ pub(super) fn delta_touches_inbox(
         check_unknown,
     )
 }
+
+#[cfg(test)]
+#[path = "inbox_all_agents_tests.rs"]
+mod all_agents_tests;

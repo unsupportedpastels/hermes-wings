@@ -324,11 +324,19 @@ fn exercise(
                 "subagent.list",
                 "process.list",
                 "projects.tree",
+                // The Inbox button counts both agents.
+                "inbox.list",
                 "inbox.list"
             ]
         );
     } else {
-        assert_eq!(startup, ["subagent.roster", "projects.tree", "inbox.list"]);
+        let lists = [
+            "subagent.roster",
+            "projects.tree",
+            "inbox.list",
+            "inbox.list",
+        ];
+        assert_eq!(startup, lists);
     }
     let mods = Modifiers {
         control: matches!(gesture, Ctrl | CtrlShift),

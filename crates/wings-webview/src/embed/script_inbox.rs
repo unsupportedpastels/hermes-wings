@@ -1,0 +1,78 @@
+//! Opens a result of the Inbox page for the agent it belongs to.
+//!
+//! Main's chat routes name the owner of the chat (`/<id>?profile=`, or `?connection=&profile=` for
+//! another machine), so the app never has to guess it from the chat it has in front.
+//!
+//! The page marks a result as read in the same moment it asks for its chat. That write waits here
+//! until the app says whether the chat opened (`wings.chatOpened`); after a failure the page is told
+//! the write failed, and shows the result as unread again.
+
+/// JavaScript spliced into the document-start script after `script_native.rs`.
+pub(super) const INBOX_JS: &str = r###"var CHAT_OPEN_WAIT_MS = 60000, CHAT_FAILED_KEEP_MS = 5000;
+var askedChats = Object.create(null);
+
+function chatKey(profile, id) { return String(profile || "") + "\u0000" + String(id || ""); }
+
+function chatOfRoute(parts) {
+  var id = parts.path.replace(/^\/+/, ""), owner = {};
+  parts.search.replace(/^\?/, "").split("&").forEach(function (pair) {
+    var cut = pair.indexOf("=");
+    try { if (cut > 0) { owner[pair.slice(0, cut)] = decodeURIComponent(pair.slice(cut + 1).replace(/\+/g, " ")).trim(); } } catch (_) {}
+  });
+  try { id = decodeURIComponent(id); } catch (_) {}
+  return {
+    sessionId: parts.path.lastIndexOf("/") === 0 && id ? id : null,
+    connectionId: owner.connection || state.connectionId,
+    profile: owner.profile || (owner.connection ? "default" : state.profile)
+  };
+}
+
+function askForChat(parts) {
+  var chat = chatOfRoute(parts);
+  if (chat.sessionId && splitRoute(lastRoute || "").path === "/inbox") {
+    var key = chatKey(chat.profile, chat.sessionId), old = askedChats[key];
+    if (old) { clearTimeout(old.timer); }
+    askedChats[key] = { failed: false, held: old ? old.held : [], timer: setTimeout(function () {
+      chatOpened({ profile: chat.profile, sessionId: chat.sessionId, ok: false });
+    }, CHAT_OPEN_WAIT_MS) };
+  }
+  sendEvt("guest.navigateToChatSession", chat);
+}
+
+function refuseRead(read) {
+  deliverLocally(read.socket, JSON.stringify({ jsonrpc: "2.0", id: read.id, error: { code: -32000, message: "The chat did not open" } }));
+}
+
+// True when the request was taken over.
+function holdsRead(socket, data) {
+  if (typeof data !== "string" || data.indexOf("\"inbox.read\"") === -1) { return false; }
+  var msg = null;
+  try { msg = JSON.parse(data); } catch (_) {}
+  if (!msg || msg.method !== "inbox.read" || !msg.params || msg.params.read === false) { return false; }
+  var asked = askedChats[chatKey(msg.params.profile, msg.params.session_id)];
+  if (!asked) { return false; }
+  var read = { socket: socket, data: data, id: msg.id };
+  if (asked.failed) { Promise.resolve().then(function () { refuseRead(read); }); } else { asked.held.push(read); }
+  return true;
+}
+
+function chatOpened(chat) {
+  var key = chatKey(chat && chat.profile, chat && chat.sessionId), asked = askedChats[key];
+  if (!asked) { return; }
+  clearTimeout(asked.timer);
+  var held = asked.held;
+  asked.held = [];
+  if (chat.ok) { delete askedChats[key]; } else {
+    asked.failed = true;
+    asked.timer = setTimeout(function () { delete askedChats[key]; }, CHAT_FAILED_KEEP_MS);
+  }
+  held.forEach(function (read) {
+    if (!chat.ok) { refuseRead(read); return; }
+    try { NativeSocket.prototype.send.call(read.socket, read.data); } catch (_) {}
+  });
+}
+nativeListeners["wings.chatOpened"] = [chatOpened];"###;
+
+#[cfg(test)]
+#[path = "script_inbox_tests.rs"]
+mod tests;

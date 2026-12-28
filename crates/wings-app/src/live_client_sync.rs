@@ -137,6 +137,7 @@ pub(super) struct SharedSidecarGlobal {
     /// This gateway has no HTTP project list for one agent.
     pub(super) tree_over_rpc: bool,
     pub(super) last_sessions_drain: HashMap<String, Instant>,
+    last_others_drain: Option<Instant>,
     pub(super) last_projects_drain: HashMap<String, Instant>,
     pub(super) last_jobs_drain: HashMap<String, Instant>,
     pub(super) last_revalidation: HashMap<String, Instant>,
@@ -498,6 +499,7 @@ pub(crate) fn refresh_profile_sidecars(
     }
     refresh_projects_tree(ws, &prof, force, window, cx);
     crate::shell_links::refresh_inbox(ws, &prof, force, window, cx);
+    inbox::read_missing(ws, window, cx);
     let Some(http) = rest_client(ws) else {
         return;
     };

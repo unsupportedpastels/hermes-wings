@@ -285,14 +285,14 @@ impl WingsWorkspace {
                 let live = self.is_live_mode() && cx.has_global::<ProtocolClientGlobal>();
                 let sid = session_id.as_deref();
                 match (prof, sid, live) {
-                    (Some(p), _, true) => {
-                        let (s, po) = (session_id.clone(), p.to_owned());
-                        cx.update_global::<ProtocolClientGlobal, _>(|g, _| {
-                            let _ = match s.as_deref() {
-                                Some(id) => g.0.open_agent_session_in_place(&po, id),
-                                None => g.0.new_agent_tab(&po),
-                            };
-                        });
+                    (Some(p), Some(id), true) => {
+                        if !crate::secondary::bridge_push_glue::open_page_chat(self, p, id, cx) {
+                            return Some(parsed);
+                        }
+                        self.sync_live_after(window, cx);
+                    }
+                    (Some(p), None, true) => {
+                        cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.new_agent_tab(p));
                         self.sync_live_after(window, cx);
                     }
                     (Some(p), _, false) => {

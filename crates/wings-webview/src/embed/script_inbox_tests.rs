@@ -1,0 +1,89 @@
+use std::process::{Command, Stdio};
+
+use super::super::{script_lean::LEAN_JS, script_quiet::QUIET_PAGE_JS, script_roster::ROSTER_JS};
+use super::INBOX_JS;
+
+const HARNESS: &str = r###"
+const assert = require("node:assert/strict");
+globalThis.window = globalThis;
+class FakeSocket extends EventTarget {
+  constructor(url) { super(); this.url = url; this.readyState = 1; this.sent = []; }
+  send(data) { this.sent.push(JSON.parse(data)); }
+}
+window.WebSocket = FakeSocket;
+globalThis.Document = class extends EventTarget { get visibilityState() { return "visible"; } };
+globalThis.document = new Document();
+var state = { visible: true, connectionId: "local", profile: "front" }, lastRoute = "/inbox";
+function splitRoute(r) { const q = r.indexOf("?"); return { path: q < 0 ? r : r.slice(0, q), search: q < 0 ? "" : r.slice(q) }; }
+function addListener() {}
+async function bridgeCall() { return null; }
+var nativeListeners = Object.create(null);
+const sent = [];
+function sendEvt(type, payload) { sent.push([type, payload]); }
+const timers = [];
+globalThis.setTimeout = (f, ms) => { timers.push({ f, ms, on: true }); return timers.length; };
+globalThis.clearTimeout = id => { if (timers[id - 1]) timers[id - 1].on = false; };
+"###;
+
+const CHECKS: &str = r###"
+(async () => {
+  const tick = () => new Promise(r => setImmediate(r));
+  const ws = new WebSocket("ws://x"), got = [];
+  ws.addEventListener("message", ev => got.push(JSON.parse(ev.data)));
+  const click = route => { askForChat(splitRoute(route)); return sent.pop()[1]; };
+  const read = (id, profile, on) => ws.send(JSON.stringify({ id, method: "inbox.read", params: { profile, session_id: "run", ...(on === undefined ? {} : { read: on }) } }));
+  const tell = (profile, ok) => nativeListeners["wings.chatOpened"].forEach(f => f({ profile, sessionId: "run", ok }));
+
+  // The route names the owner; without one it is the agent in front.
+  assert.deepEqual(click("/run?profile=night+shift"), { sessionId: "run", connectionId: "local", profile: "night shift" });
+  assert.deepEqual(click("/a%3Ab?connection=c%202&profile=ops"), { sessionId: "a:b", connectionId: "c 2", profile: "ops" });
+  assert.deepEqual(click("/run"), { sessionId: "run", connectionId: "local", profile: "front" });
+  assert.equal(click("/a/b").sessionId, null);
+
+  // Opened: the read goes out then, for that agent only.
+  click("/run?profile=a"); click("/run?profile=b");
+  read(1, "a", true); read(2, "b", true); await tick();
+  assert.deepEqual([ws.sent.length, got.length], [0, 0]);
+  tell("a", true); await tick();
+  assert.deepEqual(ws.sent.map(m => m.id), [1]);
+
+  // Failed: the page hears it, also when it asks a moment later.
+  tell("b", false); await tick();
+  assert.deepEqual([got.map(m => [m.id, Boolean(m.error)]), ws.sent.length], [[[2, true]], 1]);
+  read(3, "b", true); await tick();
+  assert.deepEqual([got.length, ws.sent.length], [2, 1]);
+  timers.filter(t => t.on && t.ms === 5000).forEach(t => { t.on = false; t.f(); });
+  read(4, "b", true); await tick();
+  assert.equal(ws.sent.pop().id, 4);
+
+  // No answer at all counts as a failure.
+  click("/run?profile=c"); read(5, "c"); await tick();
+  timers.filter(t => t.on && t.ms === 60000).forEach(t => { t.on = false; t.f(); });
+  await tick();
+  assert.equal(got.pop().id, 5);
+
+  // Not held: an unread mark, another chat, and a chat opened from another page.
+  click("/run?profile=d"); read(6, "d", false); read(7, "e", true);
+  lastRoute = "/cron"; click("/run?profile=f"); read(8, "f", true); await tick();
+  assert.deepEqual(ws.sent.slice(-3).map(m => m.id), [6, 7, 8]);
+  console.log("inbox ok");
+})().catch(err => { console.error(err); process.exit(1); });
+"###;
+
+#[test]
+fn a_result_opens_for_its_own_agent_and_is_read_once_its_chat_is_there() {
+    let source =
+        format!("{HARNESS}\n{ROSTER_JS}\n{LEAN_JS}\n{QUIET_PAGE_JS}\n{INBOX_JS}\n{CHECKS}");
+    let Ok(out) = Command::new("node")
+        .arg("-e")
+        .arg(source)
+        .stdin(Stdio::null())
+        .output()
+    else {
+        eprintln!("node is not installed; skipped");
+        return;
+    };
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("inbox ok"));
+}

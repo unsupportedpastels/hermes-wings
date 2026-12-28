@@ -124,6 +124,7 @@ if (typeof NativeSocket === "function" && typeof MessageEvent === "function") {
           return;
         }
       }
+      if (typeof holdsRead === "function" && holdsRead(this, data)) { return; }
       var self = this;
       if (answerRoster(this, data, function (d) { NativeSocket.prototype.send.call(self, d); })) { return; }
       super.send(data);

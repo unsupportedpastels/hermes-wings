@@ -55,6 +55,7 @@ pub const CHROME_HIDING_CSS: &str = "\
 [data-overlay-surface][data-page-surface]:not([data-in-tile]){inset:0!important;padding:0!important;}\
 [data-overlay-surface][data-page-surface] [data-glass-raised]{border:0!important;border-radius:0!important;box-shadow:none!important;}\
 [data-plugin-page]{padding-block-start:0!important;}\
+.inbox-body li button>span:last-child>span:first-child>span+span{flex-shrink:0;}\
 html[data-wings-boot-paint]:not([data-hermes-glass]) body{background-color:var(--hermes-boot-background);}";
 
 /// Returns the Option A chrome-hiding CSS stylesheet text.

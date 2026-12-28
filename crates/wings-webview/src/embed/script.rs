@@ -80,7 +80,7 @@ pub fn build_at_document_start_script(config: &PortalEmbedConfig) -> Result<Stri
     };
     let bootstrap_json = escape_js_json(&payload)?;
     Ok(format!(
-        "(function(B){{\n\"use strict\";\n{BODY}\n{LEAVE_PAGE_JS}\n{ROSTER_JS}\n{LEAN}\n{LIB}\n{QUIET_PAGE_JS}\n{NATIVE_JS}\n{SETUP}\n{FIND_JS}\n{PBOOT}\n{SETTINGS}\n{STUBS}\n{PSTUBS}\n{TAIL}\n{KEYS}\n}})({bootstrap_json});\n",
+        "(function(B){{\n\"use strict\";\n{BODY}\n{LEAVE_PAGE_JS}\n{ROSTER_JS}\n{LEAN}\n{LIB}\n{QUIET_PAGE_JS}\n{NATIVE_JS}\n{INBOX}\n{SETUP}\n{FIND_JS}\n{PBOOT}\n{SETTINGS}\n{STUBS}\n{PSTUBS}\n{TAIL}\n{KEYS}\n}})({bootstrap_json});\n",
         BODY = BOOTSTRAP_JS_BODY,
         SETUP = setup_js(config.setup),
         PBOOT = PLUGIN_BOOTSTRAP_JS,
@@ -88,6 +88,7 @@ pub fn build_at_document_start_script(config: &PortalEmbedConfig) -> Result<Stri
         STUBS = BRIDGE_STUBS_JS,
         PSTUBS = PLUGIN_STUBS_JS,
         TAIL = BOOTSTRAP_JS_TAIL,
+        INBOX = super::script_inbox::INBOX_JS,
         LEAN = super::script_lean::LEAN_JS,
         LIB = super::script_library::LIBRARY_JS,
         KEYS = super::script_keys::RECORDER_JS
@@ -505,13 +506,7 @@ function inspectRouteChange(rawHash) {
     return true;
   }
   if (!isSecondaryPath(parts.path)) {
-    var seg = parts.path.replace(/^\/+/, "");
-    var sessionId = seg.indexOf("/") === -1 && seg ? seg : null;
-    sendEvt("guest.navigateToChatSession", {
-      sessionId: sessionId,
-      connectionId: state.connectionId,
-      profile: state.profile
-    });
+    askForChat(parts);
     return true;
   }
   lastRoute = route;

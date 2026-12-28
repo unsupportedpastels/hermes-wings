@@ -663,6 +663,7 @@ impl WingsWorkspace {
             );
         }
         sync::older::sync_sidebar(self, cx);
+        sync::inbox::read_missing(self, window, cx);
         crate::shell_links::sync_badges(self, cx);
         crate::rail_glue::sync(self, window, cx);
         if drop_conn {

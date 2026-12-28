@@ -346,7 +346,13 @@ fn exercise(cx: &mut gpui::TestAppContext, profiles: &[&str], gesture: Gesture) 
     });
     assert_eq!(
         recorded(&mut rx),
-        ["subagent.roster:", "projects.tree:", "inbox.list:"]
+        // The Inbox button counts both agents.
+        [
+            "subagent.roster:",
+            "projects.tree:",
+            "inbox.list:",
+            "inbox.list:"
+        ]
     );
     let mouse = MouseButton::Left;
     let mods = Modifiers::none();

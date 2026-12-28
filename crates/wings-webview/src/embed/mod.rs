@@ -16,6 +16,7 @@ pub(crate) mod scope;
 pub mod script;
 mod script_escape;
 mod script_find;
+mod script_inbox;
 pub mod script_keys;
 mod script_lean;
 mod script_leave;

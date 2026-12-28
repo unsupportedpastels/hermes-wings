@@ -129,7 +129,8 @@ fn forked_preserves_other_profile_sidecars_and_warm_window(cx: &mut gpui::TestAp
     r.ops_win
         .update(&mut r.ops_vcx, |ws, _, cx| {
             sync_badges(ws, cx);
-            assert_eq!((ws.shell.show_inbox, ws.shell.inbox_unread), (true, 5));
+            // Both agents count, whichever is in front.
+            assert_eq!((ws.shell.show_inbox, ws.shell.inbox_unread), (true, 7));
             let pinned = ws.live.cached_pinned.get("ops");
             assert!(pinned.is_some_and(|s| s.contains("s-ops")));
             assert!(!sync::claim_fleet_roster_reconnect(ws, cx));

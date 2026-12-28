@@ -1,9 +1,11 @@
 //! Structured `sessions.changed` delta accumulation, `broadcast_id` deduplication,
 //! and per-profile monotonic sequence gap detection (`tui_gateway/contracts/events.py`).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use serde_json::Value;
+
+use crate::remote_owner::is_remote;
 
 /// Named chats kept until the next read; only a bound on memory. Whoever reads them drops the
 /// known subagents first and then decides by [`MAX_ROW_READS`].
@@ -14,6 +16,7 @@ const MAX_DELTA_DELETED_IDS: usize = 32;
 const MAX_SEEN_BROADCASTS: usize = 64;
 const MAX_ROW_ALIASES: usize = 512;
 const MAX_LOCAL_EDITS: usize = 64;
+const MAX_OTHER_PROFILES: usize = 256;
 
 /// Coalesced per-slot delta accumulated from `sessions.changed` notifications.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -122,6 +125,8 @@ pub(super) struct ChangeTracker {
     held_busy: SessionsDelta,
     /// A profile other than this slot's changed (its pins and counts are shown too).
     other_profiles: bool,
+    /// What changed there, by profile: their results count in the Inbox too.
+    other_changes: HashMap<String, SessionsDelta>,
 }
 
 impl ChangeTracker {
@@ -133,6 +138,7 @@ impl ChangeTracker {
         self.local_edits.clear();
         self.held_busy = SessionsDelta::default();
         self.other_profiles = false;
+        self.other_changes.clear();
     }
 
     /// Notes a `sessions.changed` that names any profile besides `profile`.
@@ -143,6 +149,27 @@ impl ChangeTracker {
                 .filter_map(Value::as_str)
                 .any(|p| norm_profile(p) != target)
         });
+        let changes = body["changes"].as_array().filter(|rows| !rows.is_empty());
+        let top_full = body["full_refresh"] == true || changes.is_none();
+        let names = body["profiles"].as_array().into_iter().flatten();
+        for name in names.filter_map(Value::as_str).map(norm_profile) {
+            let known = self.other_changes.contains_key(name);
+            if name == target || (!known && self.other_changes.len() >= MAX_OTHER_PROFILES) {
+                continue;
+            }
+            let delta = self.other_changes.entry(name.to_owned()).or_default();
+            if top_full {
+                delta.escalate_full();
+            }
+            let rows = changes.into_iter().flatten();
+            for row in rows.filter(|r| norm_profile(r["profile"].as_str().unwrap_or("")) == name) {
+                if row["full_refresh"] == true {
+                    delta.escalate_full();
+                }
+                trimmed_ids(row.get("deleted_ids")).for_each(|id| delta.push_deleted(id));
+                trimmed_ids(row.get("session_ids")).for_each(|id| delta.push_session(id));
+            }
+        }
     }
 
     /// Returns `true` when `broadcast_id` is non-empty and was already observed for `kind`.
@@ -317,6 +344,57 @@ impl super::super::Client {
     /// Returns whether another profile's change is waiting to be read.
     pub fn has_other_profiles_changed(&self) -> bool {
         self.mail.changes.other_profiles
+    }
+
+    /// Drains what changed at the other agents of this machine, as every socket to it heard.
+    pub fn take_other_changes(&mut self) -> HashMap<String, SessionsDelta> {
+        let mut all = HashMap::<String, SessionsDelta>::new();
+        let parked = self
+            .parked
+            .values_mut()
+            .map(|slot| (&slot.connection, &mut slot.mail));
+        for (connection, mail) in parked.chain([(&self.connection, &mut self.mail)]) {
+            let away = connection.as_ref().is_some_and(|c| is_remote(&c.profile));
+            for (profile, delta) in std::mem::take(&mut mail.changes.other_changes) {
+                if !away && !delta.is_empty() {
+                    all.entry(profile).or_default().merge(delta);
+                }
+            }
+        }
+        all
+    }
+
+    /// The last whole Inbox read over the socket of one agent of this machine: the request it
+    /// answers and how many results are unread.
+    pub fn agent_mail(&self, profile: &str) -> Option<(u64, usize)> {
+        let parked = self
+            .parked
+            .values()
+            .map(|slot| (&slot.connection, &slot.mail));
+        parked
+            .chain([(&self.connection, &self.mail)])
+            .filter(|(c, m)| {
+                let name = c.as_ref().map_or("", |c| c.profile.as_str());
+                norm_profile(name) == profile && m.version > 0
+            })
+            .map(|(_, m)| (m.version, m.unread))
+            .max()
+    }
+
+    /// The agents of this machine; empty while its list is not known.
+    pub fn home_agents(&self) -> &[String] {
+        &self.agents
+    }
+
+    /// Whether the chat asked for in this view has opened; `None` while that is not known.
+    pub fn view_opened(&self, view_id: u64) -> Option<bool> {
+        let Some(tab) = self.tabs.iter().find(|t| t.view_id == view_id) else {
+            return Some(false);
+        };
+        if tab.retry {
+            return Some(false);
+        }
+        (!tab.chat.id.is_empty()).then_some(true)
     }
 
     /// Resolves a store row id to the row the list shows for it.

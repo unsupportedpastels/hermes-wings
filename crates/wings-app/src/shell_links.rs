@@ -29,13 +29,13 @@ pub(crate) fn run_tab_command(
     true
 }
 
-/// Copies the badge values of the active agent into the rail.
+/// Copies the unread results of all agents and the active agent's routines into the rail.
 pub(crate) fn sync_badges(ws: &mut WingsWorkspace, cx: &mut App) {
     let Some(key) = conn_key(ws, cx) else {
         return;
     };
     let profile = norm_profile(&ws.workspace.active_profile);
-    let unread = inbox::unread(&key, profile, cx);
+    let unread = inbox::unread(&key, cx);
     let attention = ws.live.cached_routines.get(profile).map_or(0, |rows| {
         rows.iter().filter(|r| r.failed || r.overdue).count()
     });
@@ -175,7 +175,7 @@ mod tests {
                 let sh = &ws.shell;
                 assert_eq!(
                     (sh.show_inbox, sh.inbox_unread, sh.routines_attention),
-                    (false, 0, 0)
+                    (true, 3, 0)
                 );
             })
             .unwrap();

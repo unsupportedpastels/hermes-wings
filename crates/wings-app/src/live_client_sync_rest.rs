@@ -61,9 +61,11 @@ pub(crate) fn drain_network_dirty_at(
     }) else {
         return;
     };
-    let (sessions_due, projects_due, jobs_due) = with_shared(cx, |g| {
+    let (others_due, sessions_due, projects_due, jobs_due) = with_shared(cx, |g| {
         g.reset_for(key);
+        let last = g.last_others_drain;
         (
+            last.is_none_or(|t| now.saturating_duration_since(t) >= SESSIONS_DIRTY_DEBOUNCE),
             is_due(&g.last_sessions_drain, &prof, now, SESSIONS_DIRTY_DEBOUNCE),
             is_due(&g.last_projects_drain, &prof, now, SIDECAR_DIRTY_DEBOUNCE),
             is_due(&g.last_jobs_drain, &prof, now, SIDECAR_DIRTY_DEBOUNCE),
@@ -97,6 +99,13 @@ pub(crate) fn drain_network_dirty_at(
                 g.last_jobs_drain.insert(prof.clone(), now);
             }
         });
+    }
+    if others_due {
+        let changes = cx.update_global::<Pcg, _>(|g, _| g.0.take_other_changes());
+        if !changes.is_empty() {
+            with_shared(cx, |g| g.last_others_drain = Some(now));
+            super::inbox::read_changed(ws, changes, window, cx);
+        }
     }
     if let Some(delta) = run_delta {
         apply_sessions_delta_with_http(ws, &prof, delta, http_override.cloned(), window, cx);
