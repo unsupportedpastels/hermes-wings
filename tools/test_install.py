@@ -228,9 +228,10 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn("App Store", res.stderr)
         res = self.install(XCODE_ERROR="tool 'xcodebuild' requires Xcode")
         self.assertIn("App Store", res.stderr)
-        write_exec(self.root / "home" / ".cargo" / "bin" / "rustup", "exit 1")
+        rustup = self.root / "home" / ".cargo" / "bin" / "rustup"
+        write_exec(rustup, "exit 1")
         res = self.install(RUSTC_VERSION="1.2.4")
-        self.assertIn(f'"{self.root}/home/.cargo/bin/rustup" toolchain install 1.2.3 --profile minimal', res.stderr)
+        self.assertIn(f'"{rustup}" toolchain install 1.2.3 --profile minimal', res.stderr)
         res = self.install(NO_METAL="1")
         if res.returncode == 0:
             self.skipTest("this Mac has a mounted Metal toolchain")
