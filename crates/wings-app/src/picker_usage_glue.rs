@@ -14,7 +14,7 @@ pub(crate) use wings_composer::model::model_picker_usage::model_picker_chips::{
 };
 use wings_composer::model::model_picker_usage::model_picker_price::row_price;
 use wings_composer::model::model_picker_usage::{
-    compare_picker_providers, compute_provider_usage_chip, picker_model_key, resolve_visible_keys,
+    compare_picker_providers, picker_model_key, resolve_visible_keys,
 };
 use wings_composer::model::{
     ComposerMenu, CustomModelEntry, ExpiredProviderRow, ModelOption, ModelPickerExtras,
@@ -333,7 +333,7 @@ pub(crate) fn project_models_catalog(
                 continue;
             }
             let same = active.provider.is_empty() || active.provider.eq_ignore_ascii_case(&p.slug);
-            if let Some(chip) = compute_provider_usage_chip(p, now_ms) {
+            if let Some(chip) = catch_up::usage_chip(c, l, p, now_ms) {
                 provider_chips.entry(slug_lc.clone()).or_insert(chip);
             }
             let merged = merged_provider_models(p, &prefs.custom_models);

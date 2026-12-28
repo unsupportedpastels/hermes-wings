@@ -789,7 +789,7 @@ impl Client {
             picker_usage::parse_provider_extras(&mut cat, provider);
             self.model_catalog.push(cat);
         }
-        self.catalog_replaced(&old);
+        self.catalog_replaced(&old, scope, v);
     }
 }
 

@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::chat::{array, field};
 use super::status::allowance::parse_rfc3339_ms;
@@ -386,10 +386,10 @@ pub fn parse_picker_usage_reply(v: &Value) -> HashMap<String, ProviderUsage> {
 /// Merges usage-only `picker_usage: true` rows into `catalog` by lowercase slug
 /// without ever replacing or clearing any provider's `models`.
 ///
-/// Matches Desktop `use-picker-usage.ts:79-88`: any signed-in, single-account
-/// `on_demand` row omitted from `fetched` (or when `fetched` is `None` on RPC
-/// failure) is marked `unavailable: true` and its prior windows are cleared so
-/// stale readings never masquerade as live.
+/// Any signed-in, single-account `on_demand` row loses its prior windows, so stale
+/// readings never masquerade as live. Only a failed read (`fetched` is `None`) makes
+/// it `unavailable`: the gateway leaves a row out of a good answer when it cannot
+/// tell whose login the chat uses, which says nothing about the login itself.
 pub fn merge_picker_usage(
     catalog: &mut [CatalogProvider],
     fetched: Option<&HashMap<String, ProviderUsage>>,
@@ -426,11 +426,8 @@ pub fn merge_picker_usage(
                     .or_else(|| prev.summary_label.clone()),
             },
             None => ProviderUsage {
-                windows: Vec::new(),
-                model_shares: Vec::new(),
-                unavailable: true,
-                on_demand: true,
-                ..prev.clone()
+                unavailable: fetched.is_none(),
+                ..prev.without_reading()
             },
         };
         if row.usage.as_ref() != Some(&next) {
@@ -670,20 +667,17 @@ impl Client {
     /// Marks the model picker open and issues a separate `picker_usage: true`
     /// read when online and at least one on-demand provider row exists.
     pub fn load_picker_usage(&mut self) -> bool {
-        self.picker_usage.is_open = true;
+        if !std::mem::replace(&mut self.picker_usage.is_open, true) {
+            self.forget_readings();
+        }
         if self.phase != Phase::Online
             || self.picker_usage_loading()
             || !self.has_on_demand_picker_usage()
         {
             return false;
         }
-        self.picker_usage.open_gen = self.picker_usage.open_gen.wrapping_add(1);
-        let open_gen = self.picker_usage.open_gen;
-        let mut params = json!({"explicit_only": true, "picker_usage": true});
-        if self.routed_on_slot() && !self.chat.id.is_empty() {
-            params["session_id"] = json!(self.chat.id);
-        }
-        self.rpc_sent(Action::PickerUsage(open_gen), "model.options", params)
+        let in_chat = self.routed_on_slot() && !self.chat.id.is_empty();
+        self.ask_usage(in_chat.then(|| self.chat.id.clone()))
     }
 
     /// Closes the model picker scope and retires any pending `picker_usage` read
@@ -711,6 +705,9 @@ impl Client {
 
     pub(super) fn apply_picker_usage_for(&mut self, open_gen: u64, v: &Value) {
         if !self.picker_usage.is_open || open_gen != self.picker_usage.open_gen {
+            return;
+        }
+        if self.in_scope(v) && self.ask_usage_without_chat(v) {
             return;
         }
         let _ = self.apply_picker_usage(v);

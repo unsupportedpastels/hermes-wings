@@ -133,3 +133,21 @@ fn answer_that_was_under_way_when_things_changed_is_not_kept() {
     r.asks("b", false);
     assert_eq!(r.asks("a", false), (true, true));
 }
+
+#[test]
+fn readings_of_a_kept_list_are_as_old_as_the_list() {
+    let mut r = Rig::new();
+    let calls = r.open("a", false);
+    let list = json!({"model": "big-model", "provider": "acme", "providers": [{"slug": "acme",
+        "models": ["big-model"], "usage": {"windows": [{"label": "5h", "used_percent": 10.0}]}}]});
+    for (id, method, _) in &calls {
+        if method == "model.options" {
+            r.answer(*id, list.clone());
+        }
+    }
+    let read = std::time::Instant::now();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    r.c.load_models_of_chat();
+    let life = std::time::Duration::from_secs(15 * 60);
+    assert!(r.c.usage_out_of_date(read + life));
+}

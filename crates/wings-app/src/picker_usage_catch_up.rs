@@ -6,9 +6,12 @@
 use std::time::{Duration, Instant};
 
 use gpui::{BorrowAppContext, Context};
-use wings_protocol::core::{Client, Phase};
+use wings_composer::model::ProviderUsageChip;
+use wings_composer::model::model_picker_usage::compute_provider_usage_chip;
+use wings_protocol::core::{CatalogProvider, Client, Phase};
 
 use crate::globals::ProtocolClientGlobal;
+use crate::live_client::LiveState;
 use crate::workspace::WingsWorkspace;
 
 /// Extra reads of the model list for one opening of the picker.
@@ -32,6 +35,17 @@ impl CatchUp {
             ..Self::default()
         };
     }
+}
+
+/// What the heading of a login says about its usage, in the chat this window shows.
+pub(super) fn usage_chip(
+    c: &Client,
+    l: &LiveState,
+    row: &CatalogProvider,
+    now_ms: u64,
+) -> Option<ProviderUsageChip> {
+    let counts = super::target_tab(c, l).is_none_or(|tab| row.usage_counts_in(&tab.chat));
+    counts.then(|| compute_provider_usage_chip(row, now_ms))?
 }
 
 /// Whether prices are shown and the gateway said that some are still to come.
@@ -105,3 +119,7 @@ fn read(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorkspace>) {
 #[cfg(test)]
 #[path = "picker_usage_catch_up_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "picker_usage_chat_tests.rs"]
+mod chat_tests;

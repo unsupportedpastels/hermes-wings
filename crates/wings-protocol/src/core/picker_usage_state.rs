@@ -62,6 +62,8 @@ pub(in crate::core) struct PickerUsageState {
     pub revision: u64,
     pub open_gen: u64,
     pub is_open: bool,
+    /// The chat that the usage read under way names.
+    pub asked_chat: Option<String>,
     /// When each agent slot's model list arrived.
     pub catalog_at: HashMap<u64, std::time::Instant>,
     /// The model picked for new chats, by agent slot.

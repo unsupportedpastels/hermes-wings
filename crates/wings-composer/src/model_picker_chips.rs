@@ -117,7 +117,11 @@ fn persistent_chip(usage: &ProviderUsage, pname: &str, now_ms: u64) -> Option<Pr
         .and_then(parse_usage_iso_ms)
         .is_some_and(|ms| ms <= now_ms);
     let used_ok = win0.map(|w| w.used_percent).filter(|x| x.is_finite());
-    if usage.unavailable || used_ok.is_none() || expired {
+    if expired && !usage.unavailable {
+        // The period is over: the number is old, but no read failed.
+        return None;
+    }
+    if usage.unavailable || used_ok.is_none() {
         return show_unavailable.then(|| ProviderUsageChip {
             label: strings::SHELL_MODEL_MENU_USAGE_UNAVAILABLE.to_owned(),
             remaining_pct: 0,

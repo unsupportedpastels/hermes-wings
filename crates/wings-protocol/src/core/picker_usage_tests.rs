@@ -145,7 +145,7 @@ fn typed_catalog_parses_usage_policy_pools_stale_shares_and_plan_metadata() {
 }
 
 #[test]
-fn picker_usage_merges_by_slug_without_wiping_catalog_and_marks_missing_unavailable() {
+fn picker_usage_merges_by_slug_without_wiping_catalog_and_leaves_missing_blank() {
     let (mut c, mut rx) = online_client();
     // Without on_demand rows, load_picker_usage does not send an RPC.
     c.apply_models_catalog(&json!({
@@ -230,9 +230,9 @@ fn picker_usage_merges_by_slug_without_wiping_catalog_and_marks_missing_unavaila
     assert_eq!(alpha_u.windows[0].used_percent, 32.0);
     assert_eq!(alpha_u.model_shares.len(), 1);
 
-    // Omitted on-demand row is marked unavailable.
+    // An omitted on-demand row has no reading, but its read did not fail.
     let beta_u = c.model_catalog[2].usage.as_ref().unwrap();
-    assert!(beta_u.unavailable && beta_u.windows.is_empty());
+    assert!(!beta_u.unavailable && beta_u.windows.is_empty());
 
     // Failed picker_usage RPC marks all on-demand rows unavailable without setting `client.error`.
     assert!(c.load_picker_usage());
@@ -261,6 +261,65 @@ fn picker_usage_merges_by_slug_without_wiping_catalog_and_marks_missing_unavaila
         })),
     });
     assert!(c.model_catalog[1].usage.as_ref().unwrap().unavailable);
+}
+
+/// A chat at `own`, with the menu open and its usage read answered with no login at all.
+fn empty_answer(own: &str, busy: bool) -> (Client, Vec<(u64, String, Value)>) {
+    let (mut c, mut rx) = online_client();
+    c.apply_models_catalog(&json!({"providers": [
+        {"slug": "acme", "models": ["a1"]},
+        {"slug": "ultra", "models": ["u1"],
+         "usage": {"on_demand": true, "display_mode": "persistent"}}
+    ]}));
+    c.chat.id = "s".into();
+    c.chat.model.provider = own.into();
+    c.chat.busy = busy;
+    assert!(c.load_picker_usage());
+    let id = drain_rpcs(&mut rx)[0].0;
+    c.event(Event::Result {
+        id,
+        result: Ok(json!({"providers": []})),
+    });
+    (c, drain_rpcs(&mut rx))
+}
+
+#[test]
+fn picker_usage_is_asked_without_the_chat_only_if_no_own_login_can_be_meant() {
+    let (mut c, sent) = empty_answer("Acme", false);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].2["picker_usage"], json!(true));
+    assert!(sent[0].2.get("session_id").is_none());
+    // The second answer ends it, whatever it says.
+    c.event(Event::Result {
+        id: sent[0].0,
+        result: Ok(json!({"providers": []})),
+    });
+    assert!(!c.picker_usage_loading());
+    assert!(!c.model_catalog[1].usage.as_ref().unwrap().unavailable);
+
+    // An answer for another agent is no answer, and no failure either.
+    let (mut c, sent) = empty_answer("acme", false);
+    let ultra = json!([{"slug": "ultra", "usage": {"on_demand": true,
+        "windows": [{"label": "Month", "used_percent": 1.0}]}}]);
+    c.event(Event::Result {
+        id: sent[0].0,
+        result: Ok(json!({"profile": "other", "providers": ultra})),
+    });
+    let usage = c.model_catalog[1].usage.as_ref().unwrap();
+    assert!(!usage.unavailable && usage.windows.is_empty());
+
+    // The left-out login can be the chat's own: it is, its agent runs, or nobody knows.
+    for (own, busy) in [
+        ("ultra", false),
+        ("acme", true),
+        ("", false),
+        ("gone", false),
+    ] {
+        let (c, sent) = empty_answer(own, busy);
+        assert!(sent.is_empty(), "{own} {busy}");
+        let usage = c.model_catalog[1].usage.as_ref().unwrap();
+        assert!(!usage.unavailable && usage.windows.is_empty());
+    }
 }
 
 #[test]

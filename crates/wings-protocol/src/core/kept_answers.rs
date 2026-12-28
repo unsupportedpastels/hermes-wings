@@ -25,7 +25,7 @@ pub(super) enum KeptControl {
 
 #[derive(Default)]
 struct Answers {
-    options: Option<(Model, Value)>,
+    options: Option<(Model, Value, Instant)>,
     busy_mode: Option<(BusyInputMode, Instant)>,
     control: Option<(u64, u64, KeptControl)>,
 }
@@ -79,18 +79,23 @@ impl Client {
     pub(super) fn keep_options(&mut self, model: &Model, v: &Value) {
         let key = self.answers_key();
         if let Some(answers) = self.kept_answers.0.get_mut(&key) {
-            answers.options = Some((model.clone(), v.clone()));
+            answers.options = Some((model.clone(), v.clone(), Instant::now()));
         }
     }
 
     pub(super) fn kept_options(&self) -> Option<Value> {
-        let (model, v) = self
+        self.dated_options().map(|(v, _)| v)
+    }
+
+    /// The kept answer, and when it was given.
+    fn dated_options(&self) -> Option<(Value, Instant)> {
+        let (model, v, at) = self
             .kept_answers
             .0
             .get(&self.answers_key())?
             .options
             .as_ref()?;
-        (*model == self.chat.model).then(|| v.clone())
+        (*model == self.chat.model).then(|| (v.clone(), *at))
     }
 
     pub(super) fn busy_input_receipt(&mut self, binding: u64, session: &str, v: &Value) {
@@ -103,11 +108,13 @@ impl Client {
 
     /// The models as this chat sees them: its provider is not in the general list.
     pub(super) fn load_models_of_chat(&mut self) {
-        let Some(mut v) = self.kept_options() else {
+        let Some((mut v, at)) = self.dated_options() else {
             return self.load_models();
         };
         v["session_id"] = self.chat.id.clone().into();
         self.apply_models_catalog_for(0, &v);
+        // Its readings are as old as the answer.
+        self.picker_usage.catalog_at.insert(self.slot, at);
     }
 
     pub(super) fn keep_busy_mode(&mut self, mode: BusyInputMode) {
