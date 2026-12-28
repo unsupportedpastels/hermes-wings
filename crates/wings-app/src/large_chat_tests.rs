@@ -450,3 +450,6 @@ fn large_chat_opens_only_tail_120_without_auto_older_reads(cx: &mut gpui::TestAp
     assert_eq!(super::TEST_WRITES.load(Ordering::Acquire) - before2, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[path = "held_turn_app_tests.rs"]
+mod held_turn;
