@@ -650,6 +650,10 @@ pub(crate) fn build_provider_group_heading(
             div()
                 .ml_auto()
                 .flex_none()
+                // The chip is taller than the line. It arrives late, and must not move the list.
+                .h(px(line_height_px::PORTAL_BREADCRUMB_LINE))
+                .flex()
+                .items_center()
                 .pl(px(spacing::PORTAL_ICON_SIZE * 0.25))
                 .child(build_provider_usage_chip(group_idx, c, theme)),
         )

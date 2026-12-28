@@ -361,9 +361,25 @@ fn picker_usage_answers_leave_the_open_menu_as_it_is(cx: &mut TestAppContext) {
         .unwrap();
     r.sync();
     let before = open(&mut r);
+    // Where the headings and the models are, above and below the number.
+    let places = |r: &mut Rig| {
+        r.v.refresh().unwrap();
+        r.v.run_until_parked();
+        [
+            "composer-provider-heading-0",
+            "composer-provider-heading-1",
+            "composer-model-star-0",
+            "composer-model-star-1",
+            "composer-model-star-2",
+        ]
+        .map(|name| r.v.debug_bounds(name).unwrap())
+    };
+    let placed = places(&mut r);
     r.serve();
     assert_eq!(r.label().as_deref(), Some(SHOWN));
     assert_eq!(open(&mut r), before);
+    assert_eq!(places(&mut r), placed, "the list does not jump");
+    assert!(r.v.debug_bounds("composer-provider-usage-1").is_some());
 }
 
 #[gpui::test]
