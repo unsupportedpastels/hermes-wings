@@ -1,0 +1,304 @@
+use std::path::Path;
+
+use gpui::TestAppContext;
+use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use wings_protocol::api::{Command, Connection, Event};
+use wings_protocol::core::Client;
+
+use super::*;
+use crate::unsent_disk::tests::Dir;
+use crate::workspace::draft_store::{DRAFTS_FILE_NAME, DraftStore, DraftStoreGlobal};
+
+type Rx = UnboundedReceiver<Command>;
+
+/// Starts the app with the files in `dir`, online and with chat "s1" open.
+fn start_app(dir: &Path, cx: &mut TestAppContext) -> Rx {
+    crate::install_test_guards();
+    let (tx, mut rx) = unbounded_channel();
+    cx.update(|cx| {
+        let mut client = Client::new(tx);
+        client.connect(Connection {
+            url: "https://one.test".into(),
+            token: "tok".into(),
+            profile: "default".into(),
+            oauth: false,
+        });
+        cx.set_global(Pcg(client));
+        cx.set_global(DraftStoreGlobal::for_path(dir.join(DRAFTS_FILE_NAME)));
+        start_at(dir.join(DIR_NAME), cx);
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.event(Event::Connecting(String::new()));
+            g.0.event(Event::Connected);
+            while rx.try_recv().is_ok() {}
+            g.0.open_session("s1");
+        });
+    });
+    let (id, _) = call(&mut rx, "session.resume");
+    tell(
+        cx,
+        id,
+        Ok(json!({"session_id": "s1", "stored_session_id": "s1",
+        "subscription_id": "sub", "execution_generation": 1, "messages": []})),
+    );
+    rx
+}
+
+fn call(rx: &mut Rx, name: &str) -> (u64, Value) {
+    let mut found = None;
+    while let Ok(command) = rx.try_recv() {
+        match command {
+            Command::Rpc { id, method, params } if method == name => found = Some((id, params)),
+            _ => {}
+        }
+    }
+    found.unwrap_or_else(|| panic!("no {name}"))
+}
+
+fn tell(cx: &mut TestAppContext, id: u64, result: Result<Value, String>) {
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| g.0.event(Event::Result { id, result }));
+        touch(cx);
+    });
+}
+
+fn draft(cx: &mut TestAppContext) -> String {
+    cx.update(|cx| cx.global::<Pcg>().0.draft.clone())
+}
+
+fn set_draft(cx: &mut TestAppContext, text: &str) {
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| g.0.draft = text.into()));
+}
+
+/// Ends the app without any of its quit work.
+fn kill(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        drop(cx.remove_global::<Unsent>());
+        drop(cx.remove_global::<DraftStoreGlobal>());
+        drop(cx.remove_global::<SaveOrder>());
+        drop(cx.remove_global::<Pcg>());
+    });
+}
+
+#[gpui::test]
+fn a_message_is_on_disk_before_its_draft_is_removed(cx: &mut TestAppContext) {
+    let dir = Dir::new("order");
+    let mut rx = start_app(&dir.0, cx);
+    set_draft(cx, "hello");
+    cx.update(save);
+    cx.run_until_parked();
+    let drafts = || DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME));
+    assert_eq!(drafts().get("default:s1"), Some("hello"));
+
+    // The message leaves without waiting for the disk.
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| assert!(g.0.send_checked()));
+        save(cx);
+    });
+    let (_, sent) = call(&mut rx, "prompt.submit");
+    assert_eq!(drafts().get("default:s1"), Some("hello"));
+    cx.run_until_parked();
+    assert_eq!(drafts().get("default:s1"), None);
+
+    // The next start has it, under its id.
+    kill(cx);
+    let mut rx = start_app(&dir.0, cx);
+    assert_eq!(draft(cx), "hello");
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| while_idle(&mut g.0)));
+    let (_, again) = call(&mut rx, "prompt.submit");
+    assert_eq!(again["submission_id"], sent["submission_id"]);
+}
+
+/// Answers whatever the client still asks for, then sends.
+fn while_idle(c: &mut Client) {
+    for id in 0..200 {
+        let result = Err("method not found".into());
+        c.event(Event::Result { id, result });
+    }
+    assert!(c.send_checked());
+}
+
+#[gpui::test]
+fn a_returned_message_is_saved_without_typing(cx: &mut TestAppContext) {
+    let dir = Dir::new("returned");
+    let mut rx = start_app(&dir.0, cx);
+    set_draft(cx, "hello");
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| assert!(g.0.send_checked()));
+        save(cx);
+    });
+    let (id, _) = call(&mut rx, "prompt.submit");
+    // Refused for good: it has no id any more and is a plain draft again.
+    tell(cx, id, Err("permission denied".into()));
+    cx.run_until_parked();
+    cx.update(save);
+    cx.run_until_parked();
+    assert_eq!(draft(cx), "hello");
+    kill(cx);
+    start_app(&dir.0, cx);
+    // The draft file gives a stored chat its text when the window shows it.
+    let drafts = DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME));
+    assert_eq!(drafts.get("default:s1"), Some("hello"));
+}
+
+#[gpui::test]
+fn an_answered_message_leaves_the_disk(cx: &mut TestAppContext) {
+    let dir = Dir::new("answered");
+    let mut rx = start_app(&dir.0, cx);
+    set_draft(cx, "hello");
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| assert!(g.0.send_checked()));
+        save(cx);
+    });
+    cx.run_until_parked();
+    let (id, _) = call(&mut rx, "prompt.submit");
+    tell(
+        cx,
+        id,
+        Ok(
+            json!({"status": "started", "admission_id": "a1", "session_id": "s1",
+        "execution_generation": 1, "ref": {"session_id": "s1"}}),
+        ),
+    );
+    cx.update(save);
+    cx.run_until_parked();
+    kill(cx);
+    start_app(&dir.0, cx);
+    assert_eq!(draft(cx), "");
+}
+
+#[gpui::test]
+fn signing_out_removes_the_files(cx: &mut TestAppContext) {
+    let dir = Dir::new("signout");
+    let _rx = start_app(&dir.0, cx);
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.new_tab();
+            g.0.draft = "a new chat".into();
+        });
+        save(cx);
+        cx.update_global::<Pcg, _>(|g, _| g.0.disconnect());
+        save(cx);
+    });
+    cx.run_until_parked();
+    let files = || {
+        let apps = std::fs::read_dir(dir.0.join(DIR_NAME)).unwrap().flatten();
+        let files = apps.filter_map(|d| std::fs::read_dir(d.path()).ok());
+        let files = files.flatten().flatten();
+        files
+            .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
+            .count()
+    };
+    assert_eq!(files(), 1);
+    signed_out("https://one.test/");
+    cx.update(save);
+    cx.run_until_parked();
+    assert_eq!(files(), 0);
+}
+
+#[gpui::test]
+fn a_new_chat_comes_back_after_the_last_chat_had_its_turn(cx: &mut TestAppContext) {
+    let dir = Dir::new("newchat");
+    let _rx = start_app(&dir.0, cx);
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.new_tab();
+            g.0.draft = "a new chat".into();
+        });
+        save(cx);
+    });
+    cx.run_until_parked();
+    kill(cx);
+    let _rx = start_app(&dir.0, cx);
+    let shown = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let tabs = &cx.global::<Pcg>().0.tabs;
+            tabs.iter().filter(|t| t.draft == "a new chat").count()
+        })
+    };
+    // This gateway never says whether the last chat should come back.
+    cx.executor().advance_clock(DELAY * 2);
+    cx.run_until_parked();
+    assert_eq!(shown(cx), 0);
+    for _ in 0..MAX_ROUNDS {
+        cx.executor().advance_clock(DELAY);
+        cx.run_until_parked();
+    }
+    assert_eq!(shown(cx), 1);
+}
+
+#[gpui::test]
+fn repeated_saves_across_two_tabs_of_one_agent_do_not_rewrite_files(cx: &mut TestAppContext) {
+    let dir = Dir::new("two-tabs");
+    let _rx = start_app(&dir.0, cx);
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.tabs[0].draft = "draft one".into();
+            let mut t2 = wings_protocol::core::Tab::new(2);
+            t2.chat.stored = "s2".into();
+            t2.chat.id = "s2".into();
+            t2.draft = "draft two".into();
+            g.0.tabs.push(t2);
+            g.0.new_tab();
+            g.0.draft = "new chat".into();
+        });
+        save(cx);
+        finish_writes(cx);
+    });
+    let drafts_path = dir.0.join(DRAFTS_FILE_NAME);
+    #[cfg(unix)]
+    let ino = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
+    #[cfg(unix)]
+    let before_ino = ino(&drafts_path);
+    let unsent_snapshot = || -> Vec<(std::path::PathBuf, u64)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir.0.join(DIR_NAME))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            for f in std::fs::read_dir(entry.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let p = f.path();
+                if p.extension().is_some_and(|e| e == "json") {
+                    #[cfg(unix)]
+                    let id = ino(&p);
+                    #[cfg(not(unix))]
+                    let id = std::fs::metadata(&p).unwrap().len();
+                    out.push((p, id));
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    let before_unsent = unsent_snapshot();
+    assert_eq!(before_unsent.len(), 1);
+
+    // Alternating active tab on every save (as two windows pinning different views do) must not
+    // replace wings-drafts.json or any wings-unsent file.
+    cx.update(|cx| {
+        for i in 0..20 {
+            cx.update_global::<Pcg, _>(|g, _| g.0.selected = i % 3);
+            save(cx);
+        }
+        finish_writes(cx);
+    });
+    #[cfg(unix)]
+    assert_eq!(
+        ino(&drafts_path),
+        before_ino,
+        "wings-drafts.json was rewritten"
+    );
+    assert_eq!(
+        unsent_snapshot(),
+        before_unsent,
+        "wings-unsent was rewritten"
+    );
+    cx.update(|cx| {
+        drop(cx.remove_global::<Unsent>());
+    });
+}

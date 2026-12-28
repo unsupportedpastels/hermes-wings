@@ -1,0 +1,423 @@
+//! One foreground owner and one cancellable read per window. Only the first
+//! prompt index page is passive. Hover never enters this state machine.
+use super::{
+    Owner, TimelineEntries, TimelineEntry, WingsWorkspace as Ws, display, jump_to_message,
+};
+use crate::globals::ProtocolClientGlobal as Pcg;
+use gpui::{App, Context, Task, Window};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    time::Duration,
+};
+use wings_i18n::generated::strings;
+use wings_protocol::core::{
+    Row,
+    history::timeline::{Mark, Read, Reply},
+};
+use wings_transcript::{Messages, model::TranscriptAction as Action};
+
+const NEWER: &str = "timeline:newer";
+const MARK: &str = "timeline:prompt:";
+const MAX_MARKS: usize = 12_000;
+
+#[derive(Default, Debug)]
+pub(super) struct Navigation {
+    pub(super) owner: Option<Owner>,
+    // A retained mouse-down must not turn into an action in the next chat.
+    pub(super) generation: u64,
+    task: Option<Task<()>>,
+    pub(super) reading: Option<Read>,
+    started: bool,
+    failed: bool,
+    marks: Vec<Mark>,
+    seen: HashSet<u64>,
+    cursors: HashSet<u64>,
+    after: Option<u64>,
+    complete: bool,
+    // Rebuild only when the prompt range changes, never for hover or token deltas.
+    range: Option<(usize, u64, u64, Option<usize>)>,
+    pub(super) prefix: Rc<Vec<TimelineEntry>>,
+    pub(super) positions: Rc<HashMap<String, usize>>,
+    pending_jump: Option<String>,
+}
+
+fn page(ws: &Ws) -> Option<&display::Display> {
+    ws.live.project_cache.finished.display.as_deref()
+}
+
+pub(crate) fn historical(ws: &Ws) -> bool {
+    page(ws).is_some()
+}
+
+pub(super) fn live(ws: &Ws) -> &Messages {
+    page(ws).map_or(&ws.workspace.transcript.messages, |p| p.live())
+}
+
+pub(super) fn key(id: &str) -> Option<u64> {
+    id.strip_prefix("row-")?.parse().ok()
+}
+
+impl Navigation {
+    fn extend(&mut self, marks: Vec<Mark>, next: Option<u64>) {
+        if self.marks.len() + marks.len() > MAX_MARKS
+            || next.is_some_and(|n| !self.cursors.insert(n))
+        {
+            self.failed = true;
+            return;
+        }
+        let old = self.marks.len();
+        for mark in marks {
+            if self.seen.insert(mark.row) {
+                self.marks.push(mark);
+            }
+        }
+        self.failed = self.marks.len() == old && next.is_some();
+        self.after = next;
+        self.complete = next.is_none();
+        self.range = None;
+    }
+}
+
+/// Stored prompt metadata precedes the loaded tail. On overlap prefer the
+/// local entry, which already has a measured target and complete preview.
+fn rebuild(ws: &mut Ws, owner: &Owner, cx: &App) {
+    let Some(tab) = cx
+        .global::<Pcg>()
+        .0
+        .tabs
+        .iter()
+        .find(|t| t.view_id == owner.scope.view)
+    else {
+        return;
+    };
+    let local = TimelineEntries::of(live(ws));
+    let range = local.with(|all| {
+        (
+            all.len(),
+            all.first().and_then(|e| key(&e.id)).unwrap_or(0),
+            all.last().and_then(|e| key(&e.id)).unwrap_or(0),
+            page(ws).map(|p| p.page.offset),
+        )
+    });
+    let nav = &ws.timeline.navigation;
+    if nav.range == Some(range) {
+        return;
+    }
+    let mut prefix = Vec::new();
+    let selected = page(ws);
+    let earlier = match selected {
+        None => !nav.complete || nav.failed,
+        Some(shown) => shown.page.older && previous(shown, nav).is_some(),
+    };
+    if earlier {
+        prefix.push(TimelineEntry {
+            id: String::new(),
+            preview: strings::ASSISTANT_THREAD_SHOW_EARLIER.into(),
+            message_index: 0,
+        });
+    }
+    let mut positions = HashMap::new();
+    if !nav.marks.is_empty() {
+        let local_ids: HashSet<_> =
+            local.with(|all| all.iter().filter_map(|e| key(&e.id)).collect());
+        let loaded: HashSet<_> = tab
+            .rows()
+            .iter()
+            .filter(|r| local_ids.contains(&r.key))
+            .filter_map(|r| r.durable_id)
+            .collect();
+        let shown: HashMap<_, _> = selected
+            .into_iter()
+            .flat_map(|p| &p.page.rows)
+            .filter(|r| r.role == "user")
+            .filter_map(|r| Some((r.durable_id?, format!("row-{}", r.key))))
+            .collect();
+        for mark in &nav.marks {
+            if loaded.contains(&mark.row) {
+                continue;
+            }
+            if let Some(id) = shown.get(&mark.row) {
+                positions.insert(id.clone(), prefix.len());
+            }
+            prefix.push(TimelineEntry {
+                id: format!("{MARK}{}", mark.row),
+                preview: mark.preview.clone(),
+                message_index: 0,
+            });
+        }
+    }
+    if selected.is_some_and(|p| p.page.newer) {
+        prefix.push(TimelineEntry {
+            id: NEWER.into(),
+            preview: strings::ASSISTANT_THREAD_SHOW_NEWER.into(),
+            message_index: 0,
+        });
+    }
+    let nav = &mut ws.timeline.navigation;
+    nav.range = Some(range);
+    nav.prefix = Rc::new(prefix);
+    nav.positions = Rc::new(positions);
+}
+
+pub(crate) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
+    let eligible = super::super::can_auto_scroll(ws)
+        && !ws.workspace.transcript.hide_timeline
+        && ws.workspace.transcript.has_older
+        && !ws.workspace.transcript.messages.is_empty();
+    let owner = eligible.then(|| Owner::displayed(ws, cx)).flatten();
+    if owner != ws.timeline.navigation.owner {
+        latest(ws);
+        ws.timeline.navigation = Navigation {
+            owner: owner.clone(),
+            generation: ws.timeline.navigation.generation.wrapping_add(1),
+            ..Default::default()
+        };
+    }
+    let Some(owner) = owner else {
+        return;
+    };
+    rebuild(ws, &owner, cx);
+    let nav = &mut ws.timeline.navigation;
+    if !window.is_window_active() || !window.visibility().is_visible() {
+        nav.reading = None;
+        if nav.task.take().is_some() && nav.marks.is_empty() {
+            nav.started = false;
+        }
+        return;
+    }
+    if !nav.started {
+        nav.started = true;
+        nav.task = Some(cx.spawn_in(window, async move |weak, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            let _ = weak.update_in(cx, |ws, window, cx| {
+                if !window.is_window_active() || !window.visibility().is_visible() {
+                    ws.timeline.navigation.started = false;
+                    return;
+                }
+                if current(ws, &owner, cx) {
+                    start(ws, owner, Read::Index(None), vec![], None, cx);
+                }
+            });
+        }));
+    }
+}
+
+fn current(ws: &Ws, owner: &Owner, cx: &App) -> bool {
+    ws.timeline.navigation.owner.as_ref() == Some(owner)
+        && Owner::displayed(ws, cx).as_ref() == Some(owner)
+        && super::super::can_auto_scroll(ws)
+        && !ws.workspace.transcript.hide_timeline
+        && ws.workspace.transcript.has_older
+        && cx
+            .global::<Pcg>()
+            .0
+            .tabs
+            .iter()
+            .find(|t| t.view_id == owner.scope.view)
+            .is_some_and(|tab| tab.history.has_older() && !tab.history.is_reading_whole())
+}
+
+pub(super) fn start(
+    ws: &mut Ws,
+    owner: Owner,
+    request: Read,
+    back: Vec<Read>,
+    detail: Option<(Row, Action)>,
+    cx: &mut Context<Ws>,
+) {
+    let Some(reader) = cx.global::<Pcg>().0.timeline_reader(&owner.scope) else {
+        return;
+    };
+    if ws.timeline.navigation.reading == Some(request) && detail.is_none() {
+        return;
+    }
+    ws.timeline.navigation.reading = Some(request);
+    let (row, action) = detail.unzip();
+    ws.timeline.navigation.task = Some(cx.spawn(async move |weak, cx| {
+        let result = reader.read(request, row).await;
+        let _ = weak.update(cx, |ws, cx| {
+            if ws.timeline.navigation.reading != Some(request)
+                || ws.timeline.navigation.owner.as_ref() != Some(&owner)
+            {
+                return;
+            }
+            ws.timeline.navigation.task = None;
+            ws.timeline.navigation.reading = None;
+            if !current(ws, &owner, cx) {
+                return;
+            }
+            let nav = &mut ws.timeline.navigation;
+            match result {
+                Ok(Reply::Index(marks, next)) => nav.extend(marks, next),
+                Ok(Reply::Window(page)) => {
+                    nav.range = None;
+                    let Some(display) = display::Display::new(
+                        owner,
+                        page,
+                        request,
+                        back,
+                        &mut cx.global_mut::<Pcg>().0,
+                    ) else {
+                        return;
+                    };
+                    display.show(ws, &cx.global::<Pcg>().0);
+                    ws.transcript_follow.set_historical(true);
+                    ws.transcript_follow
+                        .jump_to_offset(&ws.transcript_scroll, 0.0);
+                    ws.timeline.landing = Some(ws.transcript_scroll.offset().y);
+                }
+                Ok(Reply::Detail(row)) => {
+                    if let Some(mut shown) =
+                        display::take(&mut ws.live, &mut ws.workspace.transcript)
+                    {
+                        if let Some(old) = shown.page.rows.iter_mut().find(|r| r.key == row.key) {
+                            *old = *row;
+                        }
+                        shown.show(ws, &cx.global::<Pcg>().0);
+                        if let Some(action) = action {
+                            ws.handle_transcript_action(action, cx);
+                        }
+                    }
+                }
+                Err(_) => {
+                    nav.failed = true;
+                    nav.range = None;
+                }
+            }
+            cx.notify();
+        });
+    }));
+}
+
+/// Cancel a pending jump even when its response hasn't selected a page yet.
+pub(crate) fn latest(ws: &mut Ws) -> bool {
+    let nav = &mut ws.timeline.navigation;
+    if nav
+        .reading
+        .is_some_and(|read| !matches!(read, Read::Index(_)))
+    {
+        nav.task = None;
+        nav.reading = None;
+    }
+    nav.pending_jump = None;
+    if display::take(&mut ws.live, &mut ws.workspace.transcript).is_none() {
+        return false;
+    }
+    nav.range = None;
+    ws.workspace.transcript.message_tops.borrow_mut().clear();
+    ws.timeline.landing = None;
+    ws.transcript_follow.set_historical(false);
+    true
+}
+
+fn local(ws: &mut Ws, id: &str, cx: &mut Context<Ws>) {
+    if jump_to_message(ws, id, cx) {
+        ws.timeline.landing = Some(ws.transcript_scroll.offset().y);
+    }
+}
+
+fn previous(shown: &display::Display, nav: &Navigation) -> Option<Read> {
+    if let Some(previous) = shown.back.last() {
+        return Some(*previous);
+    }
+    let Read::Around(row) = shown.request else {
+        return None;
+    };
+    let at = nav.marks.iter().position(|m| m.row == row)?;
+    Some(Read::Around(nav.marks.get(at.checked_sub(1)?)?.row))
+}
+
+/// Only a deliberate gesture past the boundary turns a detached page.
+/// A jump landing at zero (and subsequent hover redraws) must not do this.
+pub(super) fn edge(ws: &mut Ws, dy: f32, cx: &mut Context<Ws>) {
+    if ws.timeline.navigation.task.is_some() {
+        return;
+    }
+    let Some(shown) = page(ws) else {
+        return;
+    };
+    let y = ws.transcript_scroll.offset().y;
+    let up = dy > 0.0 && y >= wings_ui::scale::px(0.0) && shown.page.older;
+    let down = dy < 0.0 && y <= -ws.transcript_scroll.max_offset().y && shown.page.newer;
+    if up || down {
+        let owner = shown.owner.clone();
+        click(ws, &owner, if up { "" } else { NEWER }, cx);
+    }
+}
+
+pub(super) fn click(ws: &mut Ws, owner: &Owner, id: &str, cx: &mut Context<Ws>) {
+    if !current(ws, owner, cx) {
+        return;
+    }
+    let nav = &ws.timeline.navigation;
+    if id.is_empty() {
+        if nav.task.is_some() && !nav.marks.is_empty() {
+            return;
+        }
+        if let Some(shown) = page(ws) {
+            if let Some(previous) = previous(shown, nav) {
+                let mut back = shown.back.clone();
+                back.pop();
+                start(ws, owner.clone(), previous, back, None, cx);
+            }
+        } else if let Some(after) = nav.after.filter(|_| !nav.failed) {
+            start(
+                ws,
+                owner.clone(),
+                Read::Index(Some(after)),
+                vec![],
+                None,
+                cx,
+            );
+        } else {
+            super::super::older::show_earlier(owner.scope.view, cx);
+        }
+    } else if id == NEWER {
+        if let Some(shown) = page(ws).filter(|p| p.page.newer) {
+            let mut back = shown.back.clone();
+            // Keep navigation addresses, never the body of a previous page.
+            if back.len() == MAX_MARKS {
+                back.remove(0);
+            }
+            back.push(shown.request);
+            let read = Read::Newer {
+                offset: shown.page.end.saturating_sub(1),
+                boundary: shown.page.boundary,
+            };
+            start(ws, owner.clone(), read, back, None, cx);
+        }
+    } else if let Some(row) = id.strip_prefix(MARK).and_then(|n| n.parse::<u64>().ok()) {
+        if !nav.seen.contains(&row) {
+            return;
+        }
+        if let Some(found) = page(ws).and_then(|p| {
+            p.page
+                .rows
+                .iter()
+                .find(|r| r.role == "user" && r.durable_id == Some(row))
+        }) {
+            let target = format!("row-{}", found.key);
+            ws.timeline.navigation.task = None;
+            ws.timeline.navigation.reading = None;
+            local(ws, &target, cx);
+        } else {
+            start(ws, owner.clone(), Read::Around(row), vec![], None, cx);
+        }
+    } else if latest(ws) {
+        ws.timeline.navigation.pending_jump = Some(id.to_owned());
+        cx.notify();
+    } else {
+        local(ws, id, cx);
+    }
+}
+
+pub(crate) fn after_layout(ws: &mut Ws, cx: &mut Context<Ws>) -> bool {
+    if let Some(id) = ws.timeline.navigation.pending_jump.take() {
+        local(ws, &id, cx);
+        return true;
+    }
+    historical(ws)
+}

@@ -1,0 +1,676 @@
+new
+select * => [*!] main=m open=
+reopen => [*!] main=m open=
+open b 0 right => row(0.5[*!] 0.5[b!]) main=m open=b
+open g 1 right => row(0.5[*!] 0.25[b!] 0.25[g!]) main=m open=b,g
+reopen => row(0.5[*!] 0.25[b!] 0.25[g!]) main=m open=b,g
+open e 0 bottom => row(0.5column(0.5[*!] 0.5[e!]) 0.25[b!] 0.25[g!]) main=m open=b,g,e
+open c 3 left => row(0.5column(0.5[*!] 0.5[e!]) 0.25[b!] 0.125[c!] 0.125[g!]) main=m open=b,g,e,c
+open b 4 top => row(0.6667column(0.5[*!] 0.5[e!]) 0.1667[c!] 0.1667column(0.5[b!] 0.5[g!])) main=m open=e,c,b,g
+reopen => row(0.6667column(0.5[*!] 0.5[e!]) 0.1667[c!] 0.1667column(0.5[b!] 0.5[g!])) main=m open=e,c,b,g
+close e => row(0.6667[*!] 0.1667[c!] 0.1667column(0.5[b!] 0.5[g!])) main=m open=c,b,g
+size 1 4 4 => row(0.6667[*!] 0.1667[c!] 0.1667column(0.5[b!] 0.5[g!])) main=m open=c,b,g
+replace b a keep => row(0.6667[*!] 0.1667[c!] 0.1667column(0.5[a! b] 0.5[g!])) main=m open=c,b,g,a
+replace b f drop => row(0.6667[*!] 0.1667[c!] 0.1667column(0.5[a f!] 0.5[g!])) main=m open=c,f,g,a
+open d 2 top => row(0.6667[*!] 0.1667[c!] 0.1667column(0.25[d!] 0.25[a f!] 0.5[g!])) main=m open=c,f,g,a,d
+select f => row(0.6667[*!] 0.1667[c!] 0.1667column(0.25[d!] 0.25[a f!] 0.5[g!])) main=m open=c,f,g,a,d
+open b 4 left => row(0.6667[*!] 0.1667[c!] 0.1667column(0.25[d!] 0.25[a f!] 0.5row(0.5[b!] 0.5[g!]))) main=m open=c,f,g,a,d,b
+close f => row(0.6667[*!] 0.1667[c!] 0.1667column(0.25[d!] 0.25[a!] 0.5row(0.5[b!] 0.5[g!]))) main=m open=c,g,a,d,b
+new
+close * => [*!] main=- open=
+open a 0 right => row(0.5[*!] 0.5[a!]) main=- open=a
+reopen => row(0.5[*!] 0.5[a!]) main=- open=a
+open a 1 right => row(0.5[*!] 0.5[a!]) main=- open=a
+size 0 9 2 => row(0.8182[*!] 0.1818[a!]) main=- open=a
+reopen => row(0.8182[*!] 0.1818[a!]) main=- open=a
+open b 1 left => row(0.8182[*!] 0.0909[b!] 0.0909[a!]) main=- open=a,b
+close b => row(0.9[*!] 0.1[a!]) main=- open=a
+size 0 8 7 => row(0.5333[*!] 0.4667[a!]) main=- open=a
+replace a e drop => row(0.5333[*!] 0.4667[e!]) main=- open=e
+open g 1 bottom => row(0.5333[*!] 0.4667column(0.5[e!] 0.5[g!])) main=- open=e,g
+select * => row(0.5333[*!] 0.4667column(0.5[e!] 0.5[g!])) main=- open=e,g
+open f 0 top => row(0.5333column(0.5[f!] 0.5[*!]) 0.4667column(0.5[e!] 0.5[g!])) main=- open=e,g,f
+replace g d keep => row(0.5333column(0.5[f!] 0.5[*!]) 0.4667column(0.5[e!] 0.5[d! g])) main=- open=e,g,f,d
+reopen => row(0.5333column(0.5[f b!] 0.5[*!]) 0.4667column(0.5[e!] 0.5[d! g])) main=- open=e,g,f,d,b
+size 2 9 8 => row(0.5333column(0.5[f b!] 0.5[*!]) 0.4667column(0.5294[e!] 0.4706[d! g])) main=- open=e,g,f,d,b
+size 2 7 4 => row(0.5333column(0.5[f b!] 0.5[*!]) 0.4667column(0.6364[e!] 0.3636[d! g])) main=- open=e,g,f,d,b
+new
+open b 0 before * => [b! *] main=m open=b
+close * => [*!] main=b open=
+select * => [*!] main=b open=
+open d 0 before * => [d! *] main=b open=d
+reopen => [d! *] main=b open=d
+select d => [d! *] main=b open=d
+open f 0 right => row(0.5[d! *] 0.5[f!]) main=b open=d,f
+open c 1 end => row(0.5[d! *] 0.5[f c!]) main=b open=d,f,c
+open a 0 bottom => row(0.5column(0.5[d! *] 0.5[a!]) 0.5[f c!]) main=b open=d,f,c,a
+size 0 1 9 => row(0.1column(0.5[d! *] 0.5[a!]) 0.9[f c!]) main=b open=d,f,c,a
+size 1 8 4 => row(0.1column(0.6667[d! *] 0.3333[a!]) 0.9[f c!]) main=b open=d,f,c,a
+new
+open h 0 top => column(0.5[h!] 0.5[*!]) main=m open=h
+open c 1 end => column(0.5[h!] 0.5[* c!]) main=m open=h,c
+close * => column(0.5[h!] 0.5[*!]) main=c open=h
+close * => [*!] main=h open=
+open b 0 before * => [b! *] main=h open=b
+open b 0 end => [* b!] main=h open=b
+reopen => [* b c!] main=h open=b,c
+close c => [* b!] main=h open=b
+close * => [*!] main=b open=
+open d 0 before * => [d! *] main=b open=d
+open g 0 right => row(0.5[d! *] 0.5[g!]) main=b open=d,g
+open h 0 before * => row(0.5[d h! *] 0.5[g!]) main=b open=d,g,h
+open a 0 before h => row(0.5[d a! h *] 0.5[g!]) main=b open=d,g,h,a
+close d => row(0.5[a! h *] 0.5[g!]) main=b open=g,h,a
+open e 1 top => row(0.5[a! h *] 0.5column(0.5[e!] 0.5[g!])) main=b open=g,h,a,e
+open e 1 left => row(0.5[a! h *] 0.5column(0.5[e!] 0.5[g!])) main=b open=a,h,e,g
+select a => row(0.5[a! h *] 0.5column(0.5[e!] 0.5[g!])) main=b open=a,h,e,g
+close a => row(0.5[h! *] 0.5column(0.5[e!] 0.5[g!])) main=b open=h,e,g
+new
+open f 0 end => [* f!] main=m open=f
+open c 0 end => [* f c!] main=m open=f,c
+close f => [* c!] main=m open=c
+reopen => [* f! c] main=m open=c,f
+select * => [*! f c] main=m open=c,f
+open h 0 right => row(0.5[*! f c] 0.5[h!]) main=m open=c,f,h
+open h 0 before c => [* f h! c] main=m open=f,h,c
+close f => [* h! c] main=m open=h,c
+reopen => [* f! h c] main=m open=h,c,f
+close h => [* f! c] main=m open=c,f
+close * => [* c!] main=f open=c
+open c 0 bottom => column(0.5[*!] 0.5[c!]) main=f open=c
+reopen => column(0.5[* h!] 0.5[c!]) main=f open=c,h
+open h 1 before c => column(0.5[*!] 0.5[h! c]) main=f open=h,c
+pane 1 => [*! h c] main=f open=h,c
+open b 0 end => [* h c b!] main=f open=h,c,b
+new
+open b 0 bottom => column(0.5[*!] 0.5[b!]) main=m open=b
+open b 1 end => column(0.5[*!] 0.5[b!]) main=m open=b
+open f 1 top => column(0.5[*!] 0.25[f!] 0.25[b!]) main=m open=b,f
+select f => column(0.5[*!] 0.25[f!] 0.25[b!]) main=m open=b,f
+select * => column(0.5[*!] 0.25[f!] 0.25[b!]) main=m open=b,f
+open c 0 left => column(0.5row(0.5[c!] 0.5[*!]) 0.25[f!] 0.25[b!]) main=m open=b,f,c
+open b 2 before f => column(0.6667row(0.5[c!] 0.5[*!]) 0.3333[b! f]) main=m open=c,b,f
+close f => column(0.6667row(0.5[c!] 0.5[*!]) 0.3333[b!]) main=m open=c,b
+close b => row(0.5[c!] 0.5[*!]) main=m open=c
+open e 1 top => row(0.5[c!] 0.5column(0.5[e!] 0.5[*!])) main=m open=c,e
+size 0 6 7 => row(0.4615[c!] 0.5385column(0.5[e!] 0.5[*!])) main=m open=c,e
+open b 0 left => row(0.1538[b!] 0.3077[c!] 0.5385column(0.5[e!] 0.5[*!])) main=m open=c,e,b
+open h 0 left => row(0.0769[h!] 0.0769[b!] 0.3077[c!] 0.5385column(0.5[e!] 0.5[*!])) main=m open=c,e,b,h
+open a 2 right => row(0.0769[h!] 0.0769[b!] 0.1538[c!] 0.1538[a!] 0.5385column(0.5[e!] 0.5[*!])) main=m open=c,e,b,h,a
+replace h f drop => row(0.0769[f!] 0.0769[b!] 0.1538[c!] 0.1538[a!] 0.5385column(0.5[e!] 0.5[*!])) main=m open=c,e,b,f,a
+pane 0 => row(0.0833[b!] 0.1667[c!] 0.1667[a!] 0.5833column(0.5[e!] 0.5[*! f])) main=m open=b,c,a,e,f
+select c => row(0.0833[b!] 0.1667[c!] 0.1667[a!] 0.5833column(0.5[e!] 0.5[*! f])) main=m open=b,c,a,e,f
+open f 2 right => row(0.0833[b!] 0.1667[c!] 0.0833[a!] 0.0833[f!] 0.5833column(0.5[e!] 0.5[*!])) main=m open=b,c,a,f,e
+new
+open a 0 bottom => column(0.5[*!] 0.5[a!]) main=m open=a
+close * => [*!] main=a open=
+close * => [*!] main=- open=
+open c 0 right => row(0.5[*!] 0.5[c!]) main=- open=c
+select c => row(0.5[*!] 0.5[c!]) main=- open=c
+close c => [*!] main=- open=
+close * => [*!] main=- open=
+open f 0 bottom => column(0.5[*!] 0.5[f!]) main=- open=f
+open e 0 before * => column(0.5[e! *] 0.5[f!]) main=- open=f,e
+replace f g keep => column(0.5[e! *] 0.5[g! f]) main=- open=f,e,g
+size 0 6 7 => column(0.4615[e! *] 0.5385[g! f]) main=- open=f,e,g
+open a 1 top => column(0.4615[e! *] 0.2692[a!] 0.2692[g! f]) main=- open=f,e,g,a
+select e => column(0.4615[e! *] 0.2692[a!] 0.2692[g! f]) main=- open=f,e,g,a
+open d 2 end => column(0.4615[e! *] 0.2692[a!] 0.2692[g f d!]) main=- open=f,e,g,a,d
+close a => column(0.6316[e! *] 0.3684[g f d!]) main=- open=f,e,g,d
+open f 1 right => column(0.6316[e! *] 0.3684row(0.5[g d!] 0.5[f!])) main=- open=e,g,d,f
+new
+reopen => [*!] main=m open=
+reopen => [*!] main=m open=
+select * => [*!] main=m open=
+select * => [*!] main=m open=
+reopen => [*!] main=m open=
+close * => [*!] main=- open=
+open a 0 top => column(0.5[a!] 0.5[*!]) main=- open=a
+open d 1 before * => column(0.5[a!] 0.5[d! *]) main=- open=a,d
+replace d g keep => column(0.5[a!] 0.5[g! d *]) main=- open=a,d,g
+close * => column(0.5[a!] 0.5[g! *]) main=d open=a,g
+open h 0 end => column(0.5[a h!] 0.5[g! *]) main=d open=a,g,h
+close g => column(0.5[a h!] 0.5[*!]) main=d open=a,h
+open c 1 right => column(0.5[a h!] 0.5row(0.5[*!] 0.5[c!])) main=d open=a,h,c
+open e 1 bottom => column(0.5[a h!] 0.5row(0.5column(0.5[*!] 0.5[e!]) 0.5[c!])) main=d open=a,h,c,e
+open h 3 end => column(0.5[a!] 0.5row(0.5column(0.5[*!] 0.5[e!]) 0.5[c h!])) main=d open=a,e,c,h
+open a 3 bottom => row(0.5column(0.5[*!] 0.5[e!]) 0.5column(0.5[c h!] 0.5[a!])) main=d open=e,c,h,a
+new
+reopen => [*!] main=m open=
+open g 0 end => [* g!] main=m open=g
+open a 0 right => row(0.5[* g!] 0.5[a!]) main=m open=g,a
+open d 0 end => row(0.5[* g d!] 0.5[a!]) main=m open=g,a,d
+pane 1 => [* g d! a] main=m open=g,d,a
+select a => [* g d a!] main=m open=g,d,a
+open a 0 top => column(0.5[a!] 0.5[* g d!]) main=m open=a,g,d
+select d => column(0.5[a!] 0.5[* g d!]) main=m open=a,g,d
+open c 1 before d => column(0.5[a!] 0.5[* g c! d]) main=m open=a,g,d,c
+open f 1 bottom => column(0.5[a!] 0.25[* g c! d] 0.25[f!]) main=m open=a,g,d,c,f
+reopen => column(0.5[a!] 0.25[* g c! d] 0.25[f!]) main=m open=a,g,d,c,f
+open c 2 left => column(0.5[a!] 0.25[* g d!] 0.25row(0.5[c!] 0.5[f!])) main=m open=a,g,d,c,f
+select a => column(0.5[a!] 0.25[* g d!] 0.25row(0.5[c!] 0.5[f!])) main=m open=a,g,d,c,f
+open a 0 top => column(0.5[a!] 0.25[* g d!] 0.25row(0.5[c!] 0.5[f!])) main=m open=a,g,d,c,f
+new
+select * => [*!] main=m open=
+reopen => [*!] main=m open=
+open a 0 top => column(0.5[a!] 0.5[*!]) main=m open=a
+select a => column(0.5[a!] 0.5[*!]) main=m open=a
+open c 0 before a => column(0.5[c! a] 0.5[*!]) main=m open=a,c
+size 0 1 5 => column(0.1667[c! a] 0.8333[*!]) main=m open=a,c
+open c 1 end => column(0.1667[a!] 0.8333[* c!]) main=m open=a,c
+pane 0 => [* c! a] main=m open=c,a
+open g 0 left => row(0.5[g!] 0.5[* c! a]) main=m open=c,a,g
+size 0 7 9 => row(0.4375[g!] 0.5625[* c! a]) main=m open=c,a,g
+open c 0 top => row(0.4375column(0.5[c!] 0.5[g!]) 0.5625[*! a]) main=m open=c,g,a
+open d 2 before * => row(0.4375column(0.5[c!] 0.5[g!]) 0.5625[d! * a]) main=m open=c,g,a,d
+replace d h keep => row(0.4375column(0.5[c!] 0.5[g!]) 0.5625[h! d * a]) main=m open=c,g,a,d,h
+size 1 8 9 => row(0.4375column(0.4706[c!] 0.5294[g!]) 0.5625[h! d * a]) main=m open=c,g,a,d,h
+close g => row(0.4375[c!] 0.5625[h! d * a]) main=m open=c,a,d,h
+close a => row(0.4375[c!] 0.5625[h! d *]) main=m open=c,d,h
+pane 1 => [h d * c!] main=m open=h,d,c
+new
+close * => [*!] main=- open=
+open c 0 bottom => column(0.5[*!] 0.5[c!]) main=- open=c
+reopen => column(0.5[*!] 0.5[c!]) main=- open=c
+open b 0 top => column(0.25[b!] 0.25[*!] 0.5[c!]) main=- open=c,b
+close * => column(0.5[b!] 0.5[*!]) main=c open=b
+open h 1 top => column(0.5[b!] 0.25[h!] 0.25[*!]) main=c open=b,h
+open e 2 end => column(0.5[b!] 0.25[h!] 0.25[* e!]) main=c open=b,h,e
+select e => column(0.5[b!] 0.25[h!] 0.25[* e!]) main=c open=b,h,e
+open g 1 left => column(0.5[b!] 0.25row(0.5[g!] 0.5[h!]) 0.25[* e!]) main=c open=b,h,e,g
+close * => column(0.5[b!] 0.25row(0.5[g!] 0.5[h!]) 0.25[*!]) main=e open=b,h,g
+close g => column(0.5[b!] 0.25[h!] 0.25[*!]) main=e open=b,h
+open d 1 left => column(0.5[b!] 0.25row(0.5[d!] 0.5[h!]) 0.25[*!]) main=e open=b,h,d
+open d 3 top => column(0.5[b!] 0.25[h!] 0.125[d!] 0.125[*!]) main=e open=b,h,d
+size 0 5 4 6 1 => column(0.3125[b!] 0.25[h!] 0.375[d!] 0.0625[*!]) main=e open=b,h,d
+reopen => column(0.3125[b!] 0.25row(0.5[g!] 0.5[h!]) 0.375[d!] 0.0625[*!]) main=e open=b,h,d,g
+open h 0 top => column(0.1563[h!] 0.1563[b!] 0.25[g!] 0.375[d!] 0.0625[*!]) main=e open=h,b,g,d
+reopen => column(0.1563[h!] 0.1563[b!] 0.25[g!] 0.375[d!] 0.0208[*!] 0.0417[c!]) main=e open=h,b,g,d,c
+new
+open c 0 top => column(0.5[c!] 0.5[*!]) main=m open=c
+open d 0 left => column(0.5row(0.5[d!] 0.5[c!]) 0.5[*!]) main=m open=c,d
+open f 1 left => column(0.5row(0.5[d!] 0.25[f!] 0.25[c!]) 0.5[*!]) main=m open=c,d,f
+open e 0 end => column(0.5row(0.5[d e!] 0.25[f!] 0.25[c!]) 0.5[*!]) main=m open=c,d,f,e
+open c 3 left => column(0.5row(0.6667[d e!] 0.3333[f!]) 0.5row(0.5[c!] 0.5[*!])) main=m open=d,e,f,c
+close * => column(0.5row(0.6667[e!] 0.3333[f!]) 0.5row(0.5[c!] 0.5[*!])) main=d open=e,f,c
+open e 1 bottom => column(0.25[f!] 0.25[e!] 0.5row(0.5[c!] 0.5[*!])) main=d open=f,e,c
+open g 3 end => column(0.25[f!] 0.25[e!] 0.5row(0.5[c!] 0.5[* g!])) main=d open=f,e,c,g
+open h 0 bottom => column(0.125[f!] 0.125[h!] 0.25[e!] 0.5row(0.5[c!] 0.5[* g!])) main=d open=f,e,c,g,h
+size 0 1 2 6 4 => column(0.0769[f!] 0.1538[h!] 0.4615[e!] 0.3077row(0.5[c!] 0.5[* g!])) main=d open=f,e,c,g,h
+select * => column(0.0769[f!] 0.1538[h!] 0.4615[e!] 0.3077row(0.5[c!] 0.5[*! g])) main=d open=f,e,c,g,h
+open c 4 bottom => column(0.0769[f!] 0.1538[h!] 0.4615[e!] 0.1538[*! g] 0.1538[c!]) main=d open=f,h,e,g,c
+close e => column(0.1429[f!] 0.2857[h!] 0.2857[*! g] 0.2857[c!]) main=d open=f,h,g,c
+open b 2 left => column(0.1429[f!] 0.2857[h!] 0.2857row(0.5[b!] 0.5[*! g]) 0.2857[c!]) main=d open=f,h,g,c,b
+open c 2 end => column(0.2[f!] 0.4[h!] 0.4row(0.5[b c!] 0.5[*! g])) main=d open=f,h,b,c,g
+close b => column(0.2[f!] 0.4[h!] 0.4row(0.5[c!] 0.5[*! g])) main=d open=f,h,c,g
+close * => column(0.2[f!] 0.4[h!] 0.4row(0.5[c!] 0.5[*!])) main=g open=f,h,c
+pane 1 => column(0.3333[f!] 0.6667row(0.5[c!] 0.5[*! h])) main=g open=f,c,h
+new
+open g 0 before * => [g! *] main=m open=g
+open h 0 right => row(0.5[g! *] 0.5[h!]) main=m open=g,h
+open e 0 before * => row(0.5[g e! *] 0.5[h!]) main=m open=g,h,e
+open h 0 end => [g e * h!] main=m open=g,e,h
+open b 0 right => row(0.5[g e * h!] 0.5[b!]) main=m open=g,e,h,b
+close b => [g e * h!] main=m open=g,e,h
+open f 0 bottom => column(0.5[g e * h!] 0.5[f!]) main=m open=g,e,h,f
+open g 1 left => column(0.5[e * h!] 0.5row(0.5[g!] 0.5[f!])) main=m open=e,h,g,f
+open a 1 end => column(0.5[e * h!] 0.5row(0.5[g a!] 0.5[f!])) main=m open=e,h,g,f,a
+pane 0 => row(0.5[e * h g a!] 0.5[f!]) main=m open=e,h,g,a,f
+open b 0 right => row(0.25[e * h g a!] 0.25[b!] 0.5[f!]) main=m open=e,h,g,a,f,b
+reopen => row(0.25[e * h g a!] 0.25[b!] 0.5[f!]) main=m open=e,h,g,a,f,b
+close g => row(0.25[e * h a!] 0.25[b!] 0.5[f!]) main=m open=e,h,a,f,b
+replace b g keep => row(0.25[e * h a!] 0.25[g! b] 0.5[f!]) main=m open=e,h,a,f,b,g
+new
+open f 0 bottom => column(0.5[*!] 0.5[f!]) main=m open=f
+replace f e keep => column(0.5[*!] 0.5[e! f]) main=m open=f,e
+open c 1 end => column(0.5[*!] 0.5[e f c!]) main=m open=f,e,c
+select e => column(0.5[*!] 0.5[e! f c]) main=m open=f,e,c
+replace c b keep => column(0.5[*!] 0.5[e f b! c]) main=m open=f,e,c,b
+open d 1 before e => column(0.5[*!] 0.5[d! e f b c]) main=m open=f,e,c,b,d
+open h 0 right => column(0.5row(0.5[*!] 0.5[h!]) 0.5[d! e f b c]) main=m open=f,e,c,b,d,h
+reopen => column(0.5row(0.5[*!] 0.5[h!]) 0.5[d! e f b c]) main=m open=f,e,c,b,d,h
+close e => column(0.5row(0.5[*!] 0.5[h!]) 0.5[d! f b c]) main=m open=f,c,b,d,h
+open b 0 top => column(0.5row(0.5column(0.5[b!] 0.5[*!]) 0.5[h!]) 0.5[d! f c]) main=m open=b,h,d,f,c
+close b => column(0.5row(0.5[*!] 0.5[h!]) 0.5[d! f c]) main=m open=h,d,f,c
+open g 1 bottom => column(0.5row(0.5[*!] 0.5column(0.5[h!] 0.5[g!])) 0.5[d! f c]) main=m open=h,d,f,c,g
+close c => column(0.5row(0.5[*!] 0.5column(0.5[h!] 0.5[g!])) 0.5[d! f]) main=m open=h,d,f,g
+open c 2 end => column(0.5row(0.5[*!] 0.5column(0.5[h!] 0.5[g c!])) 0.5[d! f]) main=m open=h,d,f,g,c
+open d 1 end => column(0.5row(0.5[*!] 0.5column(0.5[h d!] 0.5[g c!])) 0.5[f!]) main=m open=h,d,g,c,f
+open e 2 right => column(0.5row(0.5[*!] 0.5column(0.5[h d!] 0.5row(0.5[g c!] 0.5[e!]))) 0.5[f!]) main=m open=h,d,g,c,f,e
+open c 2 bottom => column(0.5row(0.5[*!] 0.5column(0.5[h d!] 0.5row(0.5column(0.5[g!] 0.5[c!]) 0.5[e!]))) 0.5[f!]) main=m open=h,d,g,c,e,f
+open f 2 bottom => row(0.5[*!] 0.5column(0.5[h d!] 0.5row(0.5column(0.25[g!] 0.25[f!] 0.5[c!]) 0.5[e!]))) main=m open=h,d,g,f,c,e
+new
+close * => [*!] main=- open=
+open f 0 top => column(0.5[f!] 0.5[*!]) main=- open=f
+open f 0 bottom => column(0.5[f!] 0.5[*!]) main=- open=f
+replace f b drop => column(0.5[b!] 0.5[*!]) main=- open=b
+select b => column(0.5[b!] 0.5[*!]) main=- open=b
+reopen => column(0.5[b!] 0.5[*!]) main=- open=b
+size 0 6 5 => column(0.5455[b!] 0.4545[*!]) main=- open=b
+open c 1 before * => column(0.5455[b!] 0.4545[c! *]) main=- open=b,c
+select * => column(0.5455[b!] 0.4545[c *!]) main=- open=b,c
+pane 0 => [c *! b] main=- open=c,b
+close * => [c *!] main=b open=c
+open f 0 right => row(0.5[c *!] 0.5[f!]) main=b open=c,f
+size 0 8 4 => row(0.6667[c *!] 0.3333[f!]) main=b open=c,f
+pane 0 => [c * f!] main=b open=c,f
+select * => [c *! f] main=b open=c,f
+new
+reopen => [*!] main=m open=
+open f 0 top => column(0.5[f!] 0.5[*!]) main=m open=f
+reopen => column(0.5[f!] 0.5[*!]) main=m open=f
+replace f d keep => column(0.5[d! f] 0.5[*!]) main=m open=f,d
+reopen => column(0.5[d! f] 0.5[*!]) main=m open=f,d
+open a 1 left => column(0.5[d! f] 0.5row(0.5[a!] 0.5[*!])) main=m open=f,d,a
+open b 2 bottom => column(0.5[d! f] 0.5row(0.5[a!] 0.5column(0.5[*!] 0.5[b!]))) main=m open=f,d,a,b
+open a 1 right => column(0.5[d! f] 0.5row(0.5[a!] 0.5column(0.5[*!] 0.5[b!]))) main=m open=d,f,a,b
+open e 0 before f => column(0.5[d e! f] 0.5row(0.5[a!] 0.5column(0.5[*!] 0.5[b!]))) main=m open=d,f,a,b,e
+open b 0 before d => column(0.5[b! d e f] 0.5row(0.5[a!] 0.5[*!])) main=m open=b,d,e,f,a
+replace b c drop => column(0.5[c! d e f] 0.5row(0.5[a!] 0.5[*!])) main=m open=c,d,e,f,a
+close e => column(0.5[c! d f] 0.5row(0.5[a!] 0.5[*!])) main=m open=c,d,f,a
+open a 0 before c => column(0.5[a! c d f] 0.5[*!]) main=m open=a,c,d,f
+pane 0 => [*! a c d f] main=m open=a,c,d,f
+close d => [*! a c f] main=m open=a,c,f
+reopen => [* a c d! f] main=m open=a,c,f,d
+new
+open a 0 top => column(0.5[a!] 0.5[*!]) main=m open=a
+select a => column(0.5[a!] 0.5[*!]) main=m open=a
+select a => column(0.5[a!] 0.5[*!]) main=m open=a
+replace a b drop => column(0.5[b!] 0.5[*!]) main=m open=b
+open a 0 before b => column(0.5[a! b] 0.5[*!]) main=m open=b,a
+size 0 5 7 => column(0.4167[a! b] 0.5833[*!]) main=m open=b,a
+select a => column(0.4167[a! b] 0.5833[*!]) main=m open=b,a
+open b 1 before * => column(0.4167[a!] 0.5833[b! *]) main=m open=a,b
+open b 0 before a => column(0.4167[b! a] 0.5833[*!]) main=m open=b,a
+reopen => column(0.4167[b! a] 0.5833[*!]) main=m open=b,a
+reopen => column(0.4167[b! a] 0.5833[*!]) main=m open=b,a
+size 0 1 8 => column(0.1111[b! a] 0.8889[*!]) main=m open=b,a
+open g 1 before * => column(0.1111[b! a] 0.8889[g! *]) main=m open=b,a,g
+close a => column(0.1111[b!] 0.8889[g! *]) main=m open=b,g
+open e 0 top => column(0.0556[e!] 0.0556[b!] 0.8889[g! *]) main=m open=b,g,e
+open a 0 before e => column(0.0556[a! e] 0.0556[b!] 0.8889[g! *]) main=m open=b,g,e,a
+open b 1 top => column(0.0556[a! e] 0.0556[b!] 0.8889[g! *]) main=m open=a,e,b,g
+new
+open e 0 right => row(0.5[*!] 0.5[e!]) main=m open=e
+open h 0 before * => row(0.5[h! *] 0.5[e!]) main=m open=e,h
+close e => [h! *] main=m open=h
+reopen => row(0.5[h! *] 0.5[e!]) main=m open=h,e
+close e => [h! *] main=m open=h
+close h => [*!] main=m open=
+open e 0 top => column(0.5[e!] 0.5[*!]) main=m open=e
+select * => column(0.5[e!] 0.5[*!]) main=m open=e
+select * => column(0.5[e!] 0.5[*!]) main=m open=e
+reopen => column(0.5[e!] 0.5[h! *]) main=m open=e,h
+replace e g keep => column(0.5[g! e] 0.5[h! *]) main=m open=e,h,g
+open b 0 left => column(0.5row(0.5[b!] 0.5[g! e]) 0.5[h! *]) main=m open=e,h,g,b
+select e => column(0.5row(0.5[b!] 0.5[g e!]) 0.5[h! *]) main=m open=e,h,g,b
+reopen => column(0.5row(0.5[b!] 0.5[g e!]) 0.5[h! *]) main=m open=e,h,g,b
+close b => column(0.5[g e!] 0.5[h! *]) main=m open=e,h,g
+open g 0 end => column(0.5[e g!] 0.5[h! *]) main=m open=e,g,h
+select e => column(0.5[e! g] 0.5[h! *]) main=m open=e,g,h
+new
+reopen => [*!] main=m open=
+select * => [*!] main=m open=
+close * => [*!] main=- open=
+close * => [*!] main=- open=
+open c 0 before * => [c! *] main=- open=c
+open c 0 end => [* c!] main=- open=c
+open c 0 top => column(0.5[c!] 0.5[*!]) main=- open=c
+open f 0 before c => column(0.5[f! c] 0.5[*!]) main=- open=c,f
+pane 0 => [*! f c] main=- open=f,c
+open g 0 before * => [g! * f c] main=- open=f,c,g
+open e 0 end => [g * f c e!] main=- open=f,c,g,e
+open h 0 end => [g * f c e h!] main=- open=f,c,g,e,h
+close g => [* f c e h!] main=- open=f,c,e,h
+close f => [* c e h!] main=- open=c,e,h
+open c 0 top => column(0.5[c!] 0.5[* e h!]) main=- open=c,e,h
+new
+open h 0 bottom => column(0.5[*!] 0.5[h!]) main=m open=h
+replace h d drop => column(0.5[*!] 0.5[d!]) main=m open=d
+close d => [*!] main=m open=
+open a 0 bottom => column(0.5[*!] 0.5[a!]) main=m open=a
+close a => [*!] main=m open=
+open a 0 end => [* a!] main=m open=a
+reopen => column(0.5[* a!] 0.5[d!]) main=m open=a,d
+close d => [* a!] main=m open=a
+open h 0 end => [* a h!] main=m open=a,h
+open f 0 end => [* a h f!] main=m open=a,h,f
+open e 0 end => [* a h f e!] main=m open=a,h,f,e
+close h => [* a f e!] main=m open=a,f,e
+open d 0 left => row(0.5[d!] 0.5[* a f e!]) main=m open=a,f,e,d
+open f 0 right => row(0.25[d!] 0.25[f!] 0.5[* a e!]) main=m open=d,f,a,e
+new
+open b 0 bottom => column(0.5[*!] 0.5[b!]) main=m open=b
+open b 0 bottom => column(0.5[*!] 0.5[b!]) main=m open=b
+open e 0 end => column(0.5[* e!] 0.5[b!]) main=m open=b,e
+select e => column(0.5[* e!] 0.5[b!]) main=m open=b,e
+select e => column(0.5[* e!] 0.5[b!]) main=m open=b,e
+pane 1 => [* e! b] main=m open=e,b
+open g 0 end => [* e b g!] main=m open=e,b,g
+reopen => [* e b g!] main=m open=e,b,g
+open d 0 right => row(0.5[* e b g!] 0.5[d!]) main=m open=e,b,g,d
+size 0 9 4 => row(0.6923[* e b g!] 0.3077[d!]) main=m open=e,b,g,d
+open c 0 left => row(0.3462[c!] 0.3462[* e b g!] 0.3077[d!]) main=m open=e,b,g,d,c
+reopen => row(0.3462[c!] 0.3462[* e b g!] 0.3077[d!]) main=m open=e,b,g,d,c
+close g => row(0.3462[c!] 0.3462[* e! b] 0.3077[d!]) main=m open=e,b,d,c
+open f 2 before d => row(0.3462[c!] 0.3462[* e! b] 0.3077[f! d]) main=m open=e,b,d,c,f
+pane 0 => row(0.5294[* e! b c] 0.4706[f! d]) main=m open=e,b,c,f,d
+open f 1 bottom => row(0.5294[* e! b c] 0.4706column(0.5[d!] 0.5[f!])) main=m open=e,b,c,d,f
+size 1 9 2 => row(0.5294[* e! b c] 0.4706column(0.8182[d!] 0.1818[f!])) main=m open=e,b,c,d,f
+open b 1 bottom => row(0.5294[* e! c] 0.4706column(0.4091[d!] 0.4091[b!] 0.1818[f!])) main=m open=e,c,d,b,f
+new
+open d 0 before * => [d! *] main=m open=d
+open e 0 right => row(0.5[d! *] 0.5[e!]) main=m open=d,e
+open f 1 left => row(0.5[d! *] 0.25[f!] 0.25[e!]) main=m open=d,e,f
+size 0 4 5 4 => row(0.3077[d! *] 0.3846[f!] 0.3077[e!]) main=m open=d,e,f
+select d => row(0.3077[d! *] 0.3846[f!] 0.3077[e!]) main=m open=d,e,f
+open a 2 top => row(0.3077[d! *] 0.3846[f!] 0.3077column(0.5[a!] 0.5[e!])) main=m open=d,e,f,a
+select f => row(0.3077[d! *] 0.3846[f!] 0.3077column(0.5[a!] 0.5[e!])) main=m open=d,e,f,a
+open f 2 end => row(0.5[d! *] 0.5column(0.5[a f!] 0.5[e!])) main=m open=d,a,f,e
+reopen => row(0.5[d! *] 0.5column(0.5[a f!] 0.5[e!])) main=m open=d,a,f,e
+select d => row(0.5[d! *] 0.5column(0.5[a f!] 0.5[e!])) main=m open=d,a,f,e
+select * => row(0.5[d *!] 0.5column(0.5[a f!] 0.5[e!])) main=m open=d,a,f,e
+close e => row(0.5[d *!] 0.5[a f!]) main=m open=d,a,f
+select f => row(0.5[d *!] 0.5[a f!]) main=m open=d,a,f
+close d => row(0.5[*!] 0.5[a f!]) main=m open=a,f
+replace a b keep => row(0.5[*!] 0.5[b! a f]) main=m open=a,f,b
+reopen => row(0.5[d! *] 0.5[b! a f]) main=m open=a,f,b,d
+close * => row(0.5[*!] 0.5[b! a f]) main=d open=a,f,b
+close f => row(0.5[*!] 0.5[b! a]) main=d open=a,b
+new
+reopen => [*!] main=m open=
+select * => [*!] main=m open=
+select * => [*!] main=m open=
+close * => [*!] main=- open=
+open h 0 top => column(0.5[h!] 0.5[*!]) main=- open=h
+open e 0 left => column(0.5row(0.5[e!] 0.5[h!]) 0.5[*!]) main=- open=h,e
+open b 1 top => column(0.5row(0.5[e!] 0.5column(0.5[b!] 0.5[h!])) 0.5[*!]) main=- open=h,e,b
+size 0 6 6 => column(0.5row(0.5[e!] 0.5column(0.5[b!] 0.5[h!])) 0.5[*!]) main=- open=h,e,b
+open b 0 end => column(0.5row(0.5[e b!] 0.5[h!]) 0.5[*!]) main=- open=e,b,h
+open g 1 left => column(0.5row(0.5[e b!] 0.25[g!] 0.25[h!]) 0.5[*!]) main=- open=e,b,h,g
+close h => column(0.5row(0.6667[e b!] 0.3333[g!]) 0.5[*!]) main=- open=e,b,g
+open h 0 end => column(0.5row(0.6667[e b h!] 0.3333[g!]) 0.5[*!]) main=- open=e,b,g,h
+replace h d drop => column(0.5row(0.6667[e b d!] 0.3333[g!]) 0.5[*!]) main=- open=e,b,g,d
+select e => column(0.5row(0.6667[e! b d] 0.3333[g!]) 0.5[*!]) main=- open=e,b,g,d
+size 1 1 1 => column(0.5row(0.5[e! b d] 0.5[g!]) 0.5[*!]) main=- open=e,b,g,d
+close g => column(0.5[e! b d] 0.5[*!]) main=- open=e,b,d
+new
+open h 0 right => row(0.5[*!] 0.5[h!]) main=m open=h
+pane 0 => [* h!] main=m open=h
+select * => [*! h] main=m open=h
+reopen => [*! h] main=m open=h
+open a 0 right => row(0.5[*! h] 0.5[a!]) main=m open=h,a
+pane 0 => [* h a!] main=m open=h,a
+open f 0 bottom => column(0.5[* h a!] 0.5[f!]) main=m open=h,a,f
+close * => column(0.5[* a!] 0.5[f!]) main=h open=a,f
+close a => column(0.5[*!] 0.5[f!]) main=h open=f
+pane 1 => [*! f] main=h open=f
+select * => [*! f] main=h open=f
+open c 0 left => row(0.5[c!] 0.5[*! f]) main=h open=f,c
+open a 0 before c => row(0.5[a! c] 0.5[*! f]) main=h open=f,c,a
+new
+open f 0 bottom => column(0.5[*!] 0.5[f!]) main=m open=f
+open a 0 top => column(0.25[a!] 0.25[*!] 0.5[f!]) main=m open=f,a
+size 0 3 8 1 => column(0.25[a!] 0.6667[*!] 0.0833[f!]) main=m open=f,a
+open c 0 end => column(0.25[a c!] 0.6667[*!] 0.0833[f!]) main=m open=f,a,c
+select c => column(0.25[a c!] 0.6667[*!] 0.0833[f!]) main=m open=f,a,c
+open d 2 top => column(0.25[a c!] 0.6667[*!] 0.0417[d!] 0.0417[f!]) main=m open=f,a,c,d
+close c => column(0.25[a!] 0.6667[*!] 0.0417[d!] 0.0417[f!]) main=m open=f,a,d
+select f => column(0.25[a!] 0.6667[*!] 0.0417[d!] 0.0417[f!]) main=m open=f,a,d
+size 0 9 8 2 1 => column(0.45[a!] 0.4[*!] 0.1[d!] 0.05[f!]) main=m open=f,a,d
+open e 3 right => column(0.45[a!] 0.4[*!] 0.1[d!] 0.05row(0.5[f!] 0.5[e!])) main=m open=f,a,d,e
+select a => column(0.45[a!] 0.4[*!] 0.1[d!] 0.05row(0.5[f!] 0.5[e!])) main=m open=f,a,d,e
+open c 0 end => column(0.45[a c!] 0.4[*!] 0.1[d!] 0.05row(0.5[f!] 0.5[e!])) main=m open=f,a,d,e,c
+close f => column(0.45[a c!] 0.4[*!] 0.1[d!] 0.05[e!]) main=m open=a,d,e,c
+select d => column(0.45[a c!] 0.4[*!] 0.1[d!] 0.05[e!]) main=m open=a,d,e,c
+open b 0 left => column(0.45row(0.5[b!] 0.5[a c!]) 0.4[*!] 0.1[d!] 0.05[e!]) main=m open=a,d,e,c,b
+new
+open f 0 bottom => column(0.5[*!] 0.5[f!]) main=m open=f
+reopen => column(0.5[*!] 0.5[f!]) main=m open=f
+size 0 1 6 => column(0.1429[*!] 0.8571[f!]) main=m open=f
+open d 1 bottom => column(0.1429[*!] 0.4286[f!] 0.4286[d!]) main=m open=f,d
+open e 2 bottom => column(0.1429[*!] 0.4286[f!] 0.2143[d!] 0.2143[e!]) main=m open=f,d,e
+reopen => column(0.1429[*!] 0.4286[f!] 0.2143[d!] 0.2143[e!]) main=m open=f,d,e
+open d 0 left => column(0.1818row(0.5[d!] 0.5[*!]) 0.5455[f!] 0.2727[e!]) main=m open=d,f,e
+open e 0 end => column(0.25row(0.5[d e!] 0.5[*!]) 0.75[f!]) main=m open=d,e,f
+open d 2 top => column(0.25row(0.5[e!] 0.5[*!]) 0.375[d!] 0.375[f!]) main=m open=e,d,f
+close * => column(0.25[*!] 0.375[d!] 0.375[f!]) main=e open=d,f
+pane 0 => column(0.5[* d!] 0.5[f!]) main=e open=d,f
+select * => column(0.5[*! d] 0.5[f!]) main=e open=d,f
+close d => column(0.5[*!] 0.5[f!]) main=e open=f
+size 0 5 5 => column(0.5[*!] 0.5[f!]) main=e open=f
+reopen => column(0.5[* d!] 0.5[f!]) main=e open=f,d
+select f => column(0.5[* d!] 0.5[f!]) main=e open=f,d
+size 0 6 2 => column(0.75[* d!] 0.25[f!]) main=e open=f,d
+open g 0 right => column(0.75row(0.5[* d!] 0.5[g!]) 0.25[f!]) main=e open=f,d,g
+new
+select * => [*!] main=m open=
+close * => [*!] main=- open=
+open b 0 bottom => column(0.5[*!] 0.5[b!]) main=- open=b
+reopen => column(0.5[*!] 0.5[b!]) main=- open=b
+close b => [*!] main=- open=
+open a 0 left => row(0.5[a!] 0.5[*!]) main=- open=a
+replace a f drop => row(0.5[f!] 0.5[*!]) main=- open=f
+open g 1 before * => row(0.5[f!] 0.5[g! *]) main=- open=f,g
+open c 1 right => row(0.5[f!] 0.25[g! *] 0.25[c!]) main=- open=f,g,c
+close * => row(0.5[f!] 0.25[*!] 0.25[c!]) main=g open=f,c
+reopen => row(0.5[f!] 0.25column(0.5[*!] 0.5[b!]) 0.25[c!]) main=g open=f,c,b
+select f => row(0.5[f!] 0.25column(0.5[*!] 0.5[b!]) 0.25[c!]) main=g open=f,c,b
+replace f d keep => row(0.5[d! f] 0.25column(0.5[*!] 0.5[b!]) 0.25[c!]) main=g open=f,c,b,d
+close b => row(0.5[d! f] 0.25[*!] 0.25[c!]) main=g open=f,c,d
+new
+open a 0 left => row(0.5[a!] 0.5[*!]) main=m open=a
+close * => [*!] main=a open=
+open f 0 right => row(0.5[*!] 0.5[f!]) main=a open=f
+close * => [*!] main=f open=
+open c 0 left => row(0.5[c!] 0.5[*!]) main=f open=c
+close * => [*!] main=c open=
+close * => [*!] main=- open=
+open d 0 before * => [d! *] main=- open=d
+close d => [*!] main=- open=
+reopen => [d! *] main=- open=d
+open d 0 top => column(0.5[d!] 0.5[*!]) main=- open=d
+size 0 9 6 => column(0.6[d!] 0.4[*!]) main=- open=d
+close * => [*!] main=d open=
+new
+close * => [*!] main=- open=
+close * => [*!] main=- open=
+open g 0 left => row(0.5[g!] 0.5[*!]) main=- open=g
+open h 0 bottom => row(0.5column(0.5[g!] 0.5[h!]) 0.5[*!]) main=- open=g,h
+size 1 9 6 => row(0.5column(0.6[g!] 0.4[h!]) 0.5[*!]) main=- open=g,h
+reopen => row(0.5column(0.6[g!] 0.4[h!]) 0.5[*!]) main=- open=g,h
+close g => row(0.5[h!] 0.5[*!]) main=- open=h
+reopen => row(0.5[h!] 0.25[g!] 0.25[*!]) main=- open=h,g
+open h 0 end => row(0.5[h!] 0.25[g!] 0.25[*!]) main=- open=h,g
+open d 2 before * => row(0.5[h!] 0.25[g!] 0.25[d! *]) main=- open=h,g,d
+size 0 8 6 7 => row(0.381[h!] 0.2857[g!] 0.3333[d! *]) main=- open=h,g,d
+open b 2 right => row(0.381[h!] 0.2857[g!] 0.1667[d! *] 0.1667[b!]) main=- open=h,g,d,b
+close g => row(0.5333[h!] 0.2333[d! *] 0.2333[b!]) main=- open=h,d,b
+select b => row(0.5333[h!] 0.2333[d! *] 0.2333[b!]) main=- open=h,d,b
+close h => row(0.5[d! *] 0.5[b!]) main=- open=d,b
+open h 1 right => row(0.5[d! *] 0.1522[b!] 0.3478[h!]) main=- open=d,b,h
+close h => row(0.7667[d! *] 0.2333[b!]) main=- open=d,b
+new
+close * => [*!] main=- open=
+open e 0 right => row(0.5[*!] 0.5[e!]) main=- open=e
+select e => row(0.5[*!] 0.5[e!]) main=- open=e
+open f 1 right => row(0.5[*!] 0.25[e!] 0.25[f!]) main=- open=e,f
+replace f b drop => row(0.5[*!] 0.25[e!] 0.25[b!]) main=- open=e,b
+open d 1 before e => row(0.5[*!] 0.25[d! e] 0.25[b!]) main=- open=e,b,d
+close e => row(0.5[*!] 0.25[d!] 0.25[b!]) main=- open=b,d
+open a 1 bottom => row(0.5[*!] 0.25column(0.5[d!] 0.5[a!]) 0.25[b!]) main=- open=b,d,a
+open e 1 right => row(0.5[*!] 0.25column(0.5row(0.5[d!] 0.5[e!]) 0.5[a!]) 0.25[b!]) main=- open=b,d,a,e
+open a 1 left => row(0.5[*!] 0.0625[a!] 0.0625[d!] 0.125[e!] 0.25[b!]) main=- open=a,d,e,b
+close * => row(0.5333[*!] 0.0667[d!] 0.1333[e!] 0.2667[b!]) main=a open=d,e,b
+close * => row(0.5714[*!] 0.1429[e!] 0.2857[b!]) main=d open=e,b
+reopen => row(0.5714[* a!] 0.1429[e!] 0.2857[b!]) main=d open=e,b,a
+open a 2 left => row(0.5714[*!] 0.1429[e!] 0.1429[a!] 0.1429[b!]) main=d open=e,a,b
+open b 3 left => row(0.5714[*!] 0.1429[e!] 0.1429[a!] 0.1429[b!]) main=d open=e,a,b
+open f 0 right => row(0.2857[*!] 0.2857[f!] 0.1429[e!] 0.1429[a!] 0.1429[b!]) main=d open=e,a,b,f
+open f 0 end => row(0.4[* f!] 0.2[e!] 0.2[a!] 0.2[b!]) main=d open=f,e,a,b
+reopen => row(0.4[* f!] 0.2[e!] 0.2[a!] 0.2[b!]) main=d open=f,e,a,b
+new
+open a 0 end => [* a!] main=m open=a
+reopen => [* a!] main=m open=a
+open e 0 top => column(0.5[e!] 0.5[* a!]) main=m open=a,e
+open d 0 top => column(0.25[d!] 0.25[e!] 0.5[* a!]) main=m open=a,e,d
+open a 0 top => column(0.125[a!] 0.125[d!] 0.25[e!] 0.5[*!]) main=m open=a,d,e
+open a 2 bottom => column(0.1429[d!] 0.1429[e!] 0.1429[a!] 0.5714[*!]) main=m open=d,e,a
+reopen => column(0.1429[d!] 0.1429[e!] 0.1429[a!] 0.5714[*!]) main=m open=d,e,a
+open b 1 bottom => column(0.1429[d!] 0.0714[e!] 0.0714[b!] 0.1429[a!] 0.5714[*!]) main=m open=d,e,a,b
+open a 2 end => column(0.1667[d!] 0.0833[e!] 0.0833[b a!] 0.6667[*!]) main=m open=d,e,b,a
+pane 3 => column(0.5[* d!] 0.25[e!] 0.25[b a!]) main=m open=d,e,b,a
+open f 0 top => column(0.25[f!] 0.25[* d!] 0.25[e!] 0.25[b a!]) main=m open=d,e,b,a,f
+open g 0 top => column(0.125[g!] 0.125[f!] 0.25[* d!] 0.25[e!] 0.25[b a!]) main=m open=d,e,b,a,f,g
+size 0 7 8 6 8 4 => column(0.2121[g!] 0.2424[f!] 0.1818[* d!] 0.2424[e!] 0.1212[b a!]) main=m open=d,e,b,a,f,g
+size 0 9 3 8 1 3 => column(0.375[g!] 0.125[f!] 0.3333[* d!] 0.0417[e!] 0.125[b a!]) main=m open=d,e,b,a,f,g
+open e 3 right => column(0.375[g!] 0.125[f!] 0.3333[* d!] 0.0417[e!] 0.125[b a!]) main=m open=g,f,d,e,b,a
+reopen => column(0.375[g!] 0.125[f!] 0.3333[* d!] 0.0417[e!] 0.125[b a!]) main=m open=g,f,d,e,b,a
+new
+open c 0 end => [* c!] main=m open=c
+reopen => [* c!] main=m open=c
+reopen => [* c!] main=m open=c
+reopen => [* c!] main=m open=c
+close c => [*!] main=m open=
+reopen => [* c!] main=m open=c
+open e 0 before * => [e! * c] main=m open=c,e
+reopen => [e! * c] main=m open=c,e
+select * => [e *! c] main=m open=c,e
+close e => [*! c] main=m open=c
+new
+open g 0 right => row(0.5[*!] 0.5[g!]) main=m open=g
+select * => row(0.5[*!] 0.5[g!]) main=m open=g
+reopen => row(0.5[*!] 0.5[g!]) main=m open=g
+pane 0 => [* g!] main=m open=g
+open h 0 end => [* g h!] main=m open=g,h
+close g => [* h!] main=m open=h
+open a 0 left => row(0.5[a!] 0.5[* h!]) main=m open=h,a
+open e 1 bottom => row(0.5[a!] 0.5column(0.5[* h!] 0.5[e!])) main=m open=h,a,e
+open g 0 right => row(0.25[a!] 0.25[g!] 0.5column(0.5[* h!] 0.5[e!])) main=m open=h,a,e,g
+open b 1 top => row(0.25[a!] 0.25column(0.5[b!] 0.5[g!]) 0.5column(0.5[* h!] 0.5[e!])) main=m open=h,a,e,g,b
+open a 1 right => row(0.3333column(0.5row(0.5[b!] 0.5[a!]) 0.5[g!]) 0.6667column(0.5[* h!] 0.5[e!])) main=m open=b,a,g,h,e
+open f 2 end => row(0.3333column(0.5row(0.5[b!] 0.5[a!]) 0.5[g f!]) 0.6667column(0.5[* h!] 0.5[e!])) main=m open=b,a,g,h,e,f
+open c 1 bottom => row(0.3333column(0.5row(0.5[b!] 0.5column(0.5[a!] 0.5[c!])) 0.5[g f!]) 0.6667column(0.5[* h!] 0.5[e!])) main=m open=b,a,g,h,e,f,c
+close b => row(0.3333column(0.25[a!] 0.25[c!] 0.5[g f!]) 0.6667column(0.5[* h!] 0.5[e!])) main=m open=a,g,h,e,f,c
+size 1 5 5 9 => row(0.3333column(0.2632[a!] 0.2632[c!] 0.4737[g f!]) 0.6667column(0.5[* h!] 0.5[e!])) main=m open=a,g,h,e,f,c
+open a 0 end => row(0.3333column(0.2632[a!] 0.2632[c!] 0.4737[g f!]) 0.6667column(0.5[* h!] 0.5[e!])) main=m open=a,c,g,f,h,e
+new
+reopen => [*!] main=m open=
+close * => [*!] main=- open=
+open e 0 before * => [e! *] main=- open=e
+open c 0 left => row(0.5[c!] 0.5[e! *]) main=- open=e,c
+open a 0 end => row(0.5[c a!] 0.5[e! *]) main=- open=e,c,a
+size 0 3 7 => row(0.3[c a!] 0.7[e! *]) main=- open=e,c,a
+close a => row(0.3[c!] 0.7[e! *]) main=- open=e,c
+open b 0 top => row(0.3column(0.5[b!] 0.5[c!]) 0.7[e! *]) main=- open=e,c,b
+size 1 8 3 => row(0.3column(0.7273[b!] 0.2727[c!]) 0.7[e! *]) main=- open=e,c,b
+open e 2 top => row(0.3column(0.7273[b!] 0.2727[c!]) 0.7column(0.5[e!] 0.5[*!])) main=- open=b,c,e
+size 0 4 6 => row(0.4column(0.7273[b!] 0.2727[c!]) 0.6column(0.5[e!] 0.5[*!])) main=- open=b,c,e
+open f 0 right => row(0.4column(0.7273row(0.5[b!] 0.5[f!]) 0.2727[c!]) 0.6column(0.5[e!] 0.5[*!])) main=- open=b,c,e,f
+select e => row(0.4column(0.7273row(0.5[b!] 0.5[f!]) 0.2727[c!]) 0.6column(0.5[e!] 0.5[*!])) main=- open=b,c,e,f
+open g 0 before b => row(0.4column(0.7273row(0.5[g! b] 0.5[f!]) 0.2727[c!]) 0.6column(0.5[e!] 0.5[*!])) main=- open=b,c,e,f,g
+open h 0 end => row(0.4column(0.7273row(0.5[g b h!] 0.5[f!]) 0.2727[c!]) 0.6column(0.5[e!] 0.5[*!])) main=- open=b,c,e,f,g,h
+new
+open c 0 end => [* c!] main=m open=c
+reopen => [* c!] main=m open=c
+select c => [* c!] main=m open=c
+reopen => [* c!] main=m open=c
+open f 0 left => row(0.5[f!] 0.5[* c!]) main=m open=c,f
+select f => row(0.5[f!] 0.5[* c!]) main=m open=c,f
+select c => row(0.5[f!] 0.5[* c!]) main=m open=c,f
+replace c h drop => row(0.5[f!] 0.5[* h!]) main=m open=h,f
+replace h a keep => row(0.5[f!] 0.5[* a! h]) main=m open=h,f,a
+size 0 4 8 => row(0.3333[f!] 0.6667[* a! h]) main=m open=h,f,a
+size 0 4 1 => row(0.8[f!] 0.2[* a! h]) main=m open=h,f,a
+pane 1 => [* a h f!] main=m open=a,h,f
+select a => [* a! h f] main=m open=a,h,f
+open f 0 before a => [* f! a h] main=m open=f,a,h
+reopen => [* f! a h] main=m open=f,a,h
+new
+close * => [*!] main=- open=
+close * => [*!] main=- open=
+open a 0 before * => [a! *] main=- open=a
+close a => [*!] main=- open=
+close * => [*!] main=- open=
+open e 0 right => row(0.5[*!] 0.5[e!]) main=- open=e
+open g 0 end => row(0.5[* g!] 0.5[e!]) main=- open=e,g
+open g 0 end => row(0.5[* g!] 0.5[e!]) main=- open=g,e
+replace g h keep => row(0.5[* h! g] 0.5[e!]) main=- open=g,e,h
+size 0 3 3 => row(0.5[* h! g] 0.5[e!]) main=- open=g,e,h
+close * => row(0.5[* g!] 0.5[e!]) main=h open=g,e
+reopen => row(0.5[a! * g] 0.5[e!]) main=h open=g,e,a
+size 0 1 7 => row(0.125[a! * g] 0.875[e!]) main=h open=g,e,a
+select g => row(0.125[a * g!] 0.875[e!]) main=h open=g,e,a
+new
+open d 0 bottom => column(0.5[*!] 0.5[d!]) main=m open=d
+replace d h keep => column(0.5[*!] 0.5[h! d]) main=m open=d,h
+reopen => column(0.5[*!] 0.5[h! d]) main=m open=d,h
+close * => column(0.5[*!] 0.5[h!]) main=d open=h
+replace h f keep => column(0.5[*!] 0.5[f! h]) main=d open=h,f
+select h => column(0.5[*!] 0.5[f h!]) main=d open=h,f
+select h => column(0.5[*!] 0.5[f h!]) main=d open=h,f
+open f 0 end => column(0.5[* f!] 0.5[h!]) main=d open=f,h
+size 0 5 2 => column(0.7143[* f!] 0.2857[h!]) main=d open=f,h
+close * => column(0.7143[*!] 0.2857[h!]) main=f open=h
+replace h d keep => column(0.7143[*!] 0.2857[d! h]) main=f open=h,d
+open c 0 before * => column(0.7143[c! *] 0.2857[d! h]) main=f open=h,d,c
+size 0 9 2 => column(0.8182[c! *] 0.1818[d! h]) main=f open=h,d,c
+open e 1 top => column(0.8182[c! *] 0.0909[e!] 0.0909[d! h]) main=f open=h,d,c,e
+open h 0 end => column(0.8182[c * h!] 0.0909[e!] 0.0909[d!]) main=f open=c,h,e,d
+size 0 6 8 7 => column(0.2857[c * h!] 0.381[e!] 0.3333[d!]) main=f open=c,h,e,d
+open e 0 bottom => column(0.2857[c * h!] 0.381[e!] 0.3333[d!]) main=f open=c,h,e,d
+open d 2 left => column(0.2857[c * h!] 0.381[e!] 0.3333[d!]) main=f open=c,h,e,d
+new
+open b 0 end => [* b!] main=m open=b
+select b => [* b!] main=m open=b
+reopen => [* b!] main=m open=b
+open f 0 right => row(0.5[* b!] 0.5[f!]) main=m open=b,f
+size 0 5 2 => row(0.7143[* b!] 0.2857[f!]) main=m open=b,f
+select f => row(0.7143[* b!] 0.2857[f!]) main=m open=b,f
+pane 0 => [* b f!] main=m open=b,f
+open b 0 before * => [b! * f] main=m open=b,f
+close b => [* f!] main=m open=f
+reopen => [b! * f] main=m open=f,b
+open a 0 top => column(0.5[a!] 0.5[b! * f]) main=m open=f,b,a
+size 0 6 3 => column(0.6667[a!] 0.3333[b! * f]) main=m open=f,b,a
+replace f d keep => column(0.6667[a!] 0.3333[b * d! f]) main=m open=f,b,a,d
+open d 0 end => column(0.6667[a d!] 0.3333[b * f!]) main=m open=a,d,b,f
+open f 1 before * => column(0.6667[a d!] 0.3333[b f! *]) main=m open=a,d,b,f
+new
+open f 0 left => row(0.5[f!] 0.5[*!]) main=m open=f
+open h 0 left => row(0.25[h!] 0.25[f!] 0.5[*!]) main=m open=f,h
+open f 1 end => row(0.25[h!] 0.25[f!] 0.5[*!]) main=m open=h,f
+open g 1 bottom => row(0.25[h!] 0.25column(0.5[f!] 0.5[g!]) 0.5[*!]) main=m open=h,f,g
+close * => row(0.3333column(0.5[f!] 0.5[g!]) 0.6667[*!]) main=h open=f,g
+size 1 6 6 => row(0.3333column(0.5[f!] 0.5[g!]) 0.6667[*!]) main=h open=f,g
+size 1 9 2 => row(0.3333column(0.8182[f!] 0.1818[g!]) 0.6667[*!]) main=h open=f,g
+select * => row(0.3333column(0.8182[f!] 0.1818[g!]) 0.6667[*!]) main=h open=f,g
+replace g e keep => row(0.3333column(0.8182[f!] 0.1818[e! g]) 0.6667[*!]) main=h open=f,g,e
+replace g c keep => row(0.3333column(0.8182[f!] 0.1818[e c! g]) 0.6667[*!]) main=h open=f,g,e,c
+open c 0 bottom => row(0.3333column(0.4091[f!] 0.4091[c!] 0.1818[e g!]) 0.6667[*!]) main=h open=f,c,e,g
+close * => row(0.3333column(0.6923[c!] 0.3077[e g!]) 0.6667[*!]) main=f open=c,e,g
+close * => row(0.3333[e g!] 0.6667[*!]) main=c open=e,g
+select g => row(0.3333[e g!] 0.6667[*!]) main=c open=e,g
+open g 1 bottom => row(0.3333[e!] 0.6667column(0.5[*!] 0.5[g!])) main=c open=e,g
+size 0 3 8 => row(0.2727[e!] 0.7273column(0.5[*!] 0.5[g!])) main=c open=e,g
+open e 1 end => column(0.5[* e!] 0.5[g!]) main=c open=e,g
+open h 1 right => column(0.5[* e!] 0.5row(0.5[g!] 0.5[h!])) main=c open=e,g,h
+new
+open e 0 left => row(0.5[e!] 0.5[*!]) main=m open=e
+select e => row(0.5[e!] 0.5[*!]) main=m open=e
+close e => [*!] main=m open=
+open c 0 bottom => column(0.5[*!] 0.5[c!]) main=m open=c
+replace c f keep => column(0.5[*!] 0.5[f! c]) main=m open=c,f
+close * => column(0.5[*!] 0.5[f!]) main=c open=f
+open b 0 before * => column(0.5[b! *] 0.5[f!]) main=c open=f,b
+close * => column(0.5[*!] 0.5[f!]) main=b open=f
+open f 1 top => column(0.5[*!] 0.5[f!]) main=b open=f
+size 0 5 5 => column(0.5[*!] 0.5[f!]) main=b open=f
+reopen => column(0.5[*!] 0.5[f c!]) main=b open=f,c
+open e 0 right => column(0.5row(0.5[*!] 0.5[e!]) 0.5[f c!]) main=b open=f,c,e
+reopen => column(0.5row(0.5[*!] 0.5[e!]) 0.5[f c!]) main=b open=f,c,e
+replace f d keep => column(0.5row(0.5[*!] 0.5[e!]) 0.5[d! f c]) main=b open=f,c,e,d
+open d 1 top => column(0.5row(0.5[*!] 0.5column(0.5[d!] 0.5[e!])) 0.5[f! c]) main=b open=d,e,f,c
+reopen => column(0.5row(0.5[*!] 0.5column(0.5[d!] 0.5[e!])) 0.5[f! c]) main=b open=d,e,f,c
+open e 0 left => column(0.5row(0.25[e!] 0.25[*!] 0.5[d!]) 0.5[f! c]) main=b open=e,d,f,c
+close d => column(0.5row(0.5[e!] 0.5[*!]) 0.5[f! c]) main=b open=e,f,c

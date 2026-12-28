@@ -1,0 +1,48 @@
+# Supply-chain policy for the Wings workspace (cargo-deny >= 0.16 schema).
+
+[graph]
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+all-features = false
+no-default-features = false
+
+[advisories]
+yanked = "deny"
+ignore = []
+
+[licenses]
+confidence-threshold = 0.8
+# Strictly required SPDX identifiers for current Cargo.lock dependencies.
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[licenses.private]
+# Workspace member crates declare `license.workspace = true` (`MIT`).
+ignore = false
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Permit internal path dependencies without version bounds on unpublished workspace crates.
+allow-wildcard-paths = true
+deny = [
+    { crate = "openssl-sys", reason = "Use rustls instead of linking OpenSSL" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

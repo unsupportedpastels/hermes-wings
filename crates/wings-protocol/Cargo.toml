@@ -1,0 +1,33 @@
+[package]
+name = "wings-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+qa = []
+
+# Pure Rust crate: must maintain zero dependency on `gpui` or UI crates.
+# Only this crate may open network sockets or HTTP connections.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+url = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros", "io-util", "process"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "cookies", "blocking", "gzip", "socks"] }
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.9"
+async-channel = "2"
+time = { version = "0.3", features = ["parsing"] }
+webbrowser = "1"
+
+[target.'cfg(not(unix))'.dependencies]
+dirs = "6"
+
+[lints]
+workspace = true

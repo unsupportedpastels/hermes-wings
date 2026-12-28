@@ -1,0 +1,463 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  gates:
+    name: Static gates & tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check static gates
+        run: python3 -B tools/check_gates.py --root .
+
+      - name: Run Python unit tests (test_*.py)
+        run: python3 -B -m unittest discover -s tools -p 'test_*.py'
+
+      - name: Run Python unit tests (*_test.py)
+        run: python3 -B -m unittest discover -s tools -p '*_test.py'
+
+      - name: Syntax-check Node scripts
+        run: |
+          for script in tools/mock_gateway.mjs tools/test_embed_bridge.mjs tools/e2e_live_test.mjs; do
+            node --check "$script"
+          done
+
+      - name: Run mock-gateway live E2E
+        run: node tools/e2e_live_test.mjs
+
+  security:
+    name: Supply-chain audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-deny and cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+
+      - name: Check dependencies (cargo-deny)
+        run: cargo deny --locked check
+
+      - name: Audit lockfile (cargo-audit)
+        run: cargo audit
+
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+
+      - name: Build workspace docs
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Test library crates
+        run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
+
+      # One at a time: these tests share process-wide state, and GPUI's test scheduler fails a
+      # test when work of another one reaches it.
+      - name: Test wings-app
+        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1
+
+      - name: Build release binary
+        run: cargo build --release -p wings-app --locked
+
+      - name: Smoke-check startup
+        run: |
+          iso="$(mktemp -d)"
+          trap 'rm -rf "$iso"' EXIT
+          mkdir -p "$iso/home" "$iso/tmp"
+          HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup
+          HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup \
+            --fixture fixtures/golden-state.json --state transcript-rich-dark
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify WebView2 Runtime registry key
+        shell: pwsh
+        run: |
+          $guid = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$guid",
+            "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$guid",
+            "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$guid"
+          )
+          $found = $null
+          foreach ($key in $keys) {
+            try {
+              if (-not (Test-Path -LiteralPath $key)) { continue }
+              $props = Get-ItemProperty -LiteralPath $key -Name pv -ErrorAction SilentlyContinue
+              $pvProp = if ($null -ne $props) { $props.PSObject.Properties['pv'] } else { $null }
+              $pv = if ($null -ne $pvProp) { ([string]$pvProp.Value).Trim() } else { '' }
+              if (-not [string]::IsNullOrWhiteSpace($pv) -and $pv -ne '0.0.0.0') {
+                $found = "$pv ($key)"
+                break
+              }
+            } catch {
+              Write-Warning "Unable to read ${key}: $($_.Exception.Message)"
+            }
+          }
+          if (-not $found) {
+            throw "WebView2 Runtime ($guid) missing or has empty/0.0.0.0 pv in: $($keys -join ', ')"
+          }
+          Write-Host "WebView2 Runtime present: $found"
+
+      - name: Syntax-check Windows PowerShell scripts
+        # Uses Windows PowerShell 5.1 to reject PS 7-only syntax.
+        shell: powershell
+        run: |
+          $scripts = @(Get-ChildItem -LiteralPath 'tools' -Filter 'win-*.ps1' -File | Sort-Object -Property Name)
+          if ($scripts.Count -lt 1) {
+            throw 'No PowerShell scripts matched tools/win-*.ps1'
+          }
+          $totalErrors = 0
+          foreach ($item in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($item.FullName, [ref]$tokens, [ref]$errors)
+            if ($null -ne $errors -and $errors.Count -gt 0) {
+              $totalErrors += $errors.Count
+              $errors | ForEach-Object { Write-Error "tools/$($item.Name): $($_.ToString())" -ErrorAction Continue }
+            } else {
+              Write-Host "PowerShell syntax check passed: tools/$($item.Name) (0 errors)"
+            }
+          }
+          if ($totalErrors -gt 0) {
+            throw "PowerShell syntax check failed with $totalErrors error(s) across $($scripts.Count) script(s)"
+          }
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+
+      - name: Build workspace docs
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Test library crates
+        run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
+
+      # One at a time: these tests share process-wide state, and GPUI's test scheduler fails a
+      # test when work of another one reaches it.
+      - name: Test wings-app
+        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1
+
+      - name: Build release binary
+        run: cargo build --release -p wings-app --locked
+
+      - name: Smoke-check startup
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path -LiteralPath 'target\release\hermes-wings.exe').ProviderPath
+          $iso = Join-Path $env:RUNNER_TEMP "wings-smoke-$([guid]::NewGuid().ToString('N'))"
+          $env:USERPROFILE = Join-Path $iso 'user'
+          $env:HOME = $env:USERPROFILE
+          $env:APPDATA = Join-Path $iso 'roaming'
+          $env:LOCALAPPDATA = Join-Path $iso 'local'
+          $env:HERMES_HOME = Join-Path $iso 'hermes'
+          $env:HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION = '1'
+          New-Item -ItemType Directory -Force -Path $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, $env:HERMES_HOME | Out-Null
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $lineBreaks = "`r`n".ToCharArray()
+          function Invoke-Smoke([string]$Label, [string[]]$ArgsList) {
+            $outLog = Join-Path $iso "$Label-stdout.log"
+            $errLog = Join-Path $iso "$Label-stderr.log"
+            $sp = @{
+              FilePath               = $exe
+              ArgumentList           = $ArgsList
+              WorkingDirectory       = (Get-Location).ProviderPath
+              NoNewWindow            = $true
+              Wait                   = $true
+              PassThru               = $true
+              RedirectStandardOutput = $outLog
+              RedirectStandardError  = $errLog
+            }
+            $proc = Start-Process @sp
+            if ($null -eq $proc) {
+              throw "Smoke check '$Label' failed to start: $exe"
+            }
+            try {
+              $code = $proc.ExitCode
+            } finally {
+              $proc.Dispose()
+            }
+            if (Test-Path -LiteralPath $outLog -PathType Leaf) {
+              $text = [System.IO.File]::ReadAllText($outLog, $utf8).TrimEnd($lineBreaks)
+              if ($text.Length -gt 0) { Write-Host $text }
+            }
+            if (Test-Path -LiteralPath $errLog -PathType Leaf) {
+              $text = [System.IO.File]::ReadAllText($errLog, $utf8).TrimEnd($lineBreaks)
+              if ($text.Length -gt 0) { [Console]::Error.WriteLine($text) }
+            }
+            if ($null -eq $code -or $code -ne 0) {
+              throw "Smoke check '$Label' failed with exit code $code"
+            }
+          }
+          try {
+            Invoke-Smoke 'plain' @('--check-startup')
+            Invoke-Smoke 'fixture' @('--check-startup', '--fixture', 'fixtures/golden-state.json', '--state', 'transcript-rich-dark')
+          } finally {
+            Remove-Item -LiteralPath $iso -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Verify Windows PE metadata and imports
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path -LiteralPath 'target\release\hermes-wings.exe').ProviderPath
+          $fs = [System.IO.File]::OpenRead($exe)
+          $br = $null
+          try {
+            if ($fs.Length -lt 64) { throw "PE too small: $($fs.Length) bytes" }
+            $br = New-Object System.IO.BinaryReader($fs)
+            if ($br.ReadUInt16() -ne 0x5A4D) { throw "Missing MZ header: $exe" }
+            [void]$fs.Seek(0x3C, [System.IO.SeekOrigin]::Begin)
+            [int64]$peOff = $br.ReadUInt32()
+            if ($peOff + 94 -gt $fs.Length) { throw "Truncated PE header at offset $peOff" }
+            [void]$fs.Seek($peOff, [System.IO.SeekOrigin]::Begin)
+            if ($br.ReadUInt32() -ne 0x00004550) { throw "Missing PE signature at offset $peOff" }
+            [void]$fs.Seek($peOff + 24, [System.IO.SeekOrigin]::Begin)
+            $magic = $br.ReadUInt16()
+            if ($magic -ne 0x010B -and $magic -ne 0x020B) {
+              throw ('Unexpected PE optional header magic: 0x{0:X4}' -f $magic)
+            }
+            [void]$fs.Seek($peOff + 92, [System.IO.SeekOrigin]::Begin)
+            $subsystem = $br.ReadUInt16()
+          } finally {
+            if ($null -ne $br) { $br.Dispose() }
+            $fs.Dispose()
+          }
+          if ($subsystem -eq 2) {
+            Write-Host 'PE subsystem: 2 (WINDOWS_GUI)'
+          } elseif ($subsystem -eq 3) {
+            Write-Host 'PE subsystem: 3 (WINDOWS_CUI; GUI subsystem preferred)'
+          } else {
+            Write-Warning "PE subsystem: $subsystem (unexpected; expected 2 or 3)"
+          }
+
+          $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+          if ([string]::IsNullOrWhiteSpace($vi.ProductName) -and [string]::IsNullOrWhiteSpace($vi.FileVersion)) {
+            Write-Host 'PE VERSIONINFO: absent'
+          } else {
+            Write-Host "PE VERSIONINFO: ProductName='$($vi.ProductName)' FileVersion='$($vi.FileVersion)' CompanyName='$($vi.CompanyName)'"
+            if ($vi.ProductName -ne 'Hermes Wings') {
+              Write-Warning "PE VERSIONINFO ProductName is '$($vi.ProductName)' (expected 'Hermes Wings')"
+            }
+          }
+
+          $mt = $null
+          $mtCmd = Get-Command 'mt.exe' -ErrorAction SilentlyContinue
+          if ($mtCmd) {
+            $mt = $mtCmd.Source
+          } elseif (${env:ProgramFiles(x86)}) {
+            $kitsBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+            if (Test-Path -LiteralPath $kitsBin -PathType Container) {
+              $mt = Get-ChildItem -LiteralPath $kitsBin -Directory |
+                Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+                Sort-Object -Property { [version]$_.Name } -Descending |
+                ForEach-Object { Join-Path $_.FullName 'x64\mt.exe' } |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+                Select-Object -First 1
+            }
+          }
+          if (-not $mt) {
+            throw 'mt.exe not found on PATH or under Windows Kits 10'
+          }
+          $peTmp = Join-Path $env:RUNNER_TEMP "wings-pe-$([guid]::NewGuid().ToString('N'))"
+          New-Item -ItemType Directory -Force -Path $peTmp | Out-Null
+          try {
+            $manifestPath = Join-Path $peTmp 'manifest.xml'
+            & $mt -nologo "-inputresource:$exe;#1" "-out:$manifestPath"
+            if ($LASTEXITCODE -ne 0) {
+              throw "mt.exe failed with exit code $LASTEXITCODE"
+            }
+            $manifest = [System.IO.File]::ReadAllText($manifestPath)
+            if ($manifest -cnotmatch '\bPerMonitorV2\b') {
+              Write-Host $manifest
+              throw 'Embedded manifest (#1) is missing PerMonitorV2 dpiAwareness'
+            }
+            Write-Host "PE manifest check passed via ${mt}: PerMonitorV2 present"
+          } finally {
+            Remove-Item -LiteralPath $peTmp -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+          $dumpbin = $null
+          $dumpbinCmd = Get-Command 'dumpbin.exe' -ErrorAction SilentlyContinue
+          if ($dumpbinCmd) {
+            $dumpbin = $dumpbinCmd.Source
+          } elseif (${env:ProgramFiles(x86)}) {
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+            if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+              $candidates = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe')
+              $candidate = if ($candidates.Count -gt 0) { @($candidates | Sort-Object -Descending)[0] } else { $null }
+              if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+                $dumpbin = $candidate
+              }
+            }
+          }
+          if ($dumpbin) {
+            $deps = (& $dumpbin /nologo /dependents $exe | Out-String)
+            if ($LASTEXITCODE -ne 0) {
+              throw "dumpbin /dependents failed with exit code $LASTEXITCODE"
+            }
+            if ($deps -imatch 'WebView2Loader\.dll') {
+              Write-Host $deps
+              throw 'Unexpected dynamic dependency on WebView2Loader.dll (expected static linkage on MSVC)'
+            }
+            Write-Host "PE dependents check passed via ${dumpbin}: no WebView2Loader.dll"
+          } else {
+            Write-Warning 'dumpbin.exe not found on PATH or via vswhere; skipping /dependents check'
+          }
+
+      - name: Package portable Windows bundle
+        # Note: dist-webapp is an external artifact (not in this repo), so it is not
+        # staged here. Uses Windows PowerShell 5.1 to match the script target runtime.
+        shell: powershell
+        env:
+          HERMES_DESKTOP_SKIP_PROTOCOL_REGISTRATION: "1"
+        run: |
+          $global:LASTEXITCODE = 0
+          & '.\tools\win-build-wings.ps1' -SkipBuild -Zip -Smoke
+          if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          $zips = @(Get-ChildItem -LiteralPath 'target' -Filter 'HermesWings-*-win-x64.zip' -File)
+          if ($zips.Count -ne 1) {
+            throw "Expected 1 portable zip in target/, found $($zips.Count)"
+          }
+          $zipSha = $zips[0].FullName + '.sha256'
+          if (-not (Test-Path -LiteralPath $zipSha -PathType Leaf)) {
+            throw "Missing zip checksum sidecar: $zipSha"
+          }
+          if (-not (Test-Path -LiteralPath 'target\wings-win\SHA256SUMS.txt' -PathType Leaf)) {
+            throw 'Missing staged checksum file: target\wings-win\SHA256SUMS.txt'
+          }
+
+      - name: Upload Windows portable bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermes-wings-win-x64
+          if-no-files-found: error
+          path: |
+            target/HermesWings-*-win-x64.zip
+            target/HermesWings-*-win-x64.zip.sha256
+            target/wings-win/SHA256SUMS.txt
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GPUI and WebKitGTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libwayland-dev \
+            libwebkit2gtk-4.1-0 \
+            libgtk-3-0t64 \
+            xvfb \
+            pkg-config \
+            cmake \
+            libssl-dev \
+            libfontconfig-dev \
+            libasound2-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+
+      - name: Build workspace docs
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Test library crates
+        run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
+
+      # One at a time: these tests share process-wide state, and GPUI's test scheduler fails a
+      # test when work of another one reaches it.
+      - name: Test wings-app
+        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1
+
+      - name: Build release binary
+        run: cargo build --release -p wings-app --locked
+
+      - name: Smoke-check startup
+        # Note: --check-startup runs headlessly without a display server; wrap
+        # future display-requiring Linux checks (e.g. WebKitGTK) with `xvfb-run -a`.
+        run: |
+          iso="$(mktemp -d)"
+          trap 'rm -rf "$iso"' EXIT
+          mkdir -p "$iso/home" "$iso/tmp"
+          HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup
+          HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup \
+            --fixture fixtures/golden-state.json --state transcript-rich-dark

@@ -1,0 +1,180 @@
+//! Busy attachment submit routing in `interrupt` mode matching Hermes Desktop
+//! `busy-submit-state.ts:26-28`, `use-composer-submit.ts:589-595`, and `submit.ts:507-516`.
+use super::*;
+
+#[cfg(test)]
+#[path = "queue_interrupt_tests.rs"]
+mod tests;
+
+/// Warning text matching Desktop `en.ts:5327` (`stopHoldNotStored`) and
+/// `stop-turn.ts:198-200` when the turn stopped but its queue hold was not persisted.
+pub(in crate::core) const STOP_HOLD_NOT_STORED: &str = "Stopped, but the queue's pause could not be saved: restarting Hermes would run the queued messages.";
+
+impl Client {
+    /// Handles a `session.interrupt` / `prompt.cancel` reply for the active tab.
+    pub(in crate::core) fn finish_stop_receipt(&mut self, v: &Value) {
+        self.stop_answered(None);
+        if !self.in_scope(v)
+            || !self.in_scope(&v["ref"])
+            || self.chat.id.is_empty()
+            || v["ref"]["session_id"] != self.chat.id
+        {
+            return;
+        }
+        if v.get("hold_stored").and_then(Value::as_bool) == Some(false) {
+            self.error = STOP_HOLD_NOT_STORED.into();
+        }
+        if (matches!(field(v, "execution_state"), "idle" | "terminal")
+            && v["execution_generation"]
+                .as_u64()
+                .is_some_and(|g| g >= self.chat.generation))
+            || (v["status"] == "terminal"
+                && !self.chat.admission.is_empty()
+                && v["admission_id"] == self.chat.admission)
+        {
+            self.chat.finish();
+            // Desktop `stop-turn.ts:150-153` (`clearStoppedTurnPanels`): drop live and retained
+            // todos plus todo revision (`clearSessionTodos`) and prune finished subagents while
+            // leaving running background subagents intact.
+            self.chat.status_stack.todos.clear();
+            self.chat.status_stack.retained_todos.clear();
+            self.chat.status_stack.todo_revision = None;
+            self.chat.prune_subagents();
+            crate::tts::note_turn_interrupted(self.view_id);
+            self.maybe_auto_drain();
+        }
+    }
+
+    /// Queues `text` together with already-staged `attachments` (used by `/steer` with files).
+    pub(in crate::core) fn enqueue_with_files(
+        &mut self,
+        text: String,
+        attachments: Vec<attachments::Local>,
+    ) -> Result<(), Vec<attachments::Local>> {
+        if self.queue.total_visible_len() >= MAX_QUEUED {
+            self.error = QUEUE_FULL_ERROR.into();
+            return Err(attachments);
+        }
+        self.error.clear();
+        self.queue.unpark();
+        if self.server_owns_queue() && self.gate_open() && self.queue.entries.is_empty() {
+            return match self.try_submit_canonical_queued(text, attachments, None, None, None) {
+                Ok(()) => Ok(()),
+                Err((_, files, _)) => Err(files),
+            };
+        }
+        let id = self.local_queue_id(&text, &attachments, None);
+        self.queue.entries.push(QueuedPrompt {
+            id,
+            text,
+            attachments,
+            expanded: false,
+            reply_to: None,
+        });
+        self.flush_ready_local_queue_to_canonical();
+        Ok(())
+    }
+
+    /// Whether the active tab's gateway is currently undergoing a planned restart.
+    pub fn is_active_tab_restarting(&self) -> bool {
+        self.active_tab()
+            .is_some_and(|t| self.tab_recovery_restarting(t))
+    }
+
+    /// Routes a mid-turn non-steerable draft (attachments, blocking prompt, or quote reply).
+    ///
+    /// In `interrupt` mode, a draft carrying at least one attachment interrupts the live
+    /// turn unless a blocking prompt (approval/question/secret) is active or compaction is
+    /// running. Every other non-steerable draft queues normally.
+    pub(super) fn submit_busy_non_steerable(&mut self) -> bool {
+        let blocking = !self.chat.questions.is_empty() || self.secret_waiting;
+        let should_interrupt = self.busy_input_mode == Some(BusyInputMode::Interrupt)
+            && !self.files.items().is_empty()
+            && !blocking
+            && !self.chat.compacting()
+            && !self.chat.id.is_empty();
+        if !should_interrupt {
+            return self.queue_current_draft();
+        }
+        let restarting = self.is_active_tab_restarting();
+        if self.server_owns_queue() && !restarting {
+            // Capture the running turn before any upload so a slow upload never
+            // interrupts a successor turn (`submit.ts:507-516`, `session_busy_controls.py:77`).
+            let target = (!self.chat.admission.is_empty()).then(|| self.chat.admission.clone());
+            return self.queue_current_draft_with_interrupt(target);
+        }
+        let prev_len = self.queue.entries.len();
+        if !self.queue_current_draft() {
+            return false;
+        }
+        if !restarting && self.queue.entries.len() > prev_len {
+            if let Some(entry) = self.queue.entries.pop() {
+                self.queue.entries.insert(0, entry);
+            }
+            self.queue.unpark();
+            if self.gate_open() {
+                self.stop_run(None);
+            }
+        }
+        true
+    }
+
+    /// Queues the current composer draft, optionally carrying `interrupt_admission_id`
+    /// for canonical queue admission (mutually exclusive with `queued: true`).
+    pub(super) fn queue_current_draft_with_interrupt(
+        &mut self,
+        interrupt_admission_id: Option<String>,
+    ) -> bool {
+        self.clear_held_enter();
+        if (self.phase != Phase::Online && !self.is_active_tab_restarting())
+            || self.retry
+            || !self.sendable()
+        {
+            return false;
+        }
+        if !self.files.items().is_empty() && slash::command(self.draft.trim_start()) {
+            self.error = "Remove attachments before running a slash command.".into();
+            return false;
+        }
+        if self.queue.total_visible_len() >= MAX_QUEUED {
+            self.error = QUEUE_FULL_ERROR.into();
+            return false;
+        }
+        let (text, attachments) = (std::mem::take(&mut self.draft), self.files.take_local());
+        let reply_to = self.files.take_pending_reply();
+        self.error.clear();
+        self.reset_slash();
+        self.queue.unpark();
+        if self.server_owns_queue()
+            && self.send_gate == send_gate::SendGate::Open
+            && self.queue.entries.is_empty()
+            && attachments
+                .iter()
+                .all(|f| f.prepared.is_some() && !f.pre_uploading && f.upload_error.is_none())
+        {
+            let sent = self.submit_canonical_queued_with_interrupt(
+                text,
+                attachments,
+                reply_to,
+                interrupt_admission_id,
+            );
+            return self.promote_if_sent(sent);
+        }
+        let id = self.local_queue_id(&text, &attachments, reply_to.as_ref());
+        if self.queue.held.leaving {
+            self.queue.held.mark_passed(&id, &text, &attachments);
+        }
+        if let Some(adm) = interrupt_admission_id.filter(|s| !s.is_empty()) {
+            self.queue.interrupt_targets.insert(id.clone(), adm);
+        }
+        self.queue.entries.push(QueuedPrompt {
+            id,
+            text,
+            attachments,
+            expanded: false,
+            reply_to,
+        });
+        self.flush_ready_local_queue_to_canonical();
+        self.promote_if_sent(true)
+    }
+}

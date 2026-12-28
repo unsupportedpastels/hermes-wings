@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/wings-protocol",
+    "crates/wings-tokens",
+    "crates/wings-icons",
+    "crates/wings-i18n",
+    "crates/wings-ui",
+    "crates/wings-shell",
+    "crates/wings-sidebar",
+    "crates/wings-transcript",
+    "crates/wings-composer",
+    "crates/wings-overview",
+    "crates/wings-webview",
+    "crates/wings-platform",
+    "crates/wings-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+
+[workspace.dependencies]
+# Internal workspace crates
+wings-protocol = { path = "crates/wings-protocol" }
+wings-tokens = { path = "crates/wings-tokens" }
+wings-icons = { path = "crates/wings-icons" }
+wings-i18n = { path = "crates/wings-i18n" }
+wings-ui = { path = "crates/wings-ui" }
+wings-shell = { path = "crates/wings-shell" }
+wings-sidebar = { path = "crates/wings-sidebar" }
+wings-transcript = { path = "crates/wings-transcript" }
+wings-composer = { path = "crates/wings-composer" }
+wings-overview = { path = "crates/wings-overview" }
+wings-webview = { path = "crates/wings-webview" }
+wings-platform = { path = "crates/wings-platform" }
+
+# UI framework (pinned to cached crates.io release; no vendoring).
+# Add other workspace dependencies as member crates adopt them to keep the manifest warning-free.
+gpui = { version = "=0.3.0", default-features = false, features = ["windows-manifest"] }
+gpui_platform = { version = "=0.3.0", default-features = false }
+
+[profile.dev]
+debug = 0
+incremental = true
+
+# Unoptimized, the echo canceller cannot keep up with a microphone.
+[profile.dev.package.sonora]
+opt-level = 3
+[profile.dev.package.sonora-aec3]
+opt-level = 3
+[profile.dev.package.sonora-common-audio]
+opt-level = 3
+[profile.dev.package.sonora-fft]
+opt-level = 3
+[profile.dev.package.sonora-ns]
+opt-level = 3
+[profile.dev.package.sonora-simd]
+opt-level = 3
+[profile.dev.package.earshot]
+opt-level = 3
+
+[profile.release]
+opt-level = 2
+strip = "symbols"
+debug = false

@@ -1,0 +1,235 @@
+use gpui::{TestAppContext, VisualTestContext as Vcx, WindowHandle};
+use serde_json::json;
+use wings_protocol::sidebar_model::PortalProject;
+use wings_sidebar::model::SidebarAction as Sa;
+use wings_sidebar::model::{AgentCardModel, HostConnectionState, ProjectAction, ProjectOwner};
+
+use super::*;
+use crate::project_rpcs_ext::reproject;
+use crate::workspace_actions::session_actions::project_crud::sidebar_projects::tests::{
+    click, names, open_menu, project, reply, sent, window,
+};
+
+type Win = WindowHandle<WingsWorkspace>;
+
+fn card(profile: &str, name: &str) -> AgentCardModel {
+    AgentCardModel {
+        profile: profile.into(),
+        display_name: name.into(),
+        selected: profile == "default",
+        ..AgentCardModel::default()
+    }
+}
+
+/// `Shared` is seen by `default` and `gone`, an agent this app does not list.
+fn seed(win: Win, vcx: &mut Vcx) {
+    win.update(vcx, |ws, _, cx| {
+        let list = ws.live.cached_projects.get_mut("default").unwrap();
+        list.clear();
+        list.push(PortalProject {
+            agents: Some(vec!["default".into(), "gone".into()]),
+            profile: Some("default".into()),
+            ..project("p_s", "Shared", None)
+        });
+        ws.live.cached_projects.insert("ops".into(), Vec::new());
+        reproject(ws, cx);
+        ws.workspace.sidebar.agents = vec![card("default", "Hermes"), card("ops", "Operator")];
+        cx.notify();
+    })
+    .unwrap();
+    vcx.run_until_parked();
+}
+
+fn sees(win: Win, vcx: &Vcx) -> (bool, bool) {
+    win.read_with(vcx, |ws, _| {
+        let has = |p: &str| names(ws, p).contains(&"Shared".to_owned());
+        (has("default"), has("ops"))
+    })
+    .unwrap()
+}
+
+#[gpui::test]
+fn sharing_sends_every_checked_agent_once_and_a_refusal_takes_it_back(cx: &mut TestAppContext) {
+    let (win, mut vcx, mut rx) = window(cx);
+    seed(win, &mut vcx);
+    let _ = sent(&mut rx);
+    open_menu(&mut vcx, "sidebar-project-row-p_s");
+    click(&mut vcx, "sidebar-project-ctx-share");
+    assert!(vcx.debug_bounds("share-project-dialog").is_some());
+    click(&mut vcx, "share-agent-ops");
+    click(&mut vcx, "share-project-save");
+    assert!(vcx.debug_bounds("share-project-dialog").is_none());
+
+    // The agent this app cannot show stays attached.
+    let calls = sent(&mut rx);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1, "projects.set_agents");
+    let want = json!({ "profile": "default", "id": "p_s", "agents": ["default", "gone", "ops"] });
+    assert_eq!(calls[0].2, want);
+    assert_eq!(sees(win, &vcx), (true, true));
+    reply(&mut vcx, calls[0].0, Err("no".into()));
+    assert_eq!(sees(win, &vcx), (true, false));
+    assert!(sent(&mut rx).is_empty(), "no list is read again");
+}
+
+#[gpui::test]
+fn the_last_agent_stays_and_cancel_sends_nothing(cx: &mut TestAppContext) {
+    let (win, mut vcx, mut rx) = window(cx);
+    seed(win, &mut vcx);
+    let _ = sent(&mut rx);
+    open_menu(&mut vcx, "sidebar-project-row-p_s");
+    click(&mut vcx, "sidebar-project-ctx-share");
+    click(&mut vcx, "share-agent-ops");
+    click(&mut vcx, "share-project-cancel");
+    assert!(sent(&mut rx).is_empty());
+    assert_eq!(sees(win, &vcx), (true, false));
+
+    let mut checked = vec!["default".to_owned()];
+    toggle(&mut checked, "Default");
+    assert_eq!(checked, ["default"]);
+    toggle(&mut checked, "ops");
+    toggle(&mut checked, "default");
+    assert_eq!(checked, ["ops"]);
+}
+
+#[gpui::test]
+fn a_new_project_is_shared_only_where_the_machine_can(cx: &mut TestAppContext) {
+    let (win, mut vcx, mut rx) = window(cx);
+    seed(win, &mut vcx);
+    let _ = sent(&mut rx);
+    let create = |vcx: &mut Vcx| {
+        win.update(vcx, |ws, w, cx| {
+            let owner = ProjectOwner {
+                connection_id: None,
+                profile: "default".into(),
+            };
+            let action = ProjectAction::OpenCreate {
+                owner,
+                move_session: None,
+            };
+            ws.handle_sidebar_action(Sa::Project(action), w, cx);
+        })
+        .unwrap();
+        vcx.run_until_parked();
+    };
+    create(&mut vcx);
+    // The owner's own box does not change.
+    vcx.simulate_input("Fresh");
+    click(&mut vcx, "share-agent-default");
+    click(&mut vcx, "share-agent-ops");
+    click(&mut vcx, "create-project-submit");
+    let calls = sent(&mut rx);
+    assert_eq!(calls[0].1, "projects.create");
+    assert_eq!(calls[0].2["agents"], json!(["default", "ops"]));
+    reply(&mut vcx, calls[0].0, Err("no".into()));
+    win.update(&mut vcx, |ws, w, cx| ws.cancel_rename_session(Some(w), cx))
+        .unwrap();
+
+    // An older machine names no agents: the field is not there and nothing is sent.
+    win.update(&mut vcx, |ws, _, _| {
+        for p in ws.live.cached_projects.values_mut().flatten() {
+            p.agents = None;
+        }
+    })
+    .unwrap();
+    create(&mut vcx);
+    assert!(vcx.debug_bounds("create-project-share").is_none());
+    vcx.simulate_input("Fresh");
+    click(&mut vcx, "create-project-submit");
+    assert!(sent(&mut rx)[0].2.get("agents").is_none());
+}
+
+#[gpui::test]
+fn a_folder_not_read_yet_is_neither_empty_nor_miscounted(cx: &mut TestAppContext) {
+    let (win, mut vcx, mut rx) = window(cx);
+    let set = |vcx: &mut Vcx, count: Option<usize>, read: bool| {
+        win.update(vcx, |ws, _, cx| {
+            let list = ws.live.cached_projects.get_mut("default").unwrap();
+            list.clear();
+            list.push(PortalProject {
+                session_count: count,
+                ..project("p_s", "Shared", None)
+            });
+            let key = ("default".to_owned(), "p_s".to_owned());
+            ws.live.cached_project_sessions.remove(&key);
+            if read {
+                ws.live.cached_project_sessions.insert(key, Vec::new());
+            }
+            ws.live.last_projection_key = None;
+            reproject(ws, cx);
+            let sidebar = &mut ws.workspace.sidebar;
+            sidebar.agents = vec![card("default", "Hermes")];
+            sidebar.host_status = HostConnectionState::Connected;
+            sidebar.projects[0].expanded = true;
+            cx.notify();
+        })
+        .unwrap();
+        vcx.run_until_parked();
+        let row = win
+            .read_with(vcx, |ws, _| ws.workspace.sidebar.projects[0].clone())
+            .unwrap();
+        let mut shown = |name: &'static str| vcx.debug_bounds(name).is_some();
+        let loading = shown("sidebar-project-loading-p_s");
+        (
+            row.shown_count(),
+            loading,
+            shown("sidebar-project-empty-new-p_s"),
+        )
+    };
+    let _ = sent(&mut rx);
+    assert_eq!(set(&mut vcx, Some(12), false), (Some(12), true, false));
+    assert_eq!(set(&mut vcx, None, false), (None, true, false));
+    // Read, or known to hold nothing: now it is empty.
+    assert_eq!(set(&mut vcx, None, true), (Some(0), false, true));
+    assert_eq!(set(&mut vcx, Some(0), false), (Some(0), false, true));
+    assert!(sent(&mut rx).is_empty(), "showing it asks nothing");
+}
+
+#[gpui::test]
+fn chats_of_two_worktrees_show_their_branch_but_not_in_simple_mode(cx: &mut TestAppContext) {
+    use wings_protocol::sidebar_model::SidebarSession;
+    let (win, mut vcx, _rx) = window(cx);
+    let tags = |vcx: &mut Vcx, simple: bool| {
+        win.update(vcx, |ws, _, cx| {
+            let repos = json!([{ "groups": [
+                { "label": "main", "path": "/srv/app" },
+                { "label": "fix", "path": "/srv/app-fix" },
+            ]}]);
+            let list = ws.live.cached_projects.get_mut("default").unwrap();
+            list.clear();
+            list.push(PortalProject {
+                repos: serde_json::from_value(repos).unwrap(),
+                ..project("p_s", "Shared", None)
+            });
+            let chat = |id: &str, cwd: &str| SidebarSession {
+                id: id.into(),
+                title: Some(id.into()),
+                profile: Some("default".into()),
+                project_id: Some("p_s".into()),
+                cwd: Some(cwd.into()),
+                ..SidebarSession::default()
+            };
+            let rows = vec![chat("a", "/srv/app/src"), chat("b", "/srv/app-fix")];
+            let key = ("default".to_owned(), "p_s".to_owned());
+            ws.live.cached_project_sessions.insert(key, rows);
+            ws.workspace.sidebar.fleet.simple = simple;
+            reproject(ws, cx);
+            let row = &ws.workspace.sidebar.projects[0];
+            let tag = |c: &wings_sidebar::model::ChatRowModel| {
+                c.branch_tag
+                    .as_ref()
+                    .map(|t| format!("{} {}", t.branch, t.folder))
+            };
+            let mut tags: Vec<_> = row.sessions.iter().map(tag).collect();
+            tags.sort();
+            tags
+        })
+        .unwrap()
+    };
+    let want = [
+        Some("fix /srv/app-fix".to_owned()),
+        Some("main /srv/app".to_owned()),
+    ];
+    assert_eq!(tags(&mut vcx, false), want);
+    assert_eq!(tags(&mut vcx, true), [None, None]);
+}

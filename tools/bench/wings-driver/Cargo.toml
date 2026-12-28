@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "wings-bench-driver"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+gpui = { version = "=0.3.0", default-features = false, features = ["windows-manifest"] }
+gpui_renderer_wgpu = { version = "=0.3.0", features = ["test-support"] }
+raw-window-handle = "0.6"
+uuid = "1"
+wings-app = { path = "../../../crates/wings-app" }
+wings-ui = { path = "../../../crates/wings-ui" }
+
+[profile.release]
+opt-level = 2
+strip = "symbols"
+debug = false
+
+[lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"

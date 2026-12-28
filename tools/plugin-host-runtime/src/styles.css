@@ -1,0 +1,25 @@
+html,
+body {
+  background: transparent;
+  margin: 0;
+}
+
+#wings-chat-overlay {
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  position: fixed;
+}
+
+/* A blur here only sees this page, never the native chat below, and costs the GPU a full pass per frame. */
+#wings-chat-overlay * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Nothing of this page is on screen, so its motion waits. See frames.ts. */
+[data-wings-unseen] *,
+[data-wings-unseen] *::before,
+[data-wings-unseen] *::after {
+  animation-play-state: paused !important;
+}

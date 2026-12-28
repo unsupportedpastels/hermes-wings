@@ -1,0 +1,577 @@
+//! Gateway requests behind the Files panel. Every call runs on a worker thread against one
+//! captured [`RestTarget`], so a path can only reach the gateway and profile it came from.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde_json::{Value, json};
+
+use wings_protocol::http_proxy::{MAX_DOWNLOAD_BODY_BYTES, MAX_TEXT_BODY_BYTES, READ_TEXT_PATH};
+
+use super::doc::Doc;
+use super::ignore::{Rules, is_excluded_name};
+use crate::inline_preview_fetch::is_contained_path;
+use crate::live_client::media_fetch as mf;
+use crate::live_rest::percent_encode;
+use crate::live_rest_ext::{
+    FileFetchParams, MAX_MEDIA_PROXY_BODY_BYTES, MAX_SMALL_JSON_BYTES, RestError, RestTarget,
+    download_fs_file, send_json,
+};
+
+/// Largest accepted folder listing or text preview response.
+const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
+/// Most entries kept for one folder.
+const MAX_ENTRIES: usize = 10_000;
+/// Text beyond this size is shown only when asked for, and beyond the second not at all.
+pub(super) const LARGE_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
+/// Bounds on one file search.
+const MAX_SEARCH_DIRS: usize = 600;
+pub(crate) const MAX_SEARCH_HITS: usize = 200;
+/// Most ignored folders probed for being their own repository in one listing.
+const MAX_NESTED_PROBES: usize = 32;
+
+/// One file or folder in the tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) is_dir: bool,
+}
+
+/// How a file differs from the last commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChangeKind {
+    Added,
+    Modified,
+    Conflicted,
+}
+
+/// What the preview shows for a file.
+#[derive(Clone, Debug)]
+pub(crate) enum Preview {
+    Text {
+        doc: Doc,
+        /// The end of the file is missing.
+        truncated: bool,
+    },
+    Image {
+        mime: String,
+        bytes: Vec<u8>,
+    },
+    /// Does not look like text.
+    Binary,
+    /// Larger than is read without asking. `readable` when it can be shown anyway.
+    Large {
+        size: Option<u64>,
+        readable: bool,
+    },
+    /// There is no such file any more.
+    Missing,
+}
+
+/// A preview, and what tells whether the file has changed since.
+#[derive(Clone, Debug)]
+pub(crate) struct Loaded {
+    pub(crate) preview: Result<Preview, String>,
+    pub(crate) stamp: Option<String>,
+}
+
+fn query(target: &RestTarget, pairs: &[(&str, &str)]) -> Option<String> {
+    let mut parts: Vec<String> = pairs
+        .iter()
+        .map(|(k, v)| format!("{k}={}", percent_encode(v)))
+        .collect();
+    if let Some(profile) = target.profile.as_deref() {
+        parts.push(format!("profile={}", percent_encode(profile)));
+    }
+    Some(parts.join("&"))
+}
+
+fn get(
+    target: &RestTarget,
+    path: &str,
+    pairs: &[(&str, &str)],
+    cap: usize,
+) -> Result<Value, RestError> {
+    send_json(target, "GET", path, query(target, pairs), None, cap)
+}
+
+/// Returns `path` relative to `base` with `/` separators, or `None` when it lies outside.
+pub(crate) fn relative_to(base: &str, path: &str) -> Option<String> {
+    if !is_contained_path(base, path) {
+        return None;
+    }
+    let base = base.trim_end_matches(['/', '\\']);
+    let rest = path.get(base.len()..)?;
+    Some(rest.trim_matches(['/', '\\']).replace('\\', "/"))
+}
+
+fn clean(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() { path } else { trimmed }
+}
+
+/// Keeps only direct children of `dir`, so a listing can never introduce a foreign path.
+fn parse_entries(dir: &str, value: &Value) -> Vec<Entry> {
+    let rows = value["entries"].as_array().map_or(&[][..], Vec::as_slice);
+    rows.iter()
+        .filter_map(|row| {
+            let (name, path) = (row["name"].as_str()?, row["path"].as_str()?);
+            (relative_to(dir, path).as_deref() == Some(name)).then(|| Entry {
+                name: name.to_owned(),
+                path: path.to_owned(),
+                is_dir: row["isDirectory"].as_bool() == Some(true),
+            })
+        })
+        .take(MAX_ENTRIES)
+        .collect()
+}
+
+pub(crate) fn list_raw(target: &RestTarget, dir: &str) -> Result<Vec<Entry>, String> {
+    let value =
+        get(target, "/api/fs/list", &[("path", dir)], MAX_LIST_BYTES).map_err(|e| e.to_string())?;
+    match value["error"].as_str() {
+        Some(code) => Err(code.to_owned()),
+        None => Ok(parse_entries(dir, &value)),
+    }
+}
+
+/// Ignore rules and repository roots already read during one job.
+#[derive(Clone, Default)]
+pub(crate) struct IgnoreCache {
+    roots: HashMap<String, Option<String>>,
+    rules: HashMap<String, Option<Rules>>,
+    /// Listings of the job in progress, so one folder is not listed twice for it.
+    listed: HashMap<String, Vec<Entry>>,
+}
+
+impl IgnoreCache {
+    /// Keeps what a finished job learned.
+    pub(crate) fn absorb(&mut self, job: Self) {
+        self.roots.extend(job.roots);
+        self.rules.extend(job.rules);
+    }
+    /// Looks the rules up again, and whether the workspace has become a repository.
+    pub(crate) fn forget_rules(&mut self, root: &str) {
+        self.rules.clear();
+        if self.roots.get(root).is_some_and(Option::is_none) {
+            self.roots.remove(root);
+        }
+    }
+    pub(crate) fn forget_rule(&mut self, dir: &str) {
+        self.rules.remove(clean(dir));
+    }
+    fn git_root(&mut self, target: &RestTarget, dir: &str) -> Option<String> {
+        if let Some(found) = self.roots.get(dir) {
+            return found.clone();
+        }
+        let root = git_root(target, dir);
+        self.roots.insert(dir.to_owned(), root.clone());
+        root
+    }
+
+    fn rules_at(&mut self, target: &RestTarget, dir: &str) -> Option<Rules> {
+        if let Some(found) = self.rules.get(dir) {
+            return found.clone();
+        }
+        let rows = match self.listed.get(dir) {
+            Some(rows) => rows.clone(),
+            None => list_raw(target, dir).unwrap_or_default(),
+        };
+        let mut rows = rows.into_iter();
+        let file = rows.find(|e| e.name == ".gitignore" && !e.is_dir);
+        let rules = file.and_then(|e| {
+            let pairs = [("path", e.path.as_str()), ("full", "true")];
+            let value = get(target, "/api/fs/read-text", &pairs, MAX_LIST_BYTES).ok()?;
+            value["text"].as_str().map(Rules::parse)
+        });
+        self.rules.insert(dir.to_owned(), rules.clone());
+        rules
+    }
+
+    /// Drops entries the repository ignores, keeping folders that are repositories themselves.
+    fn filter(
+        &mut self,
+        target: &RestTarget,
+        root: &str,
+        dir: &str,
+        rows: Vec<Entry>,
+    ) -> Vec<Entry> {
+        let repo = self
+            .git_root(target, dir)
+            .or_else(|| self.git_root(target, root));
+        let Some(repo) = repo else { return rows };
+        let mut chain: Vec<(String, Rules)> = Vec::new();
+        for folder in ancestors(&repo, dir) {
+            if let Some(rules) = self.rules_at(target, &folder) {
+                chain.push((folder, rules));
+            }
+        }
+        if chain.is_empty() {
+            return rows;
+        }
+        let mut probes = 0;
+        rows.into_iter()
+            .filter(|row| {
+                let ignored = chain.iter().any(|(base, rules)| {
+                    relative_to(base, &row.path).is_some_and(|rel| rules.ignores(&rel, row.is_dir))
+                });
+                if !ignored {
+                    return true;
+                }
+                probes += usize::from(row.is_dir);
+                row.is_dir
+                    && probes <= MAX_NESTED_PROBES
+                    && self
+                        .git_root(target, &row.path)
+                        .is_some_and(|r| relative_to(&r, &row.path).as_deref() == Some(""))
+            })
+            .collect()
+    }
+}
+
+/// Lists `repo`, then every folder below it on the way to `dir`.
+fn ancestors(repo: &str, dir: &str) -> Vec<String> {
+    let mut out = vec![clean(repo).to_owned()];
+    let Some(rel) = relative_to(repo, dir) else {
+        return out;
+    };
+    for part in rel.split('/').filter(|p| !p.is_empty()) {
+        let next = join(out.last().map_or("", String::as_str), part);
+        out.push(next);
+    }
+    out
+}
+
+/// Joins `name` onto `dir` using the separator the gateway's paths already use.
+pub(crate) fn join(dir: &str, name: &str) -> String {
+    let sep = if dir.contains('\\') && !dir.contains('/') {
+        '\\'
+    } else {
+        '/'
+    };
+    format!("{}{sep}{name}", dir.trim_end_matches(['/', '\\']))
+}
+
+/// Lists one folder of the tree rooted at `root`, applying the hidden-file rules.
+pub(crate) fn list_dir(
+    target: &RestTarget,
+    root: &str,
+    dir: &str,
+    show_ignored: bool,
+    cache: &mut IgnoreCache,
+) -> Result<Vec<Entry>, String> {
+    if !is_contained_path(root, dir) {
+        return Err("EACCES".to_owned());
+    }
+    let mut rows = list_raw(target, dir)?;
+    cache.listed.insert(clean(dir).to_owned(), rows.clone());
+    rows.retain(|e| !is_excluded_name(&e.name, show_ignored));
+    if show_ignored || rows.is_empty() {
+        return Ok(rows);
+    }
+    Ok(cache.filter(target, root, dir, rows))
+}
+
+/// Finds files whose relative path contains every word of `needle`, nearest folders first.
+pub(crate) fn search(
+    target: &RestTarget,
+    root: &str,
+    needle: &str,
+    show_ignored: bool,
+    cancelled: &AtomicBool,
+) -> Vec<Entry> {
+    let words: Vec<String> = needle.split_whitespace().map(str::to_lowercase).collect();
+    let (mut hits, mut cache) = (Vec::new(), IgnoreCache::default());
+    let mut seen = HashSet::from([root.to_owned()]);
+    let mut queue = VecDeque::from([root.to_owned()]);
+    let mut visited = 0;
+    while let Some(dir) = queue.pop_front() {
+        if words.is_empty() || visited == MAX_SEARCH_DIRS || cancelled.load(Ordering::Relaxed) {
+            break;
+        }
+        visited += 1;
+        for entry in list_dir(target, root, &dir, show_ignored, &mut cache).unwrap_or_default() {
+            if entry.is_dir {
+                if seen.insert(entry.path.clone()) {
+                    queue.push_back(entry.path);
+                }
+                continue;
+            }
+            let rel = relative_to(root, &entry.path).unwrap_or_default();
+            let rel = rel.to_lowercase();
+            if words.iter().all(|w| rel.contains(w)) {
+                hits.push(entry);
+                if hits.len() == MAX_SEARCH_HITS {
+                    return hits;
+                }
+            }
+        }
+    }
+    hits
+}
+
+/// Returns the repository folder holding `dir`, when there is one.
+pub(crate) fn git_root(target: &RestTarget, dir: &str) -> Option<String> {
+    let value = get(
+        target,
+        "/api/fs/git-root",
+        &[("path", dir)],
+        MAX_SMALL_JSON_BYTES,
+    );
+    let root = value.ok()?["root"].as_str()?.to_owned();
+    (!root.trim().is_empty()).then_some(root)
+}
+
+/// Maps changed files under `root` to how they changed.
+pub(crate) fn changes(
+    target: &RestTarget,
+    root: &str,
+    cache: &mut IgnoreCache,
+) -> HashMap<String, ChangeKind> {
+    let Some(repo) = cache.git_root(target, root) else {
+        return HashMap::new();
+    };
+    let pairs = [("path", root)];
+    let Ok(value) = get(target, "/api/git/status", &pairs, MAX_LIST_BYTES) else {
+        return HashMap::new();
+    };
+    let status = if value["files"].is_array() {
+        &value
+    } else {
+        &value["status"]
+    };
+    let rows = status["files"].as_array().map_or(&[][..], Vec::as_slice);
+    rows.iter()
+        .filter_map(|row| {
+            let kind = if row["conflicted"].as_bool() == Some(true) {
+                ChangeKind::Conflicted
+            } else if row["untracked"].as_bool() == Some(true) {
+                ChangeKind::Added
+            } else {
+                ChangeKind::Modified
+            };
+            let path = join(&repo, row["path"].as_str()?.trim_end_matches('/'));
+            Some((path, kind))
+        })
+        .collect()
+}
+
+/// Returns `true` when the gateway says it can rename files.
+pub(crate) fn can_rename(target: &RestTarget) -> bool {
+    let value = send_json(
+        target,
+        "GET",
+        "/api/status",
+        query(target, &[]),
+        None,
+        MAX_LIST_BYTES,
+    );
+    value.is_ok_and(|v| v["fs_rename"].as_bool() == Some(true))
+}
+
+fn is_raster(path: &str) -> bool {
+    let ext = path.rsplit('.').next().unwrap_or_default();
+    ["png", "jpg", "jpeg", "gif", "webp", "bmp"]
+        .iter()
+        .any(|k| ext.eq_ignore_ascii_case(k))
+}
+
+/// The file's size, and a value that differs whenever the file does, without reading it.
+fn stat(target: &RestTarget, path: &str) -> Result<(Option<u64>, Option<String>), RestError> {
+    let pairs = [("path", path)];
+    let value = get(target, "/api/fs/stat", &pairs, MAX_SMALL_JSON_BYTES)?;
+    let stamp = value["stamp"].as_str().map(str::to_owned);
+    Ok((value["size"].as_u64(), stamp))
+}
+
+/// What tells whether the file has changed. `None` from a gateway that cannot tell.
+pub(crate) fn stamp(target: &RestTarget, path: &str) -> Option<String> {
+    stat(target, path).ok()?.1
+}
+
+/// Reads `path` for the preview. With `anyway`, a file that is large or does not look like text
+/// is read as text.
+pub(crate) fn preview(target: &RestTarget, path: &str, anyway: bool) -> Loaded {
+    // Asked first, so that a change while the file is read is noticed the next time.
+    let (size, stamp) = stat(target, path).unwrap_or_default();
+    let preview = if is_raster(path) && !anyway {
+        read_image(target, path, size)
+    } else if size.is_some_and(|s| s > if anyway { MAX_TEXT_BYTES } else { LARGE_BYTES }) {
+        Ok(large(size))
+    } else {
+        read_text(target, path, anyway)
+    };
+    Loaded { preview, stamp }
+}
+
+fn large(size: Option<u64>) -> Preview {
+    let readable = size.is_some_and(|s| s <= MAX_TEXT_BYTES);
+    Preview::Large { size, readable }
+}
+
+/// What a refusal to read means for the preview.
+fn refused(error: &RestError, size: Option<u64>) -> Result<Preview, String> {
+    match error.status() {
+        Some(413) => Ok(large(size.filter(|s| *s > MAX_TEXT_BYTES))),
+        Some(404) => Ok(Preview::Missing),
+        _ => Err(error.to_string()),
+    }
+}
+
+pub(super) fn read_image(
+    target: &RestTarget,
+    path: &str,
+    size: Option<u64>,
+) -> Result<Preview, String> {
+    let (route, pairs) = ("/api/fs/read-data-url", [("path", path)]);
+    let value = match get(target, route, &pairs, MAX_MEDIA_PROXY_BODY_BYTES) {
+        Ok(value) => value,
+        Err(e) if e.status() == Some(413) => {
+            let readable = false;
+            return Ok(Preview::Large { size, readable });
+        }
+        Err(e) => return refused(&e, size),
+    };
+    let image = value["dataUrl"].as_str().and_then(mf::decode_data_image);
+    Ok(image.map_or(Preview::Binary, |t| Preview::Image {
+        mime: t.mime,
+        bytes: t.bytes.to_vec(),
+    }))
+}
+
+/// Reads a text file, the whole of it with `anyway`.
+pub(crate) fn read_text(target: &RestTarget, path: &str, anyway: bool) -> Result<Preview, String> {
+    let (all, some) = ([("path", path), ("full", "true")], [("path", path)]);
+    let (pairs, cap): (&[_], _) = if anyway {
+        (&all, MAX_TEXT_BODY_BYTES)
+    } else {
+        (&some, MAX_DOWNLOAD_BODY_BYTES)
+    };
+    let value = match get(target, READ_TEXT_PATH, pairs, cap) {
+        Ok(value) => value,
+        Err(e) => return refused(&e, None),
+    };
+    let size = value["byteSize"].as_u64();
+    if !anyway && value["binary"].as_bool() == Some(true) {
+        return Ok(Preview::Binary);
+    }
+    if !anyway && size.is_some_and(|s| s > LARGE_BYTES) {
+        // A gateway that does not tell sizes beforehand.
+        return Ok(large(size));
+    }
+    Ok(Preview::Text {
+        doc: Doc::new(value["text"].as_str().unwrap_or_default())
+            .for_preview(path, value["language"].as_str().unwrap_or_default()),
+        truncated: value["truncated"].as_bool() == Some(true),
+    })
+}
+
+/// A file that is still only in the message being written.
+pub(super) fn preview_bytes(name: &str, data: &[u8]) -> Preview {
+    let text = std::str::from_utf8(data).ok();
+    let text = text.filter(|text| !text.contains('\0'));
+    text.map_or(Preview::Binary, |text| Preview::Text {
+        doc: Doc::new(text).colored(name),
+        truncated: false,
+    })
+}
+
+/// Makes gateway text safe to lay out on one line.
+pub(crate) fn display_text(raw: &str, max: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max));
+    for c in raw.chars().take(max) {
+        match c {
+            '\t' => out.push_str("    "),
+            c if c.is_control() => out.push('\u{fffd}'),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Returns `true` when `path` stays below the folder it is relative to.
+pub(crate) fn is_plain_relative(path: &str) -> bool {
+    !path.contains('\0')
+        && path
+            .split('/')
+            .all(|p| !matches!(p, "" | "." | ".." | ".git"))
+}
+
+/// Returns `true` when `name` is one plain file name.
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !matches!(name, "." | "..")
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+}
+
+/// Renames `path` in place, returning its new path.
+pub(crate) fn rename(target: &RestTarget, path: &str, name: &str) -> Result<String, String> {
+    if !is_valid_name(name) {
+        return Err("invalid entry name".to_owned());
+    }
+    let body = json!({ "path": path, "name": name });
+    let value = send_json(
+        target,
+        "POST",
+        "/api/fs/rename",
+        query(target, &[]),
+        Some(&body),
+        MAX_SMALL_JSON_BYTES,
+    );
+    let value = value.map_err(|e| e.to_string())?;
+    let renamed = value["path"].as_str().unwrap_or(path);
+    Ok(renamed.to_owned())
+}
+
+/// Downloads `path` from the gateway.
+pub(crate) fn download(target: &RestTarget, path: &str, max: usize) -> Result<Vec<u8>, String> {
+    let params = FileFetchParams {
+        path,
+        session_id: None,
+        ticket: None,
+        range: None,
+        max_bytes: max,
+    };
+    download_fs_file(target, &params)
+        .map(|r| r.body)
+        .map_err(|e| e.to_string())
+}
+
+/// Confirms that `path` on this computer is the entry the gateway lists, so a forwarded
+/// gateway on another machine can never cause a local file to be moved to the Trash.
+pub(crate) fn is_same_local_entry(target: &RestTarget, entry: &Entry) -> bool {
+    let local = std::path::Path::new(&entry.path);
+    let Ok(meta) = local.symlink_metadata() else {
+        return false;
+    };
+    if entry.is_dir {
+        let Ok(rows) = list_raw(target, &entry.path) else {
+            return false;
+        };
+        return meta.is_dir()
+            && rows
+                .iter()
+                .all(|e| local.join(&e.name).symlink_metadata().is_ok());
+    }
+    let pairs = [("path", entry.path.as_str())];
+    let Ok(value) = get(target, "/api/fs/stat", &pairs, MAX_SMALL_JSON_BYTES) else {
+        return false;
+    };
+    // The gateway describes the file behind a link, so compare that file.
+    let Ok(real) = local.metadata() else {
+        return false;
+    };
+    let modified = real
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64() * 1_000.0);
+    let same_time = modified
+        .zip(value["mtimeMs"].as_f64())
+        .is_some_and(|(a, b)| (a - b).abs() < 2.0);
+    value["size"].as_u64() == Some(real.len()) && same_time
+}

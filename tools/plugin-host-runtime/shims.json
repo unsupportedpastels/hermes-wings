@@ -1,0 +1,22 @@
+{
+  "components/error-boundary": "error-boundary.tsx",
+  "contrib/events": "events.ts",
+  "contrib/plugin-preview": "misc.ts",
+  "contrib/plugin-requests": "requests.ts",
+  "hermes": "hermes.ts",
+  "i18n/context": "i18n-context.ts",
+  "i18n/index": "i18n.ts",
+  "lib/desktop-fs": "desktop-fs.ts",
+  "lib/external-link": "links.ts",
+  "lib/haptics": "ui.ts",
+  "lib/keybinds/plugin-actions": "misc.ts",
+  "lib/keybinds/use-keybind-hint": "ui.ts",
+  "sdk/index": "../sdk.ts",
+  "store/native-chrome": "native-chrome.ts",
+  "store/native-notifications": "misc.ts",
+  "store/notifications": "notifications.ts",
+  "store/pet": "misc.ts",
+  "store/pet-plugin-messages": "misc.ts",
+  "store/plugin-preview-grants": "misc.ts",
+  "store/shell-variant": "ui.ts"
+}

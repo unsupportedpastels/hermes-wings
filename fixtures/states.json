@@ -1,0 +1,656 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "28e866a",
+  "description": "Canonical Gate 4 visual capture states for Wings vs Hermes Desktop Portal webapp across all 5 hot-path surfaces. Uses anonymized synthetic scenarios only.",
+  "fixed_clock_iso": "2026-12-18T00:00:00.000Z",
+  "default_thresholds": {
+    "max_diff_pct": 1.0,
+    "max_delta_e": 3.0
+  },
+  "viewport_presets": {
+    "1440x900": { "width": 1440, "height": 900 },
+    "1200x800": { "width": 1200, "height": 800 }
+  },
+  "mock_gateway_contract": {
+    "scenario_endpoint": "POST /__wings__/scenario",
+    "window_hook": "window.__WINGS_FIXTURE__",
+    "notes": "Selectors match Hermes Desktop Portal baseline 28e866a. Scenarios are resolved by mock_gateway (or window.__WINGS_FIXTURE__.loadScenario) once wired."
+  },
+  "states": [
+    {
+      "id": "shell-idle-dark-1440",
+      "surface": "wings-shell",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "idle-workspace",
+      "description": "Idle Portal shell in dark mode at 1440x900 with nav rail, sidebar, empty chat stage, and collapsed overview.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "wait_for", "selector": "[data-slot=\"sidebar\"].portal-sidebar" },
+        { "action": "wait_for", "selector": "[data-slot=\"composer-surface\"]" }
+      ],
+      "color_probes": [
+        { "name": "root_canvas", "selector": "html[data-shell=\"portal\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "nav_rail", "selector": "[data-slot=\"global-nav\"].portal-rail", "properties": ["backgroundColor", "borderRightColor"] },
+        { "name": "sidebar", "selector": "[data-slot=\"sidebar\"].portal-sidebar", "properties": ["backgroundColor", "borderRightColor"] },
+        { "name": "composer_surface", "selector": "[data-slot=\"composer-surface\"]", "properties": ["backgroundColor", "borderTopColor", "borderBottomColor"] }
+      ]
+    },
+    {
+      "id": "shell-idle-light-1440",
+      "surface": "wings-shell",
+      "theme": "light",
+      "viewport": "1440x900",
+      "fixture_scenario": "idle-workspace",
+      "description": "Idle Portal shell in light mode at 1440x900 verifying light canvas, sidebar, and composer surfaces.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "wait_for", "selector": "[data-slot=\"sidebar\"].portal-sidebar" },
+        { "action": "wait_for", "selector": "[data-slot=\"composer-surface\"]" }
+      ],
+      "color_probes": [
+        { "name": "root_canvas", "selector": "html[data-shell=\"portal\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "nav_rail", "selector": "[data-slot=\"global-nav\"].portal-rail", "properties": ["backgroundColor", "borderRightColor"] },
+        { "name": "sidebar", "selector": "[data-slot=\"sidebar\"].portal-sidebar", "properties": ["backgroundColor", "borderRightColor"] },
+        { "name": "composer_surface", "selector": "[data-slot=\"composer-surface\"]", "properties": ["backgroundColor", "borderTopColor", "borderBottomColor"] }
+      ]
+    },
+    {
+      "id": "shell-idle-dark-1200",
+      "surface": "wings-shell",
+      "theme": "dark",
+      "viewport": "1200x800",
+      "fixture_scenario": "idle-workspace",
+      "description": "Idle Portal shell in dark mode at compact desktop viewport 1200x800.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "wait_for", "selector": "[data-slot=\"sidebar\"].portal-sidebar" },
+        { "action": "wait_for", "selector": "[data-slot=\"composer-surface\"]" }
+      ],
+      "color_probes": [
+        { "name": "root_canvas", "selector": "html[data-shell=\"portal\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "sidebar", "selector": "[data-slot=\"sidebar\"].portal-sidebar", "properties": ["backgroundColor", "borderRightColor"] },
+        { "name": "composer_surface", "selector": "[data-slot=\"composer-surface\"]", "properties": ["backgroundColor", "borderTopColor"] }
+      ]
+    },
+    {
+      "id": "shell-idle-light-1200",
+      "surface": "wings-shell",
+      "theme": "light",
+      "viewport": "1200x800",
+      "fixture_scenario": "idle-workspace",
+      "description": "Idle Portal shell in light mode at compact desktop viewport 1200x800.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "wait_for", "selector": "[data-slot=\"sidebar\"].portal-sidebar" },
+        { "action": "wait_for", "selector": "[data-slot=\"composer-surface\"]" }
+      ],
+      "color_probes": [
+        { "name": "root_canvas", "selector": "html[data-shell=\"portal\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "sidebar", "selector": "[data-slot=\"sidebar\"].portal-sidebar", "properties": ["backgroundColor", "borderRightColor"] },
+        { "name": "composer_surface", "selector": "[data-slot=\"composer-surface\"]", "properties": ["backgroundColor", "borderTopColor"] }
+      ]
+    },
+    {
+      "id": "nav-rail-zoom-dark",
+      "surface": "wings-shell",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "idle-workspace",
+      "description": "Cropped dark-mode collapsed icon-only global navigation rail inspecting icon alignment, divider, active pill, and footer controls.",
+      "clip": { "selector": "[data-slot=\"global-nav\"].portal-rail", "padding": 8, "fallback": { "x": 0, "y": 0, "width": 88, "height": 900 } },
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "wait_for", "selector": ".portal-rail-foot" },
+        { "action": "click", "selector": "[data-slot=\"global-nav\"] button[data-slot=\"global-nav-badge\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"][data-collapsed=\"true\"].portal-rail" },
+        { "action": "wait_ms", "ms": 200 }
+      ],
+      "color_probes": [
+        { "name": "nav_rail", "selector": "[data-slot=\"global-nav\"].portal-rail", "properties": ["backgroundColor", "color"] },
+        { "name": "rail_divider", "selector": "[data-slot=\"rail-divider\"]", "properties": ["backgroundColor", "borderTopColor"], "required": false },
+        { "name": "rail_active_btn", "selector": "[data-slot=\"global-nav\"] button[aria-current=\"page\"]", "properties": ["backgroundColor", "color"], "required": false }
+      ]
+    },
+    {
+      "id": "nav-rail-zoom-light",
+      "surface": "wings-shell",
+      "theme": "light",
+      "viewport": "1440x900",
+      "fixture_scenario": "idle-workspace",
+      "description": "Cropped light-mode collapsed icon-only global navigation rail inspecting icon contrast, divider, and active pill.",
+      "clip": { "selector": "[data-slot=\"global-nav\"].portal-rail", "padding": 8, "fallback": { "x": 0, "y": 0, "width": 88, "height": 900 } },
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "wait_for", "selector": ".portal-rail-foot" },
+        { "action": "click", "selector": "[data-slot=\"global-nav\"] button[data-slot=\"global-nav-badge\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"][data-collapsed=\"true\"].portal-rail" },
+        { "action": "wait_ms", "ms": 200 }
+      ],
+      "color_probes": [
+        { "name": "nav_rail", "selector": "[data-slot=\"global-nav\"].portal-rail", "properties": ["backgroundColor", "color"] },
+        { "name": "rail_divider", "selector": "[data-slot=\"rail-divider\"]", "properties": ["backgroundColor", "borderTopColor"], "required": false },
+        { "name": "rail_active_btn", "selector": "[data-slot=\"global-nav\"] button[aria-current=\"page\"]", "properties": ["backgroundColor", "color"], "required": false }
+      ]
+    },
+    {
+      "id": "sidebar-default-dark",
+      "surface": "wings-sidebar",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "sidebar-nested-working",
+      "description": "Default sidebar with project folders collapsed and a nested child session showing Working status indicator.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"sidebar\"].portal-sidebar" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-project-row\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"session-status\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"session-status\"][data-state=\"working\"]" }
+      ],
+      "color_probes": [
+        { "name": "sidebar_bg", "selector": "[data-slot=\"sidebar\"].portal-sidebar", "properties": ["backgroundColor", "color"] },
+        { "name": "project_row_collapsed", "selector": "[data-slot=\"portal-project-row\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "working_rollup", "selector": ".portal-collapsed-rollup--project, [data-slot=\"session-status\"][data-state=\"working\"], [data-slot=\"session-status\"][data-state=\"running\"]", "properties": ["backgroundColor", "color"] }
+      ]
+    },
+    {
+      "id": "sidebar-project-expanded-dark",
+      "surface": "wings-sidebar",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "sidebar-nested-working",
+      "description": "Sidebar after expanding the first project folder to reveal nested session rows and indentation guides.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"portal-project-row\"]" },
+        { "action": "click", "selector": "[data-slot=\"portal-project-row\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-project-group\"] .portal-session-row" }
+      ],
+      "color_probes": [
+        { "name": "project_row_expanded", "selector": "[data-slot=\"portal-project-row\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "nested_session_row", "selector": "[data-slot=\"portal-project-group\"] .portal-session-row", "properties": ["backgroundColor", "color"] },
+        { "name": "nested_session_title", "selector": "[data-slot=\"portal-project-group\"] [data-slot=\"session-title\"]", "properties": ["color"] }
+      ]
+    },
+    {
+      "id": "sidebar-pinned-zoom-dark",
+      "surface": "wings-sidebar",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "sidebar-pinned-items",
+      "description": "Cropped pinned section inside the sidebar showing pinned session rows, badges, and truncation.",
+      "clip": { "selector": "[data-slot=\"pinned-section\"]", "padding": 10, "fallback": { "x": 200, "y": 80, "width": 280, "height": 320 } },
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"pinned-section\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"pinned-section\"] .portal-session-row" }
+      ],
+      "color_probes": [
+        { "name": "pinned_shelf", "selector": "[data-slot=\"pinned-section\"]", "properties": ["backgroundColor", "borderBottomColor"] },
+        { "name": "pinned_row", "selector": "[data-slot=\"pinned-section\"] .portal-session-row", "properties": ["backgroundColor", "color"] }
+      ]
+    },
+    {
+      "id": "sidebar-context-menu-open-dark",
+      "surface": "wings-sidebar",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "sidebar-nested-working",
+      "description": "Sidebar with session row context menu open over the thread list.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": ".portal-session-row" },
+        { "action": "right_click", "selector": ".portal-session-row" },
+        { "action": "wait_for", "selector": "[data-slot=\"context-menu-content\"], [data-slot=\"dropdown-menu-content\"]" }
+      ],
+      "color_probes": [
+        { "name": "context_menu", "selector": "[data-slot=\"context-menu-content\"], [data-slot=\"dropdown-menu-content\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "context_menu_item", "selector": "[data-slot=\"context-menu-content\"] [role=\"menuitem\"], [data-slot=\"dropdown-menu-item\"]", "properties": ["backgroundColor", "color"] }
+      ]
+    },
+    {
+      "id": "transcript-rich-dark",
+      "surface": "wings-transcript",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Rich markdown transcript in dark mode: user bubble, headings, lists, inline code, code card, tables, and link chips.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_thread-viewport\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"code-card\"]" }
+      ],
+      "color_probes": [
+        { "name": "thread_viewport", "selector": "[data-slot=\"aui_thread-viewport\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "assistant_text", "selector": "[data-slot=\"aui_assistant-message-content\"] p", "properties": ["color", "fontSize"] },
+        { "name": "code_card", "selector": "[data-slot=\"code-card\"]", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ]
+    },
+    {
+      "id": "transcript-rich-light",
+      "surface": "wings-transcript",
+      "theme": "light",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Rich markdown transcript in light mode matching dark-mode structure and contrast.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_thread-viewport\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"code-card\"]" }
+      ],
+      "color_probes": [
+        { "name": "thread_viewport", "selector": "[data-slot=\"aui_thread-viewport\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "assistant_text", "selector": "[data-slot=\"aui_assistant-message-content\"] p", "properties": ["color", "fontSize"] },
+        { "name": "code_card", "selector": "[data-slot=\"code-card\"]", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ]
+    },
+    {
+      "id": "transcript-pr-hover-open",
+      "surface": "wings-transcript",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript-links",
+      "description": "Transcript with GitHub PR inline chip hovered and floating PR preview card visible.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"github-pr-link\"]" },
+        { "action": "hover", "selector": "[data-slot=\"github-pr-link\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"github-pr-card\"]" }
+      ],
+      "color_probes": [
+        { "name": "pr_chip", "selector": "[data-slot=\"github-pr-link\"]", "properties": ["backgroundColor", "color", "borderTopColor"] },
+        { "name": "pr_card", "selector": "[data-slot=\"github-pr-card\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "pr_state_badge", "selector": "[data-slot=\"github-pr-card\"] .github-pr-card-state", "properties": ["color", "backgroundColor"] }
+      ]
+    },
+    {
+      "id": "transcript-linear-hover-open",
+      "surface": "wings-transcript",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript-links",
+      "description": "Transcript with Linear issue inline chip hovered and floating issue preview card visible.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"linear-issue-link\"]" },
+        { "action": "hover", "selector": "[data-slot=\"linear-issue-link\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"linear-issue-card\"]" }
+      ],
+      "color_probes": [
+        { "name": "linear_chip", "selector": "[data-slot=\"linear-issue-link\"]", "properties": ["backgroundColor", "color", "borderTopColor"] },
+        { "name": "linear_card", "selector": "[data-slot=\"linear-issue-card\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "linear_state_badge", "selector": "[data-slot=\"linear-issue-card\"] .linear-issue-card-state", "properties": ["color", "backgroundColor"] }
+      ]
+    },
+    {
+      "id": "transcript-scroll-bottom-pill",
+      "surface": "wings-transcript",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "long-transcript",
+      "description": "Long transcript scrolled to top so the floating scroll-to-bottom pill renders above the composer.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_thread-viewport\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_ms", "ms": 800 },
+        { "action": "scroll_to", "selector": "[data-slot=\"aui_thread-viewport\"]", "top": 0 },
+        { "action": "wait_ms", "ms": 300 },
+        { "action": "scroll_to", "selector": "[data-slot=\"aui_thread-viewport\"]", "top": 0 },
+        { "action": "wait_for", "selector": ".thread-jump-button[data-state=\"in\"]" }
+      ],
+      "color_probes": [
+        { "name": "scroll_pill", "selector": ".thread-jump-button[data-state=\"in\"]", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ]
+    },
+    {
+      "id": "transcript-tool-row-expanded",
+      "surface": "wings-transcript",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Transcript with a collapsed tool call row clicked open to show its drawer body.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "button[data-slot=\"disclosure-row-toggle\"][aria-expanded=\"false\"]", "text_match": "Worked" },
+        { "action": "click", "selector": "button[data-slot=\"disclosure-row-toggle\"][aria-expanded=\"false\"]", "text_match": "Worked" },
+        { "action": "wait_for", "selector": "[data-tool-row] button[aria-expanded=\"false\"]" },
+        { "action": "click", "selector": "[data-tool-row] button[aria-expanded=\"false\"]" },
+        { "action": "wait_for", "selector": "[data-tool-row] [data-slot=\"tool-drawer-body\"]" }
+      ],
+      "color_probes": [
+        { "name": "tool_row", "selector": "[data-tool-row]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "tool_drawer_body", "selector": "[data-tool-row] [data-slot=\"tool-drawer-body\"]", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ]
+    },
+    {
+      "id": "transcript-clarify-card",
+      "surface": "wings-transcript",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "clarify-pending",
+      "description": "Transcript displaying an inline clarify question card with selectable synthetic choices.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"clarify-inline\"]" }
+      ],
+      "color_probes": [
+        { "name": "clarify_card", "selector": "[data-slot=\"clarify-inline\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "clarify_option", "selector": "[data-slot=\"clarify-inline\"] button", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ]
+    },
+    {
+      "id": "composer-focused-empty-dark",
+      "surface": "wings-composer",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "idle-workspace",
+      "description": "Empty composer focused in dark mode checking focus ring, placeholder contrast, and docked fade.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"composer-rich-input\"]" },
+        { "action": "focus", "selector": "[data-slot=\"composer-rich-input\"]" }
+      ],
+      "color_probes": [
+        { "name": "composer_surface", "selector": "[data-slot=\"composer-surface\"]", "properties": ["backgroundColor", "borderTopColor", "outlineColor"] },
+        { "name": "composer_input", "selector": "[data-slot=\"composer-rich-input\"]", "properties": ["color", "backgroundColor"] },
+        { "name": "model_pill", "selector": "[data-testid=\"model-pill\"]", "properties": ["backgroundColor", "color"], "required": false },
+        { "name": "reasoning_pill", "selector": "[data-testid=\"reasoning-pill\"]", "properties": ["backgroundColor", "color"], "required": false }
+      ]
+    },
+    {
+      "id": "composer-focused-empty-light",
+      "surface": "wings-composer",
+      "theme": "light",
+      "viewport": "1440x900",
+      "fixture_scenario": "idle-workspace",
+      "description": "Empty composer focused in light mode checking focus border, placeholder contrast, and docked fade.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"composer-rich-input\"]" },
+        { "action": "focus", "selector": "[data-slot=\"composer-rich-input\"]" }
+      ],
+      "color_probes": [
+        { "name": "composer_surface", "selector": "[data-slot=\"composer-surface\"]", "properties": ["backgroundColor", "borderTopColor", "outlineColor"] },
+        { "name": "composer_input", "selector": "[data-slot=\"composer-rich-input\"]", "properties": ["color", "backgroundColor"] }
+      ]
+    },
+    {
+      "id": "composer-focused-attachments",
+      "surface": "wings-composer",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "composer-attachments",
+      "description": "Focused composer populated with synthetic image and file attachment chips plus remove affordances.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "button.portal-composer-attach" },
+        { "action": "click", "selector": "button.portal-composer-attach" },
+        { "action": "wait_for", "selector": "[data-slot=\"dropdown-menu-content\"] [role=\"menuitem\"]", "text_match": "Files" },
+        {
+          "action": "attach_fixture",
+          "trigger_selector": "[data-slot=\"dropdown-menu-content\"] [role=\"menuitem\"]",
+          "text_match": "Files",
+          "files": [
+            { "filename": "sample-preview.png", "mime_type": "image/png" },
+            { "filename": "filter-notes.txt", "mime_type": "text/plain", "text": "Synthetic attachment note for Gate 4 reference capture.\n" }
+          ]
+        },
+        { "action": "wait_for", "selector": "[data-slot=\"composer-attachments\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"composer-attachment\"]" },
+        { "action": "focus", "selector": "[data-slot=\"composer-rich-input\"]" }
+      ],
+      "color_probes": [
+        { "name": "attachments_strip", "selector": "[data-slot=\"composer-attachments\"]", "properties": ["backgroundColor"] },
+        { "name": "attachment_chip", "selector": "[data-slot=\"composer-attachment\"]", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ]
+    },
+    {
+      "id": "composer-effort-picker-open-dark",
+      "surface": "wings-composer",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Dark-mode reasoning effort picker open from composer pill. Specifically verifies no stray line or strikethrough crosses the High row.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-testid=\"reasoning-pill\"]" },
+        { "action": "click", "selector": "[data-testid=\"reasoning-pill\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"dropdown-menu-content\"] [data-slot=\"dropdown-menu-radio-item\"]" }
+      ],
+      "color_probes": [
+        { "name": "effort_menu", "selector": "[data-slot=\"dropdown-menu-content\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "effort_context_heading", "selector": "[data-slot=\"reasoning-menu-context\"]", "properties": ["color"], "required": false },
+        { "name": "effort_item_high", "selector": "[data-slot=\"dropdown-menu-radio-item\"]", "text_match": "High", "properties": ["color", "backgroundColor", "textDecorationLine", "borderTopColor", "borderBottomColor"] }
+      ],
+      "assertions": {
+        "no_strikethrough_probes": ["effort_item_high"],
+        "no_separator_overlap": {
+          "target_selector": "[data-slot=\"dropdown-menu-radio-item\"]",
+          "target_text_match": "High",
+          "separator_selector": "[data-slot=\"dropdown-menu-separator\"]"
+        }
+      }
+    },
+    {
+      "id": "composer-effort-picker-open-light",
+      "surface": "wings-composer",
+      "theme": "light",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Light-mode reasoning effort picker open from composer pill. Specifically verifies no stray line or strikethrough crosses the High row.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-testid=\"reasoning-pill\"]" },
+        { "action": "click", "selector": "[data-testid=\"reasoning-pill\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"dropdown-menu-content\"] [data-slot=\"dropdown-menu-radio-item\"]" }
+      ],
+      "color_probes": [
+        { "name": "effort_menu", "selector": "[data-slot=\"dropdown-menu-content\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "effort_item_high", "selector": "[data-slot=\"dropdown-menu-radio-item\"]", "text_match": "High", "properties": ["color", "backgroundColor", "textDecorationLine", "borderTopColor", "borderBottomColor"] }
+      ],
+      "assertions": {
+        "no_strikethrough_probes": ["effort_item_high"],
+        "no_separator_overlap": {
+          "target_selector": "[data-slot=\"dropdown-menu-radio-item\"]",
+          "target_text_match": "High",
+          "separator_selector": "[data-slot=\"dropdown-menu-separator\"]"
+        }
+      }
+    },
+    {
+      "id": "composer-model-picker-open-dark",
+      "surface": "wings-composer",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Dark-mode model picker dropdown open with filter bar, provider groups, and active selection.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-testid=\"model-pill\"]" },
+        { "action": "click", "selector": "[data-testid=\"model-pill\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"dropdown-menu-content\"], [data-model-picker-portal=\"true\"]" }
+      ],
+      "color_probes": [
+        { "name": "model_menu", "selector": "[data-slot=\"dropdown-menu-content\"], [data-model-picker-portal=\"true\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "model_heading", "selector": "[data-model-picker-heading=\"true\"]", "properties": ["color"], "required": false }
+      ]
+    },
+    {
+      "id": "composer-model-picker-open-light",
+      "surface": "wings-composer",
+      "theme": "light",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Light-mode model picker dropdown open verifying elevated surface contrast and heading hierarchy.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-testid=\"model-pill\"]" },
+        { "action": "click", "selector": "[data-testid=\"model-pill\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"dropdown-menu-content\"], [data-model-picker-portal=\"true\"]" }
+      ],
+      "color_probes": [
+        { "name": "model_menu", "selector": "[data-slot=\"dropdown-menu-content\"], [data-model-picker-portal=\"true\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "model_heading", "selector": "[data-model-picker-heading=\"true\"]", "properties": ["color"], "required": false }
+      ]
+    },
+    {
+      "id": "composer-more-menu-open",
+      "surface": "wings-composer",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Composer overflow more-options dropdown menu open showing secondary toggles and voice controls (with overview open so composer narrows below 520px).",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "click", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "wait_for", "selector": "button.portal-composer-more" },
+        { "action": "click", "selector": "button.portal-composer-more" },
+        { "action": "wait_for", "selector": "[data-slot=\"dropdown-menu-content\"]" }
+      ],
+      "color_probes": [
+        { "name": "more_menu", "selector": "[data-slot=\"dropdown-menu-content\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "more_menu_item", "selector": "[data-slot=\"dropdown-menu-item\"]", "properties": ["color", "backgroundColor"] }
+      ]
+    },
+    {
+      "id": "overview-plain-agent-1-item",
+      "surface": "wings-overview",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "overview-plain-1",
+      "description": "Right overview panel for a plain agent with 1 chat-scoped item. Must NOT render the capability-gated Screen section.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "click", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "wait_for", "selector": ".portal-overview" },
+        { "action": "wait_for", "selector": ".portal-overview-section[data-section=\"items\"]" },
+        { "action": "assert_absent", "selector": ".portal-overview-section[data-section=\"screen\"]" }
+      ],
+      "color_probes": [
+        { "name": "overview_pane", "selector": ".portal-overview", "properties": ["backgroundColor", "borderLeftColor", "color"] },
+        { "name": "overview_card", "selector": ".portal-overview-card", "properties": ["backgroundColor", "borderTopColor"] },
+        { "name": "overview_count", "selector": ".portal-overview-count", "properties": ["color", "backgroundColor"] }
+      ],
+      "assertions": {
+        "absent_selectors": [".portal-overview-section[data-section=\"screen\"]"]
+      }
+    },
+    {
+      "id": "overview-plain-agent-36-items",
+      "surface": "wings-overview",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "overview-plain-36",
+      "description": "Right overview panel for a plain agent with 36 chat-scoped items showing All/Files/Web filter pills and no Screen section.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "click", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "wait_for", "selector": ".portal-overview" },
+        { "action": "wait_for", "selector": ".portal-overview-item-filters" },
+        { "action": "wait_for", "selector": ".portal-overview-filter-chip" },
+        { "action": "assert_absent", "selector": ".portal-overview-section[data-section=\"screen\"]" }
+      ],
+      "color_probes": [
+        { "name": "overview_pane", "selector": ".portal-overview", "properties": ["backgroundColor", "color"] },
+        { "name": "filter_chip_all", "selector": ".portal-overview-filter-chip", "text_match": "All", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "filter_chip_files", "selector": ".portal-overview-filter-chip", "text_match": "Files", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "filter_chip_web", "selector": ".portal-overview-filter-chip", "text_match": "Web", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ],
+      "assertions": {
+        "present_selectors": [".portal-overview-item-filters"],
+        "absent_selectors": [".portal-overview-section[data-section=\"screen\"]"]
+      }
+    },
+    {
+      "id": "overview-bot-agent-screen-off",
+      "surface": "wings-overview",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "overview-bot-screen-off",
+      "description": "Right overview panel for a bot-mode agent with Screen capability present and screen currently off.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "click", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "wait_for", "selector": ".portal-overview" },
+        { "action": "wait_for", "selector": ".portal-overview-section[data-section=\"screen\"]" }
+      ],
+      "color_probes": [
+        { "name": "overview_pane", "selector": ".portal-overview", "properties": ["backgroundColor", "color"] },
+        { "name": "screen_section", "selector": ".portal-overview-section[data-section=\"screen\"]", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ],
+      "assertions": {
+        "present_selectors": [".portal-overview-section[data-section=\"screen\"]"]
+      }
+    },
+    {
+      "id": "command-palette-open",
+      "surface": "wings-shell",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "rich-transcript",
+      "description": "Global command palette modal open via keyboard shortcut over the active workspace.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "press", "key": "ControlOrMeta+k" },
+        { "action": "wait_for", "selector": "[cmdk-root], [data-slot=\"command\"]" }
+      ],
+      "color_probes": [
+        { "name": "palette_root", "selector": "[cmdk-root], [data-slot=\"dialog-content\"]", "properties": ["backgroundColor", "borderTopColor", "color"] },
+        { "name": "palette_item_selected", "selector": "[cmdk-item][aria-selected=\"true\"]", "properties": ["backgroundColor", "color"], "required": false }
+      ]
+    },
+    {
+      "id": "toast-visible",
+      "surface": "wings-shell",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "fixture_scenario": "toast-visible",
+      "description": "Floating toast notification visible inside the Portal toast region above the workspace floor.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"global-nav\"].portal-rail" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-project-row\"]" },
+        { "action": "right_click", "selector": "[data-slot=\"portal-project-row\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"context-menu-content\"] [role=\"menuitem\"]", "text_match": "Copy path" },
+        { "action": "click", "selector": "[data-slot=\"context-menu-content\"] [role=\"menuitem\"]", "text_match": "Copy path" },
+        { "action": "wait_for", "selector": ".hermes-toast-surface" }
+      ],
+      "color_probes": [
+        { "name": "toast_surface", "selector": ".hermes-toast-surface", "properties": ["backgroundColor", "borderTopColor", "color"] }
+      ]
+    },
+    {
+      "id": "light-mode-full-chat",
+      "surface": "wings-shell",
+      "theme": "light",
+      "viewport": "1440x900",
+      "fixture_scenario": "full-chat-with-overview",
+      "description": "Full light-mode chat composition with nav rail, sidebar, rich transcript, composer, and overview panel all visible.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"sidebar\"].portal-sidebar" },
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "click", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "wait_for", "selector": ".portal-overview" }
+      ],
+      "color_probes": [
+        { "name": "root_canvas", "selector": "html[data-shell=\"portal\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "sidebar", "selector": "[data-slot=\"sidebar\"].portal-sidebar", "properties": ["backgroundColor"] },
+        { "name": "thread_viewport", "selector": "[data-slot=\"aui_thread-viewport\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "overview_pane", "selector": ".portal-overview", "properties": ["backgroundColor"] }
+      ]
+    },
+    {
+      "id": "narrow-width-chat",
+      "surface": "wings-shell",
+      "theme": "dark",
+      "viewport": "1200x800",
+      "fixture_scenario": "full-chat-with-overview",
+      "description": "Full dark-mode chat at 1200x800 with sidebar and overview open to stress-test the compressed center chat column and composer controls.",
+      "interactive_steps": [
+        { "action": "wait_for", "selector": "[data-slot=\"sidebar\"].portal-sidebar" },
+        { "action": "wait_for", "selector": "[data-slot=\"aui_assistant-message-content\"]" },
+        { "action": "wait_for", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "click", "selector": "[data-slot=\"portal-side-panel-toggle\"]" },
+        { "action": "wait_for", "selector": ".portal-overview" }
+      ],
+      "color_probes": [
+        { "name": "root_canvas", "selector": "html[data-shell=\"portal\"]", "properties": ["backgroundColor", "color"] },
+        { "name": "thread_viewport", "selector": "[data-slot=\"aui_thread-viewport\"]", "properties": ["backgroundColor"] },
+        { "name": "composer_surface", "selector": "[data-slot=\"composer-surface\"]", "properties": ["backgroundColor", "borderTopColor"] }
+      ]
+    }
+  ]
+}

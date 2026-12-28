@@ -1,0 +1,211 @@
+;; macOS Seatbelt (SBPL version 1) sandbox profile for running Hermes Wings
+;; automated tests (`cargo test`) without touching the user's real home files,
+;; checkout tree, Hermes state, OS keychains, or non-loopback network endpoints.
+;;
+;; All host-specific paths are supplied via `sandbox-exec -D KEY=VALUE` flags
+;; (zero hardcoded user home paths; paths must be canonicalized with no trailing
+;; slash, matching `tools/mac-build-wings.sh`).
+;;
+;; Required -D parameters:
+;;   ROOT           Canonical path to the Wings repository checkout (read-only).
+;;   TARGET         Canonical path to CARGO_TARGET_DIR for build/test outputs.
+;;   SCRATCH        Canonical path to the per-run temporary scratch directory.
+;;   HOME_ISO       Canonical path to the isolated HOME directory (also contains
+;;                  HERMES_HOME and XDG_* dirs when run via mac-build-wings.sh).
+;;   CARGO_HOME     Canonical path to the isolated/seeded Cargo cache directory.
+;;   REAL_HOME      Canonical path to the user's real home directory (writes
+;;                  denied; sensitive subdirectories denied for read and write).
+;;   REAL_HERMES    Canonical path to the user's real ~/.hermes directory (denied).
+;;   REAL_KEYCHAIN  Canonical path to the user's real ~/Library/Keychains (denied).
+;;
+;; Optional -D parameters (read-only unless noted; ignored when unset, empty, or "/"):
+;;   HOST_CACHE     Canonical parent cache subtree to deny for read and write
+;;                  prior to the explicit ROOT/TOOLCHAIN/isolated-dir re-allows
+;;                  below (e.g. a shared host build cache whose sibling entries
+;;                  should stay hidden from sandboxed tests). `REAL_HOME/.cache`
+;;                  is always denied; set this for a cache hosted elsewhere.
+;;   TOOLCHAIN      Canonical Rust toolchain sysroot (needed when hosted under a
+;;                  denied prefix such as REAL_HOME/.cache or HOST_CACHE).
+;;   TOOLCHAIN_BIN  Canonical Rust toolchain bin directory, if distinct from TOOLCHAIN.
+;;   SHIM_DIR       Canonical xcrun Metal toolchain shim directory, if generated.
+;;   DARWIN_CACHE   Canonical DARWIN_USER_CACHE_DIR (enables writes only to its
+;;                  clang/ModuleCache and com.apple.metal compiler caches, since
+;;                  Apple `metal` ignores CLANG_MODULE_CACHE_PATH).
+;;
+;; Policy model:
+;;   SBPL evaluates rules in last-match-wins order. Starting from `(allow default)`
+;;   lets dyld, rustc, Xcode/Metal toolchains, system frameworks, and
+;;   Security.framework initialization boot cleanly without maintaining a brittle
+;;   macOS-version-specific read whitelist.
+;;   1. Deny all filesystem writes (explicitly referencing `REAL_HOME` and `ROOT`
+;;      so omitted -D flags fail compilation), plus reads/writes for sensitive
+;;      subdirectories under `REAL_HOME` (including `.cache`) and any optional `HOST_CACHE` subtree
+;;      that may host explicitly configured build/checkout directories.
+;;   2. Re-allow read-only access to `ROOT` (and optional `TOOLCHAIN`,
+;;      `TOOLCHAIN_BIN`, `SHIM_DIR`), read-write access only to `TARGET`,
+;;      `SCRATCH`, `HOME_ISO`, and `CARGO_HOME`, plus write access to standard
+;;      pseudo-devices and (when `DARWIN_CACHE` is passed) `clang/ModuleCache`
+;;      and `com.apple.metal` under `DARWIN_CACHE`.
+;;   3. Deny reads and writes to `REAL_HERMES`, `REAL_KEYCHAIN`, credential
+;;      dotfiles (`.ssh`, `.aws`, `.gnupg`), and sensitive `~/Library/*` trees
+;;      last, plus writes to `/Library/Keychains`, so a misconfigured caller can
+;;      never re-open them; callers must pass strictly disjoint isolated paths
+;;      (enforced before launch by `tools/mac-build-wings.sh`).
+;;   `Security.framework` Mach XPC is blocked in-process by `deny_os_keychain()`;
+;;   this Seatbelt profile denies direct keychain file reads/writes,
+;;   `/usr/bin/security` exec, microphone/camera capture, and non-loopback
+;;   networking regardless of HOME/HERMES_HOME environment overrides.
+
+(version 1)
+
+;; Base allow for compiler, linker, dyld shared cache, and system frameworks.
+(allow default)
+
+;; Deny all filesystem writes first (explicitly referencing REAL_HOME and ROOT
+;; so missing -D flags fail sandbox compilation).
+(deny file-write*)
+(deny file-write*
+    (subpath (param "REAL_HOME"))
+    (subpath (param "ROOT")))
+
+;; Deny reads and writes to host cache / user document folders prior to the
+;; explicit ROOT/TOOLCHAIN/isolated-dir re-allows below, so the rest of those
+;; trees stay blocked while an explicitly configured checkout, toolchain, or
+;; work-dir subpath still works.
+(deny file-read* file-write*
+    (subpath (string-append (param "REAL_HOME") "/.cache"))
+    (subpath (string-append (param "REAL_HOME") "/Documents"))
+    (subpath (string-append (param "REAL_HOME") "/Desktop"))
+    (subpath (string-append (param "REAL_HOME") "/Downloads")))
+
+(let ((hc (param "HOST_CACHE")))
+    (if (and (string? hc)
+             (> (string-length hc) 0)
+             (not (string=? hc "/")))
+        (deny file-read* file-write*
+            (subpath hc))))
+
+;; Opening a file looks up each parent directory. Allow that lookup (not reading
+;; their contents) for the re-allowed directories, which may sit under a denied
+;; tree such as REAL_HOME/.cache or REAL_HOME/Documents.
+(allow file-read-metadata
+    (path-ancestors (param "ROOT"))
+    (path-ancestors (param "TARGET"))
+    (path-ancestors (param "SCRATCH"))
+    (path-ancestors (param "HOME_ISO"))
+    (path-ancestors (param "CARGO_HOME")))
+
+;; Re-allow read-only access to ROOT (writes remain denied).
+(allow file-read*
+    (subpath (param "ROOT")))
+
+;; Re-allow optional read-only toolchain and xcrun-shim directories when set.
+(define (allow-ro-param name)
+    (let ((val (param name)))
+        (if (and (string? val)
+                 (> (string-length val) 0)
+                 (not (string=? val "/")))
+            (begin
+                (allow file-read-metadata
+                    (path-ancestors val))
+                (allow file-read*
+                    (subpath val))))))
+
+(allow-ro-param "TOOLCHAIN")
+(allow-ro-param "TOOLCHAIN_BIN")
+(allow-ro-param "SHIM_DIR")
+
+;; Re-allow read/write only for the four isolated build/scratch/home/cache
+;; directories (and fail compilation if any -D flag is omitted).
+(allow file-read* file-write*
+    (subpath (param "TARGET"))
+    (subpath (param "SCRATCH"))
+    (subpath (param "HOME_ISO"))
+    (subpath (param "CARGO_HOME")))
+
+;; Re-allow Apple's per-user clang/Metal compiler module caches when
+;; DARWIN_CACHE is passed, since `metal -c` writes `.pcm` modules under
+;; DARWIN_USER_CACHE_DIR/clang/ModuleCache regardless of CLANG_MODULE_CACHE_PATH.
+(let ((dc (param "DARWIN_CACHE")))
+    (if (and (string? dc)
+             (> (string-length dc) 0)
+             (not (string=? dc "/")))
+        (begin
+            (allow file-write-create
+                (literal (string-append dc "/clang")))
+            (allow file-write*
+                (subpath (string-append dc "/clang/ModuleCache"))
+                (subpath (string-append dc "/com.apple.metal"))))))
+
+;; Re-allow writes to standard pseudo-devices required by rustc, tests, and
+;; standard I/O redirection.
+(allow file-write*
+    (literal "/dev/null")
+    (literal "/dev/zero")
+    (literal "/dev/dtracehelper")
+    (literal "/dev/tty")
+    (literal "/dev/random")
+    (literal "/dev/urandom")
+    (subpath "/dev/fd"))
+
+;; Strictly block all reads and writes to the user's real Hermes state,
+;; login/iCloud keychains, credential directories, and sensitive ~/Library
+;; stores last so no allow rule above can override them (last-match-wins).
+(deny file-read* file-write*
+    (subpath (param "REAL_HERMES"))
+    (subpath (param "REAL_KEYCHAIN"))
+    (subpath (string-append (param "REAL_HOME") "/.ssh"))
+    (subpath (string-append (param "REAL_HOME") "/.aws"))
+    (subpath (string-append (param "REAL_HOME") "/.gnupg"))
+    (subpath (string-append (param "REAL_HOME") "/Library/Application Support"))
+    (subpath (string-append (param "REAL_HOME") "/Library/Preferences"))
+    (subpath (string-append (param "REAL_HOME") "/Library/Cookies"))
+    (subpath (string-append (param "REAL_HOME") "/Library/Safari"))
+    (subpath (string-append (param "REAL_HOME") "/Library/Mail"))
+    (subpath (string-append (param "REAL_HOME") "/Library/Messages")))
+
+;; Block writes to the system-wide keychain directory while leaving read access
+;; available for Security.framework root trust initialization during tests.
+(deny file-write*
+    (subpath "/Library/Keychains"))
+
+;; Block spawning the macOS keychain CLI directly during tests.
+(deny process-exec
+    (literal "/usr/bin/security"))
+
+;; The device tests, and the guard they check, look at processes with `ps`. It is
+;; set-user-ID root, which a sandboxed process may not start, so only this one
+;; reading tool runs outside.
+(allow process-exec (with no-sandbox)
+    (literal "/bin/ps"))
+
+;; Block opening microphone or camera input during sandboxed tests.
+(deny device-microphone)
+(deny device-camera)
+
+;; Block all outbound, inbound, and bind network operations first, then allow
+;; only loopback IP (localhost) and path-based Unix domain sockets scoped to
+;; `SCRATCH` and `HOME_ISO` so in-process mock servers, single-instance IPC
+;; sockets, and local resolver calls work while all other traffic is denied.
+(deny network-outbound)
+(deny network-inbound)
+(deny network-bind)
+
+(allow network-bind
+    (local ip "localhost:*"))
+
+(allow network-inbound
+    (local ip "localhost:*"))
+
+(allow network-outbound
+    (remote ip "localhost:*"))
+
+(allow network-bind network-inbound
+    (local unix-socket (subpath (param "SCRATCH")))
+    (local unix-socket (subpath (param "HOME_ISO"))))
+(allow network-outbound
+    (remote unix-socket (subpath (param "SCRATCH")))
+    (remote unix-socket (subpath (param "HOME_ISO"))))
+
+(allow network-outbound
+    (literal "/private/var/run/mDNSResponder"))

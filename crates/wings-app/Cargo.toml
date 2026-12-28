@@ -1,0 +1,43 @@
+[package]
+name = "wings-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hermes-wings"
+path = "src/main.rs"
+
+# Sole composition root for the workspace.
+[dependencies]
+async-channel = "2"
+gpui.workspace = true
+gpui_platform.workspace = true
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time"] }
+wings-composer.workspace = true
+wings-i18n.workspace = true
+wings-icons.workspace = true
+wings-overview.workspace = true
+wings-platform.workspace = true
+wings-protocol.workspace = true
+wings-shell.workspace = true
+wings-sidebar.workspace = true
+wings-tokens.workspace = true
+wings-transcript.workspace = true
+wings-ui.workspace = true
+wings-webview.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Required so macOS selects a real text system instead of a no-op stub.
+gpui_platform = { workspace = true, features = ["font-kit"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3.0"
+
+[dev-dependencies]
+gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
+
+[lints]
+workspace = true

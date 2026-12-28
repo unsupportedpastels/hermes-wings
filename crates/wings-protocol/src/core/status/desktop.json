@@ -1,0 +1,280 @@
+[
+  {
+    "payload": {
+      "active_subagents": 0,
+      "api_calls": 3,
+      "avg_latency_s": 3,
+      "cache_read_tokens": 36000,
+      "cache_write_tokens": 800,
+      "completion_tokens": 380,
+      "compression_count": 0,
+      "config_context_length": 200000,
+      "context_length": 200000,
+      "context_source": "provider_usage",
+      "context_tokens": 42000,
+      "fallback_model": null,
+      "input_tokens": 1200,
+      "last_prompt_tokens": 42000,
+      "last_turn_tokens": 0,
+      "model": "claude-opus-5-5",
+      "output_tokens": 380,
+      "prompt_tokens": 42000,
+      "provider": "anthropic",
+      "rate_limit": null,
+      "reasoning_tokens": 0,
+      "tokens_per_s": 63.33,
+      "total_tokens": 42380,
+      "usage": {
+        "active_subagents": 0,
+        "avg_latency_s": 3,
+        "avg_tps": 63.3,
+        "cache_hit_pct": 86,
+        "calls": 3,
+        "completion": 380,
+        "compressions": 0,
+        "context_estimated": false,
+        "context_max": 200000,
+        "context_percent": 21,
+        "context_source": "provider_usage",
+        "context_used": 42000,
+        "input": 1200,
+        "model": "claude-opus-5-5",
+        "output": 380,
+        "prompt": 42000,
+        "reasoning": 0,
+        "total": 42380
+      }
+    },
+    "meters": [
+      "[██░░░░░░░░] 21%",
+      "42k/200k",
+      "86%",
+      "63 t/s"
+    ]
+  },
+  {
+    "payload": {
+      "usage": {
+        "active_subagents": 0,
+        "avg_latency_s": 3,
+        "avg_tps": 63.3,
+        "cache_hit_pct": 86,
+        "calls": 3,
+        "completion": 380,
+        "compressions": 0,
+        "context_estimated": false,
+        "context_max": 200000,
+        "context_percent": 21,
+        "context_source": "provider_usage",
+        "context_used": 42000,
+        "input": 1200,
+        "model": "claude-opus-5-5",
+        "output": 380,
+        "prompt": 42000,
+        "reasoning": 0,
+        "total": 42380
+      }
+    },
+    "meters": [
+      "[██░░░░░░░░] 21%",
+      "42k/200k",
+      "86%",
+      "63 t/s"
+    ]
+  },
+  {
+    "payload": {
+      "active_subagents": 0,
+      "api_calls": 3,
+      "avg_latency_s": 3,
+      "cache_read_tokens": 36000,
+      "cache_write_tokens": 800,
+      "completion_tokens": 380,
+      "compression_count": 0,
+      "config_context_length": 200000,
+      "context_length": 200000,
+      "context_source": "provider_usage",
+      "context_tokens": 42000,
+      "fallback_model": null,
+      "input_tokens": 1200,
+      "last_prompt_tokens": 42000,
+      "last_turn_tokens": 0,
+      "model": "claude-opus-5-5",
+      "output_tokens": 380,
+      "prompt_tokens": 42000,
+      "provider": "anthropic",
+      "rate_limit": null,
+      "reasoning_tokens": 0,
+      "tokens_per_s": 63.33,
+      "total_tokens": 42380
+    },
+    "meters": [
+      "[██░░░░░░░░] 21%",
+      "42k/200k",
+      "86%",
+      "63 t/s"
+    ]
+  },
+  {
+    "payload": {
+      "usage": {
+        "context_max": 10000,
+        "context_used": 0,
+        "context_percent": 0,
+        "cache_hit_pct": 0,
+        "avg_tps": 0
+      }
+    },
+    "meters": [
+      "[░░░░░░░░░░] 0%",
+      "0/10k",
+      "0%",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 200000,
+      "context_length": 190000,
+      "context_source": "local_estimate",
+      "tokens_per_s": 41.46
+    },
+    "meters": [
+      "[██████████] ~100%",
+      "~190k/190k",
+      "",
+      "42 t/s"
+    ]
+  },
+  {
+    "payload": {
+      "output_tokens": 24000,
+      "total_tokens": 87002
+    },
+    "meters": [
+      "",
+      "",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "prompt_cache_warm_until": 0
+    },
+    "meters": [
+      "",
+      "",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 999,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[░░░░░░░░░░] 0%",
+      "999/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 1000,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[░░░░░░░░░░] 0%",
+      "1k/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 1150,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[░░░░░░░░░░] 0%",
+      "1.1k/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 1250,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[░░░░░░░░░░] 0%",
+      "1.3k/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 1350,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[░░░░░░░░░░] 0%",
+      "1.4k/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 4200,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[░░░░░░░░░░] 0%",
+      "4.2k/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 999949,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[█████░░░░░] 50%",
+      "999.9k/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 999950,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[█████░░░░░] 50%",
+      "1M/2M",
+      "",
+      ""
+    ]
+  },
+  {
+    "payload": {
+      "last_prompt_tokens": 1250000,
+      "context_length": 2000000
+    },
+    "meters": [
+      "[██████░░░░] 63%",
+      "1.3M/2M",
+      "",
+      ""
+    ]
+  }
+]

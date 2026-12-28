@@ -1,0 +1,20 @@
+[package]
+name = "wings-overview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# UI leaf crate: may depend only on wings-protocol, wings-tokens, wings-icons,
+# wings-i18n, wings-ui, wings-webview, wings-platform, and gpui. Never depend
+# laterally on another UI leaf crate.
+[dependencies]
+gpui.workspace = true
+wings-i18n.workspace = true
+wings-icons.workspace = true
+wings-protocol.workspace = true
+wings-tokens.workspace = true
+wings-ui.workspace = true
+
+[lints]
+workspace = true
