@@ -1606,7 +1606,14 @@ async function main() {
   }
 }
 
-main().catch(err => {
-  console.error(`[test_embed_bridge] fatal: ${err.stack || err.message}`)
-  process.exit(1)
-})
+export {
+  createBridgeDispatcher, createWsTicketStore, detectBrowserExe, killProcessByPid, loadPlaywright,
+  makeRouteState, resolveEmitBin, startMockGateway, startStaticServer
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  main().catch(err => {
+    console.error(`[test_embed_bridge] fatal: ${err.stack || err.message}`)
+    process.exit(1)
+  })
+}

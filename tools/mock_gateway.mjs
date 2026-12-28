@@ -3517,7 +3517,25 @@ function handleRpcMethod(store, method, params, ctx) {
     case 'prompt.history.list':
     case 'prompt.history.add':
     case 'inbox.list':
+      if (store.inboxFaults?.[store.resolveProfile(p.profile || boundProfile)] === 'old') {
+        throw { code: -32601, message: `Method not found: ${method}` }
+      }
+      if (store.inboxFaults?.[store.resolveProfile(p.profile || boundProfile)]) throw rpcRefusal('storage_unavailable')
       return store.readChat(method, params, boundProfile)
+
+    // gateway/session_inbox.py mark_read: only the named agent's own result.
+    case 'inbox.read': {
+      const owner = store.resolveProfile(p.profile || boundProfile)
+      if (typeof p.session_id !== 'string' || !['undefined', 'boolean'].includes(typeof p.read)) {
+        throw rpcRefusal('invalid_params')
+      }
+      const row = store.sessions.find((s) => s.id === p.session_id && s.profile === owner && s.model_config?.cron_inbox)
+      if (!row) throw rpcRefusal('not_found')
+      const read = p.read ?? true
+      Object.assign(row, { unread: !read, last_read_at: read ? Date.now() / 1000 : 0 })
+      afterSend.push(() => ctx?.emitSessionsChanged?.(owner, { sessionIds: [row.id] }))
+      return { session_id: row.id, unread: !read }
+    }
 
     case 'groups.list':
     case 'groups.list_all':
@@ -4063,6 +4081,29 @@ async function main() {
           }
         }
         sendJson(res, 200, setup ? { state: setup.state, seen: setup.seen, saved: setup.saved } : { state: null, seen: [], saved: [] })
+        return
+      }
+
+      // ── File, or fail to read, Inbox results of one agent ──
+      if (method === 'POST' && pathname === '/__wings__/inbox') {
+        if (!verified) {
+          sendJson(res, 401, { detail: 'Unauthorized' })
+          return
+        }
+        const { items = [], faults } = await readJsonBody(req)
+        if (faults) store.inboxFaults = faults
+        for (const { profile, id, job_name, preview = '', delivered_at, unread = true, running = false } of items) {
+          const row = {
+            id, profile, title: job_name, preview, source: 'cron', started_at: delivered_at - 10,
+            ended_at: running ? null : delivered_at, last_active: delivered_at, last_read_at: 0, message_count: 1,
+            unread, archived: false, hidden: false,
+            model_config: { cron_inbox: { job_id: `job-${id}`, job_name, delivered_at, preview } },
+          }
+          store.sessions.unshift(row)
+          store.messages.set(id, [])
+          emitSessionsChanged(profile, { sessionIds: [id] })
+        }
+        sendJson(res, 200, { ok: true })
         return
       }
 
