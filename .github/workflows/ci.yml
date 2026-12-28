@@ -97,13 +97,11 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --workspace --no-deps --locked
 
+      # Some tests hold many local connections at once; macOS allows 256 open files by default.
       - name: Test library crates
-        run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
-
-      # One at a time: these tests share process-wide state, and GPUI's test scheduler fails a
-      # test when work of another one reaches it.
-      - name: Test wings-app
-        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1
+        run: |
+          ulimit -Sn 2048
+          cargo test --workspace --exclude wings-app --locked --no-fail-fast
 
       - name: Build release binary
         run: cargo build --release -p wings-app --locked
@@ -194,11 +192,6 @@ jobs:
 
       - name: Test library crates
         run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
-
-      # One at a time: these tests share process-wide state, and GPUI's test scheduler fails a
-      # test when work of another one reaches it.
-      - name: Test wings-app
-        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1
 
       - name: Build release binary
         run: cargo build --release -p wings-app --locked
@@ -443,11 +436,6 @@ jobs:
       - name: Test library crates
         run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
 
-      # One at a time: these tests share process-wide state, and GPUI's test scheduler fails a
-      # test when work of another one reaches it.
-      - name: Test wings-app
-        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1
-
       - name: Build release binary
         run: cargo build --release -p wings-app --locked
 
@@ -461,3 +449,58 @@ jobs:
           HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup
           HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup \
             --fixture fixtures/golden-state.json --state transcript-rich-dark
+
+  # The wings-app tests run one at a time: they share process-wide state, and GPUI's test
+  # scheduler fails a test when work of another one reaches it. That takes about half an hour,
+  # so three jobs share them. Part 2 skips what part 1 selects, and part 3 runs all the rest,
+  # so every test runs exactly once and a new test needs no change here.
+  app-tests:
+    name: App tests (${{ matrix.os }}, part ${{ matrix.part.number }} of 3)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+        part:
+          - number: 1
+            tests: >-
+              menu_gate:: approval_glue:: right_panel::
+          - number: 2
+            tests: >-
+              workspace:: live_client:: live_project::
+              --skip menu_gate:: --skip approval_glue:: --skip right_panel::
+          - number: 3
+            tests: >-
+              --skip menu_gate:: --skip approval_glue:: --skip right_panel::
+              --skip workspace:: --skip live_client:: --skip live_project::
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GPUI and WebKitGTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libwayland-dev \
+            libwebkit2gtk-4.1-0 \
+            libgtk-3-0t64 \
+            xvfb \
+            pkg-config \
+            cmake \
+            libssl-dev \
+            libfontconfig-dev \
+            libasound2-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test wings-app
+        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1 ${{ matrix.part.tests }}
