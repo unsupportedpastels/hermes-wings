@@ -158,7 +158,7 @@ fn the_button_sums_every_agent_in_every_window(cx: &mut TestAppContext) {
     }
     assert_eq!(rig.rails(cx), [Some(7); 4]);
 
-    // Another agent in front changes nothing, and a failed read is not repeated by itself.
+    // Another agent in front changes nothing.
     rig.views[1]
         .update(cx, |ws, _, cx| {
             ws.workspace.active_profile = "research".into();
@@ -167,7 +167,16 @@ fn the_button_sums_every_agent_in_every_window(cx: &mut TestAppContext) {
         .unwrap();
     rig.sync(cx);
     assert_eq!(rig.rails(cx), [Some(7); 4]);
-    assert!(rig.tick(cx, 20).is_empty() && rig.tick(cx, 400).is_empty());
+    // Within a minute nothing is read again. After it each agent once, so a failure mends itself.
+    assert!(rig.tick(cx, 20).is_empty() && rig.tick(cx, 55).is_empty());
+    let again = rig.tick(cx, 81);
+    assert_eq!(who(&again), ["ops", "research"]);
+    for (id, _, params) in again {
+        let unread = if params["profile"] == "ops" { 2 } else { 4 };
+        rig.answer(cx, id, Ok(page(unread)));
+    }
+    assert_eq!(rig.rails(cx), [Some(9); 4]);
+    assert!(rig.tick(cx, 82).is_empty());
 
     // An added agent is read once; a removed one no longer counts.
     let added = rig.agents(cx, &["default", "research", "sales"]);
@@ -239,7 +248,14 @@ fn a_change_reads_only_the_agent_it_is_about(cx: &mut TestAppContext) {
     on(cx, |c| {
         c.event(scoped_sessions_changed("ops", 4, &["talk"], &[]));
     });
-    assert!(rig.tick(cx, 60).is_empty());
+    assert!(rig.tick(cx, 55).is_empty());
+
+    // The gateway may say nothing about an agent it has not served yet: one read a minute for all
+    // windows. The one without an Inbox stays out of it.
+    let calls = rig.tick(cx, 81);
+    assert_eq!(who(&calls), ["ops"]);
+    rig.answer(cx, calls[0].0, Ok(page(8)));
+    assert_eq!(rig.rails(cx), [Some(9); 4]);
 }
 
 /// What the alert tracker says to a new result of `agent`, once its quiet start is over.

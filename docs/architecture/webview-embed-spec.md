@@ -191,7 +191,7 @@ WINGS_WEBAPP_OFFLINE=1 tools/build-webapp.sh \
 - Node and pnpm must match the commit's `pm/lock.json` (26.15.1 and 12.15.0 for `764e5ccd31`); the script stops if they don't.
 - Leave out `WINGS_WEBAPP_OFFLINE=1` when the packages are not in the local pnpm store yet.
 - Expected for `764e5ccd31`: 629 files, combined SHA-256 `609a9fb079f64f4920b81125597482c0b45051b8c7f99a69bdeee5e0291c3ec4`.
-- `--patch <file>` (repeatable) applies a patch from `tools/webapp-patches` to the exported commit and prints its SHA-256; the build stops when a hunk does not fit. `inbox-all-agents.patch` fits `584faaea58`. Expected with it: 630 files, `outputHash` `34000ed6d79f5f24e9fa9c0a871161b531abb301fdf486d3f668904785bf0dad`, combined SHA-256 `3ecaa870516026831417bc318d5ef349f2c7bb3a8588df10ae1c40f6c137745d`.
+- `--patch <file>` (repeatable) applies a patch from `tools/webapp-patches` to the exported commit and prints its SHA-256; the build stops when a hunk does not fit. `inbox-all-agents.patch` fits `584faaea58`. Expected with it: 630 files, `outputHash` `fcb56d2bb7aa8617429f829579167ca9edaa6da9a9e3890a982a07e4f380783a`, combined SHA-256 `fad726adfff5381ae6beccfde46d4d32d0f9f68a2b3b9e1cb60c3ed523d79c2e`.
 - `tools/test_inbox_page.mjs` checks the Inbox of such a bundle with three agents in headless Chromium.
 - Pass the result to the Mac build with `tools/mac-build-wings.sh --webapp-dir <dir>`.
 

@@ -51,7 +51,7 @@ const UNREAD = 5 * AGENTS.length + 2
 
 const emitBin = resolveEmitBin(opts.emitBin)
 const { pw } = await loadPlaywright(opts.playwright)
-let gateway, server, browser
+let gateway, server, browser, atRest
 try {
   gateway = await startMockGateway(webapp, 15_000, child => { gateway = { pid: child.pid } })
   const post = async (what, body = {}) => {
@@ -147,13 +147,17 @@ try {
 
   let from = inboxCalls().length
   await wait(opts.restMs)
-  check('nothing is read at rest', inboxCalls().length - from, 0)
+  // The agent the server runs for is asked without a name.
+  atRest = AGENTS.map(p => inboxCalls().slice(from).filter(c => (c.profile || AGENTS[0]) === p).length)
+  // The page reads each agent once a minute: the gateway may not tell of every agent's changes.
+  check('at most one read a minute and agent at rest', atRest.every(n => n <= Math.ceil(opts.restMs / 60_000) - (opts.restMs < 60_000)), true)
 
   // One new result: one read, of that agent alone.
   from = inboxCalls().length
   await post('inbox', { items: [{ profile: AGENTS[2], id: 'cron_late', job_name: `Late of ${AGENTS[2]}`, delivered_at: now }] })
   await wait(4000)
   check('one change reads one agent', inboxCalls().slice(from).map(c => [c.method, c.profile]), [['inbox.list', AGENTS[2]]])
+  check('the page raises no alert of its own', state.events.filter(e => e.type === 'guest.notify').length, 0)
   check('the new result is on top', (await rows())[0]?.name, `Late of ${AGENTS[2]}`)
 
   // Same chat id under two agents: each click names its own.
@@ -197,5 +201,5 @@ try {
   if (gateway) await killProcessByPid(gateway.pid)
 }
 const failed = checks.filter(c => !c.ok)
-console.log(JSON.stringify({ total: TOTAL, theme: opts.theme, passed: checks.length - failed.length, failed, checks: checks.map(c => `${c.ok ? 'ok  ' : 'FAIL'} ${c.name}`) }, null, 2))
+console.log(JSON.stringify({ total: TOTAL, theme: opts.theme, atRest: { ms: opts.restMs, reads: atRest }, passed: checks.length - failed.length, failed, checks: checks.map(c => `${c.ok ? 'ok  ' : 'FAIL'} ${c.name}`) }, null, 2))
 if (failed.length) process.exitCode = 1

@@ -1,10 +1,12 @@
 //! An Inbox RPC follows the agent socket, not necessarily the home sidebar socket.
 //!
 //! The rail counts like the Inbox page: the unread results of all agents of this machine, whichever
-//! chat is in front. Each agent keeps its own count, read once and again when its chats change.
+//! chat is in front. Each agent keeps its own count, read once, again when its chats change, and
+//! once a minute like the page.
 use gpui::{App, BorrowAppContext, Context, Window};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use wings_protocol::core::Client;
 use wings_protocol::core::mail::SessionsDelta;
 use wings_protocol::http_proxy::connection_identity_digest;
@@ -183,6 +185,57 @@ pub(crate) fn read_missing(
     }
 }
 
+/// Whether `profile` is read here. The agent in front has its own, more exact path, one without
+/// an Inbox is left alone, and `read_missing` asks one that was never read.
+fn read_beside_front(profile: &str, cx: &App) -> bool {
+    let is_front = norm_profile(cx.global::<Pcg>().0.profile()) == profile;
+    let shared = cx.try_global::<SharedSidecarGlobal>();
+    let entry = shared.and_then(|g| g.inbox.get(profile));
+    let has_inbox = |e: &Entry| e.badge.as_ref().is_none_or(|b| b.unread.is_some());
+    !is_front && entry.is_some_and(has_inbox)
+}
+
+/// The gateway tells of changes only at agents it has served before, and reading an Inbox does not
+/// count as that: a finished job of any other agent may come with no notice. The Inbox page reads
+/// again as often.
+const OTHERS_POLL: Duration = Duration::from_secs(60);
+
+/// The agents still to be read in this round, once for all windows.
+#[derive(Default)]
+pub(super) struct OthersPoll {
+    since: Option<Instant>,
+    waiting: Vec<String>,
+}
+
+pub(super) fn poll_others(
+    ws: &mut WingsWorkspace,
+    now: Instant,
+    w: &mut Window,
+    cx: &mut Context<WingsWorkspace>,
+) {
+    let agents = cx.global::<Pcg>().0.home_agents().to_vec();
+    let Some(key) = conn_key(ws, cx).filter(|_| agents.len() > 1) else {
+        return;
+    };
+    let next = with_shared(cx, |g| {
+        let since = *g.others_poll.since.get_or_insert(now);
+        if now.saturating_duration_since(since) >= OTHERS_POLL {
+            g.others_poll.since = Some(now);
+            g.others_poll.waiting.clone_from(&agents);
+        }
+        let is_open = |p: &&String| g.slot_in_flight(&key, &SyncKey::Inbox((*p).clone()));
+        let open = agents.iter().filter(is_open).count();
+        let waiting = &mut g.others_poll.waiting;
+        let room = MAX_FIRST_READS.saturating_sub(open).min(waiting.len());
+        waiting.drain(..room).collect::<Vec<_>>()
+    });
+    for profile in next {
+        if read_beside_front(&profile, cx) {
+            refresh_inbox(ws, &profile, true, w, cx);
+        }
+    }
+}
+
 /// Reads the count of every other agent whose change may be about its Inbox.
 pub(super) fn read_changed(
     ws: &mut WingsWorkspace,
@@ -190,14 +243,8 @@ pub(super) fn read_changed(
     w: &mut Window,
     cx: &mut Context<WingsWorkspace>,
 ) {
-    let front = norm_profile(cx.global::<Pcg>().0.profile()).to_owned();
     for (profile, delta) in changes {
-        let known = cx.try_global::<SharedSidecarGlobal>().and_then(|g| {
-            let badge = g.inbox.get(&profile)?.badge.as_ref();
-            Some(badge.is_none_or(|b| b.unread.is_some()))
-        });
-        // The agent in front has its own, more exact path. One without an Inbox is left alone.
-        if profile == front || known != Some(true) {
+        if !read_beside_front(&profile, cx) {
             continue;
         }
         let rows = ws.live.dirty_refresh.session_meta.for_profile(&profile);

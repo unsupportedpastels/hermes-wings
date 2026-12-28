@@ -138,6 +138,7 @@ pub(super) struct SharedSidecarGlobal {
     pub(super) tree_over_rpc: bool,
     pub(super) last_sessions_drain: HashMap<String, Instant>,
     last_others_drain: Option<Instant>,
+    others_poll: inbox::OthersPoll,
     pub(super) last_projects_drain: HashMap<String, Instant>,
     pub(super) last_jobs_drain: HashMap<String, Instant>,
     pub(super) last_revalidation: HashMap<String, Instant>,

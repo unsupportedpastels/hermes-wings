@@ -107,6 +107,7 @@ pub(crate) fn drain_network_dirty_at(
             super::inbox::read_changed(ws, changes, window, cx);
         }
     }
+    super::inbox::poll_others(ws, now, window, cx);
     if let Some(delta) = run_delta {
         apply_sessions_delta_with_http(ws, &prof, delta, http_override.cloned(), window, cx);
     }
