@@ -255,6 +255,17 @@ assert_disjoint_from_real_home() {
   done
 }
 
+# Prints the folder of an already mounted Apple Metal toolchain, or nothing.
+mounted_metal_bin() {
+  local cand found=""
+  for cand in /var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain*/Metal.xctoolchain/usr/bin; do
+    if [[ -x "$cand/metal" && -x "$cand/metallib" ]]; then
+      found="$cand"
+    fi
+  done
+  printf '%s' "$found"
+}
+
 # When Xcode's default xcrun cannot execute `metal` (missing MetalToolchain stub),
 # create a work-dir-local xcrun shim routing only metal/metallib to WINGS_METAL_BIN
 # or an already-mounted Apple MetalToolchain cryptex.
@@ -262,11 +273,7 @@ setup_metal_shim() {
   METAL_BIN="${WINGS_METAL_BIN:-}"
   if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
     if [[ -z "$METAL_BIN" ]]; then
-      for cand in /var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain*/Metal.xctoolchain/usr/bin; do
-        if [[ -x "$cand/metal" && -x "$cand/metallib" ]]; then
-          METAL_BIN="$cand"
-        fi
-      done
+      METAL_BIN="$(mounted_metal_bin)"
     fi
     if [[ -n "$METAL_BIN" && -x "$METAL_BIN/metal" && -x "$METAL_BIN/metallib" ]]; then
       SHIM_DIR="$WORK_DIR/shim"
