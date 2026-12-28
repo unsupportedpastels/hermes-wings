@@ -1892,7 +1892,7 @@ y4m 0.8.0
 yoke 0.8.4
   License: Unicode-3.0 [T9]
   Source: https://github.com/unicode-org/icu4x
-zbus 6.6.0
+zbus 6.9.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/z-galaxy/zbus/
   Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
