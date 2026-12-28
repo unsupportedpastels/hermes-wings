@@ -40,8 +40,23 @@ struct Registry {
     builtins: HashMap<String, SlashMeta>,
 }
 
-static VERSION: AtomicU64 = AtomicU64::new(1);
-static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
+struct Catalog {
+    version: AtomicU64,
+    registry: Mutex<Registry>,
+}
+
+impl Catalog {
+    fn new() -> Self {
+        Self {
+            version: AtomicU64::new(1),
+            registry: Mutex::new(Registry {
+                active_profile: "default".to_owned(),
+                profiles: HashMap::new(),
+                builtins: build_map(&builtin_known_slash()),
+            }),
+        }
+    }
+}
 
 fn norm_profile(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -96,23 +111,32 @@ fn build_map(entries: &[KnownSlashEntry]) -> HashMap<String, SlashMeta> {
     map
 }
 
+#[cfg(not(test))]
+fn catalog() -> &'static Catalog {
+    static CATALOG: OnceLock<Catalog> = OnceLock::new();
+    CATALOG.get_or_init(Catalog::new)
+}
+
+/// Tests run side by side in one process, so each thread has a catalog of its own.
+#[cfg(test)]
+fn catalog() -> &'static Catalog {
+    thread_local! {
+        static CATALOG: OnceLock<&'static Catalog> = const { OnceLock::new() };
+    }
+    CATALOG.with(|c| *c.get_or_init(|| Box::leak(Box::new(Catalog::new()))))
+}
+
 fn registry() -> &'static Mutex<Registry> {
-    REGISTRY.get_or_init(|| {
-        Mutex::new(Registry {
-            active_profile: "default".to_owned(),
-            profiles: HashMap::new(),
-            builtins: build_map(&builtin_known_slash()),
-        })
-    })
+    &catalog().registry
 }
 
 fn bump_version() {
-    VERSION.fetch_add(1, Ordering::AcqRel);
+    catalog().version.fetch_add(1, Ordering::AcqRel);
 }
 
 /// Monotonic version of the active profile's slash catalog.
 pub fn version() -> u64 {
-    VERSION.load(Ordering::Acquire)
+    catalog().version.load(Ordering::Acquire)
 }
 
 /// Switches the active profile used by [`lookup_chippable`].
