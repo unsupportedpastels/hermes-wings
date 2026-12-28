@@ -14,9 +14,9 @@ cd hermes-wings
 ./tools/install.sh
 ```
 
-You need Xcode with Apple's Metal toolchain, Rust `1.100.1` and 8 GB of free disk space. The script checks for all of them first. If something is missing, it prints the command that gets it and stops without changing anything.
+You need Xcode with Apple's Metal toolchain, Rust `1.100.1` and 8 GB of free disk space. On a new Mac, install Xcode from the App Store first, because `git` does not work without Apple's developer tools. The script checks for everything else. If something is missing, it prints the command that gets it and stops without changing anything.
 
-It downloads about 500 MB. On an Apple silicon MacBook Pro it took under 3 minutes; an older Mac needs longer. It has not been tried on a Mac with an Intel processor.
+It downloads about 500 MB. It took under 3 minutes on a MacBook Pro with an 18-core M5 Pro; most Macs need longer. It has not been tried on a Mac with an Intel processor.
 
 Then open **Hermes Wings**. It asks for the address of your Hermes and signs you in. You need a running [Hermes Agent](https://github.com/NousResearch/hermes-agent), on this Mac or another machine.
 
@@ -32,11 +32,12 @@ Tell your agent: *"Install https://github.com/unsupportedpastels/hermes-wings on
 Agents, follow these steps:
 
 1. Check that this is a Mac (`uname -s` prints `Darwin`). On Windows or Linux, tell the user what the list above says and stop.
-2. Clone the repository into a normal folder, not inside `~/.hermes`.
-3. Run `./tools/install.sh --dry-run`. It changes nothing. If it lists missing items, show the user the commands. Ask before running them; Xcode and every `sudo` command need the user.
-4. Run `./tools/install.sh`. It asks no questions and can take many minutes, so allow at least 60 minutes before timing out. Do not use `sudo`.
-5. It worked if the exit code is `0` and the output has a line starting with `install: DONE:`, followed by the path of the app. The script has then already run the app's own startup check.
-6. Tell the user where the app is and ask them to open it. They enter the address of their Hermes and sign in **inside the app**.
+2. Run `xcode-select -p`. If it fails, `git` does not work yet: ask the user to install Xcode from the App Store and open it once, then continue.
+3. Clone the repository into a normal folder, not inside `~/.hermes`.
+4. Run `./tools/install.sh --dry-run`. It changes nothing. If it lists missing items, show the user the commands. Ask before running them; Xcode and every `sudo` command need the user.
+5. Run `./tools/install.sh`. It asks no questions and can take many minutes, so allow at least 60 minutes before timing out. Do not use `sudo`.
+6. It worked if the exit code is `0` and the output has a line starting with `install: DONE:`, followed by the path of the app. The script has then already run the app's own startup check.
+7. Tell the user where the app is and ask them to open it. They enter the address of their Hermes and sign in **inside the app**.
 
 Do not:
 
