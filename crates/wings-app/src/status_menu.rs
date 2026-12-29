@@ -12,7 +12,7 @@ use wings_webview::guards::real_web_view_denied;
 use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::live_project::live_project_glue::ra::system_resources_poll;
 use crate::right_panel::{self, Tool};
-use crate::workspace::{WingsWorkspace, draft_store::displayed_view_id};
+use crate::workspace::WingsWorkspace;
 use crate::workspace_mutations::{group_chat_glue as gc, norm_profile};
 
 type Ws = WingsWorkspace;
@@ -33,7 +33,7 @@ pub(crate) struct MenuFocus {
 
 /// The chat the bar describes: this window's, even when another window shows a different one.
 fn shown_tab<'a>(ws: &Ws, client: &'a Client) -> Option<&'a Tab> {
-    crate::live_client::helpers::displayed_tab(client, displayed_view_id(ws))
+    crate::live_client::helpers::displayed_tab(client, ws.front_chat())
 }
 
 /// How the shown chat can be changed right now.
@@ -162,6 +162,22 @@ fn workspace_menu(ws: &Ws, cx: &Context<Ws>) -> ChipMenu {
     }
 }
 
+/// An action retained across a new menu or a reconnect must not set the
+/// same-looking option on the new front chat. Keep the legacy ID when flat.
+fn mode_row_id(ws: &Ws, mode: &str, cx: &Context<Ws>) -> Option<String> {
+    let prefix = format!("{MODE_ID}{mode}");
+    if !ws.live.splits.as_ref().is_some_and(|l| l.host.is_some()) {
+        return Some(prefix);
+    }
+    let c = &cx.try_global::<Pcg>()?.0;
+    let view = ws.front_chat()?;
+    let tab = c.tabs.get(c.index_of(view)?)?;
+    let binding = tab.binding;
+    let generation = ws.live.connection_generation;
+    let epoch = c.pane_connection_epoch(tab);
+    Some(format!("{prefix}:{view}:{generation}:{epoch}:{binding}"))
+}
+
 fn approval_menu(ws: &Ws, cx: &Context<Ws>) -> ChipMenu {
     let menu = ChipMenu::new(ChipMenuKind::Approval);
     if gc::has_active_room(ws) {
@@ -175,7 +191,7 @@ fn approval_menu(ws: &Ws, cx: &Context<Ws>) -> ChipMenu {
         detail: Some(detail),
         checked: chat.online && chat.mode.is_some_and(|m| m.eq_ignore_ascii_case(id)),
         disabled: !chat.online,
-        ..row(&format!("{MODE_ID}{id}"), label)
+        ..row(&mode_row_id(ws, id, cx).unwrap_or_default(), label)
     };
     ChipMenu {
         title: Some(s::SHELL_APPROVAL_MODE_TITLE),
@@ -356,7 +372,11 @@ pub(crate) fn pick(ws: &mut Ws, id: &str, window: &mut Window, cx: &mut Context<
         return;
     }
     let cwd = ws.shell.status_bar.cwd.clone();
-    if let Some(mode) = id.strip_prefix(MODE_ID) {
+    if let Some(raw) = id.strip_prefix(MODE_ID) {
+        let mode = raw.split_once(':').map_or(raw, |(mode, _)| mode);
+        if mode_row_id(ws, mode, cx).as_deref() != Some(id) {
+            return;
+        }
         return set_mode(ws, mode, cx);
     }
     if let Some(project) = id.strip_prefix(PROJECT_ID) {

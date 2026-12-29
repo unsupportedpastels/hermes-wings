@@ -359,3 +359,55 @@ fn opening_a_chip_to_a_new_chat_mounts_its_editor(cx: &mut TestAppContext) {
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn a_held_access_row_never_targets_a_new_front_or_socket(cx: &mut TestAppContext) {
+    use wings_shell::chip_menu::ChipMenuKind;
+    let mut rig = connected(cx, "split-access");
+    let win = rig.main;
+    let open = |cx: &mut TestAppContext| {
+        act(
+            cx,
+            win,
+            Act::OpenChipMenu(ChipMenuKind::Approval, (100., 600.)),
+        );
+        win.read_with(cx, |root, _| {
+            root.shell.open_chip_menu().unwrap().rows[1].id.clone()
+        })
+        .unwrap()
+    };
+    let configs = |rig: &mut Rig| {
+        std::iter::from_fn(|| rig.wire.try_recv().ok())
+            .filter_map(|cmd| match cmd {
+                Command::Rpc { method, params, .. }
+                    if method == "config.set" && params["key"] == "approvals.mode" =>
+                {
+                    Some(params)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let held = open(cx);
+    act(cx, win, Act::SelectTab("a".into()));
+    let _ = open(cx);
+    act(cx, win, Act::PickChipMenu(held));
+    assert_eq!(
+        configs(&mut rig),
+        Vec::<serde_json::Value>::new(),
+        "stale row changed front"
+    );
+    let old = open(cx);
+    cx.update_global::<Pcg, _>(|g, _| g.0.sidebar_epoch = Default::default());
+    act(cx, win, Act::PickChipMenu(old));
+    assert!(
+        configs(&mut rig).is_empty(),
+        "stale row changed reconnected agent"
+    );
+    sync(cx, win);
+    let current = open(cx);
+    act(cx, win, Act::PickChipMenu(current));
+    let changes = configs(&mut rig);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["value"], "smart");
+}
