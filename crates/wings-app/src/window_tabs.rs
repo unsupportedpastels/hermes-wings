@@ -21,6 +21,10 @@ use crate::tabs_file::{self, Gateways, SavedWindow};
 use crate::window_bounds::SavedWindowBounds;
 use crate::workspace::WingsWorkspace;
 
+#[path = "window_tabs_early.rs"]
+mod saved_early;
+use saved_early::restore;
+
 type Ws = WingsWorkspace;
 
 const SAVE_DELAY: Duration = Duration::from_millis(400);
@@ -43,6 +47,8 @@ struct WindowTabs {
     /// The gateway whose tabs are open. Nothing is saved before its tabs came back.
     gateway: Option<String>,
     launched: bool,
+    /// Opened before the saved tabs came back, and to be handed to the window that had it.
+    early: Option<u64>,
     file: Option<Gateways>,
     path: Option<PathBuf>,
     written: String,
@@ -301,15 +307,21 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
         .unwrap_or_default()
         .into_iter();
     let main = saved.next().filter(|w| !w.tabs.is_empty());
-    let others: Vec<SavedWindow> = saved.filter(|w| launch && !w.tabs.is_empty()).collect();
+    let mut others: Vec<SavedWindow> = saved.filter(|w| launch && !w.tabs.is_empty()).collect();
     let (restores, found) = (main.is_some(), main.is_some() || !others.is_empty());
     let early = crate::resume_last::early_chat(cx);
     if found {
         // This runs inside a sync, so the tabs open right after it.
         cx.defer_in(window, move |ws, window, cx| {
-            if let Some(main) = main {
+            let stray = saved_early::find_stray(main.as_ref(), &others, cx);
+            let now = SavedWindowBounds::from_valid_window_bounds(window.window_bounds());
+            let before = main.as_ref().and_then(|m| m.bounds);
+            saved_early::keep_apart(now, before, &mut others);
+            if main.is_some() || stray.is_some() {
+                let main = main.unwrap_or_default();
                 ws.flush_live_draft_now(cx);
                 let pins = restore(&main, early.as_deref(), launch, cx);
+                saved_early::set_aside(stray, &main, cx);
                 ws.shell.pinned_tab_ids.extend(pins);
                 ws.sync_live_after(window, cx);
             }
@@ -321,61 +333,19 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
     restores
 }
 
-/// Opens saved tabs behind the open ones, and shows the front one when `show` is set, the user
-/// has not started anything and wants the last chat back. Returns the ids to pin.
-fn restore(saved: &SavedWindow, early: Option<&str>, show: bool, cx: &mut App) -> Vec<String> {
-    cx.update_global::<Pcg, _>(|g, _| {
-        let client = &mut g.0;
-        if let Some(id) = early {
-            client.settle_early_chat(id);
-        }
-        let first = client.tabs.get(client.selected).map(|t| t.view_id);
-        let untouched = client.chat.id.is_empty() && client.chat.stored.is_empty();
-        let untouched = untouched && !client.has_draft() && client.tabs.len() == 1;
-        let mut views = client.restore_tabs(&saved.tabs);
-        // The last chat may be open already: it goes back to its place among the others.
-        let known = client.tabs.get(client.selected).and_then(|t| {
-            let same = |s: &SavedTab| s.agent == t.profile && t.owns_session(&s.chat);
-            saved.tabs.iter().position(same)
-        });
-        if let (Some(at), Some(first)) = (known, first) {
-            views[at] = Some(first);
-            let next = views[at + 1..].iter().copied().flatten().next();
-            client.reorder_tabs(&[first], next);
-        }
-        if untouched && views.iter().any(Option::is_some) {
-            // The empty chat goes when the front tab is shown, and to the end when it is not.
-            let front = saved.front.and_then(|at| views.get(at).copied().flatten());
-            let front = front.or_else(|| views.iter().copied().flatten().next());
-            if show && client.resume_last_session == Some(true) {
-                if let Some(at) = front.and_then(|v| client.index_of(v)) {
-                    client.select(at);
-                }
-                if client.tabs.get(client.selected).map(|t| t.view_id) != first
-                    && let Some(at) = first.and_then(|v| client.index_of(v))
-                {
-                    client.close(at);
-                }
-            } else if let Some(first) = first {
-                client.reorder_tabs(&[first], None);
-            }
-        }
-        let pin = |at: &usize| {
-            let view = views.get(*at).copied().flatten()?;
-            let tab = client.tabs.iter().find(|t| t.view_id == view)?;
-            Some(crate::live_project::tab_stable_key(tab))
-        };
-        saved.pinned.iter().filter_map(pin).collect()
-    })
-}
-
 /// Fills a second window with its saved tabs. The other windows keep the tab they show.
 pub(crate) fn fill(ws: &mut Ws, saved: &SavedWindow, window: &mut Window, cx: &mut Context<Ws>) {
     let own = cx.entity_id();
+    let early = global(cx).early;
     let (prev, views, pins, shown) = cx.update_global::<Pcg, _>(|g, _| {
         let client = &mut g.0;
         let prev = client.tabs.get(client.selected).map(|t| t.view_id);
-        let views = client.restore_tabs(&saved.tabs);
+        let mut views = client.restore_tabs(&saved.tabs);
+        if let Some((at, view)) = early.and_then(|v| saved_early::place_of(v, saved, client)) {
+            views[at] = Some(view);
+            let next = views[at + 1..].iter().copied().flatten().next();
+            client.reorder_tabs(&[view], next);
+        }
         let front = saved.front.and_then(|at| views.get(at).copied().flatten());
         let front = front.or_else(|| views.iter().copied().flatten().next());
         match front.and_then(|v| client.index_of(v)) {
@@ -394,8 +364,15 @@ pub(crate) fn fill(ws: &mut Ws, saved: &SavedWindow, window: &mut Window, cx: &m
         (prev, views, pins, shown)
     });
     let state = global(cx);
+    let mut taken = false;
     for view in views.into_iter().flatten().chain(shown) {
+        taken |= state.early == Some(view);
         state.give(view, own);
+    }
+    if taken {
+        state.early = None;
+        // The main window still draws it.
+        redraw_windows(Some(own), false, cx);
     }
     ws.shell.pinned_tab_ids.extend(pins);
     show_apart(ws, prev, window, cx);

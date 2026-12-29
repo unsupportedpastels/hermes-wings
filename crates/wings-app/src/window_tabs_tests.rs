@@ -45,6 +45,17 @@ fn saved(chats: &[&str], front: usize, pinned: &[usize]) -> SavedWindow {
 
 /// Starts the app over a file holding `windows`, online, with `resume` as the gateway's setting.
 fn launch(cx: &mut TestAppContext, name: &str, windows: Vec<SavedWindow>, resume: bool) -> Rig {
+    launch_with(cx, name, windows, resume, |_| {})
+}
+
+/// As `launch`, after `early` was done while the saved tabs were not back yet.
+fn launch_with(
+    cx: &mut TestAppContext,
+    name: &str,
+    windows: Vec<SavedWindow>,
+    resume: bool,
+    early: impl FnOnce(&mut Client),
+) -> Rig {
     install_test_guards();
     let folder = format!("wings-tabs-{name}-{}", std::process::id());
     let dir = std::env::temp_dir().join(folder);
@@ -80,6 +91,7 @@ fn launch(cx: &mut TestAppContext, name: &str, windows: Vec<SavedWindow>, resume
     });
     client.resume_last_session = Some(resume);
     while wire.try_recv().is_ok() {}
+    early(&mut client);
     cx.update(|cx| {
         register_globals(cx, options.clone(), None);
         cx.set_global(Pcg(client));
@@ -212,6 +224,65 @@ fn every_window_gets_its_own_tabs_back(cx: &mut TestAppContext) {
     let mut chats = asked(&mut rig);
     chats.sort();
     assert_eq!(chats, ["a", "d"], "one chat for each window");
+}
+
+/// The chat used last opens first, in the main window, whichever window it was in.
+#[gpui::test]
+fn the_chat_opened_early_goes_back_to_its_own_window(cx: &mut TestAppContext) {
+    for (name, second, back) in [
+        ("early-alone", saved(&["c"], 0, &[]), &["*c"][..]),
+        ("early-more", saved(&["c", "d"], 0, &[1]), &["d", "*c"][..]),
+    ] {
+        let windows = vec![saved(&["a", "b"], 1, &[]), second];
+        let mut rig = launch_with(cx, name, windows, true, |c| {
+            c.open_session_in_place("c");
+            c.chat.title = "Title c".into();
+            c.draft = "typed at once".into();
+        });
+        let other = others(cx, rig.main);
+        assert_eq!(other.len(), 1, "{name}");
+        assert_eq!(strip(cx, rig.main), ["a", "*b"], "{name}");
+        assert_eq!(strip(cx, other[0]), back, "{name}");
+        let mut chats = asked(&mut rig);
+        chats.sort();
+        assert_eq!(chats, ["b", "c"], "{name}: each is opened once");
+        cx.read_global::<Pcg, _>(|g, _| {
+            let tab = g.0.tabs.iter().find(|t| t.chat.stored == "c").unwrap();
+            assert_eq!(tab.draft, "typed at once", "{name}");
+        });
+        cx.update(|cx| handles(cx)).into_iter().for_each(|w| {
+            let _ = w.update(cx, |_, w, _| w.remove_window());
+        });
+        cx.run_until_parked();
+        cx.update(|cx| cx.set_global(WindowTabs::default()));
+    }
+}
+
+/// The main window opens where the window used last was. That one then takes the place left free.
+#[test]
+fn two_windows_do_not_come_back_on_the_same_place() {
+    let at = |x: f32| SavedWindowBounds {
+        mode: crate::window_bounds::WindowMode::Windowed,
+        x,
+        y: 35.0,
+        width: 1280.0,
+        height: 789.0,
+    };
+    let window = |x: f32| SavedWindow {
+        bounds: Some(at(x)),
+        ..saved(&["a"], 0, &[])
+    };
+    let places = |main: f32, now: f32, others: &[f32]| {
+        let mut others: Vec<SavedWindow> = others.iter().map(|x| window(*x)).collect();
+        saved_early::keep_apart(Some(at(now)), Some(at(main)), &mut others);
+        let x = |w: &SavedWindow| w.bounds.unwrap().x;
+        others.iter().map(x).collect::<Vec<_>>()
+    };
+    assert_eq!(places(80.0, 104.0, &[104.0]), [80.0]);
+    assert_eq!(places(80.0, 104.0, &[300.0, 104.0]), [300.0, 80.0]);
+    assert_eq!(places(80.0, 80.0, &[104.0]), [104.0]);
+    // Both were in one place already, as two maximized windows are.
+    assert_eq!(places(104.0, 104.0, &[104.0]), [104.0]);
 }
 
 #[gpui::test]
