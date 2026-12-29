@@ -27,6 +27,15 @@ struct Kept {
     replies: HashMap<Key, UpstreamResponse>,
 }
 
+impl Kept {
+    fn own_id(&self) -> &str {
+        match self.own_id.trim() {
+            "" => "local",
+            id => id,
+        }
+    }
+}
+
 type Key = (Option<String>, Option<String>);
 
 /// Where the answer to a request belongs; `None` for every other request.
@@ -39,10 +48,7 @@ impl KeptDefaults {
             return (None, None);
         }
         let kept = super::lock_or(&self.0);
-        let own = match kept.own_id.trim() {
-            "" => "local",
-            id => id,
-        };
+        let own = kept.own_id();
         // Another gateway can restart without this app noticing.
         if request.connection_id.as_deref().is_some_and(|id| id != own) {
             return (None, None);
@@ -60,6 +66,10 @@ impl KeptDefaults {
         if kept.connection == connection && kept.replies.len() < MAX_KEPT {
             kept.replies.insert(key, reply.clone());
         }
+    }
+
+    pub(super) fn is_own_id(&self, id: &str) -> bool {
+        super::lock_or(&self.0).own_id() == id
     }
 
     pub(super) fn set_own_id(&self, id: &str) {

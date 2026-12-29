@@ -211,7 +211,7 @@ fn page_cancels_a_pending_sign_in_and_can_copy_its_link() {
 }
 
 #[test]
-fn transfer_requests_reach_the_chosen_machine_and_only_saved_cloud_rows_reroute() {
+fn a_request_reaches_the_machine_it_names_or_none() {
     let r = rig(Arc::new(approve));
     let (cloud, gateway) = (
         serve(|_, _| "\"cloud\"".into()),
@@ -232,14 +232,14 @@ fn transfer_requests_reach_the_chosen_machine_and_only_saved_cloud_rows_reroute(
     }));
     let up: &dyn wings_webview::embed::PortalUpstream = &*r.up;
     for (id, want) in [
-        ("c1", "\"cloud\""),
-        ("r1", "\"gateway\""),
-        ("nope", "\"gateway\""),
+        ("c1", Some("\"cloud\"")),
+        ("r1", Some("\"cloud\"")),
+        ("local", Some("\"gateway\"")),
+        ("nope", None),
     ] {
         let headers = [("x-hermes-connection-id".to_owned(), id.to_owned())];
-        let out = up
-            .api_request("GET", "/api/profiles", None, &headers, b"")
-            .unwrap();
-        assert_eq!(String::from_utf8(out.body).unwrap(), want, "{id}");
+        let out = up.api_request("GET", "/api/profiles", None, &headers, b"");
+        let got = out.ok().map(|r| String::from_utf8(r.body).unwrap());
+        assert_eq!(got.as_deref(), want, "{id}");
     }
 }

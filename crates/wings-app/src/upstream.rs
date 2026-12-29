@@ -40,6 +40,8 @@ pub mod connection_store;
 mod defaults;
 #[path = "library_index.rs"]
 pub mod library_index;
+#[path = "upstream_machine.rs"]
+mod machine;
 #[path = "upstream_ws_auth.rs"]
 mod ws_auth;
 #[cfg(test)]
@@ -419,10 +421,10 @@ impl PortalUpstream for GatewayPortalUpstream {
         };
 
         let mut request = build_proxy_request(method, trimmed_path, query, headers, body);
-        let cloud = bridge_ops::cloud::client_for(self, request.connection_id.as_deref());
-        request.connection_id = request.connection_id.filter(|_| cloud.is_none());
-        let own = cloud.is_none();
-        let client = cloud.unwrap_or(client);
+        let other = machine::other(self, headers, &request)?;
+        request.connection_id = request.connection_id.filter(|_| other.is_none());
+        let own = other.is_none();
+        let client = other.unwrap_or(client);
         if is_experiments_evaluate_path(trimmed_path)
             && request
                 .connection_id
@@ -444,13 +446,8 @@ impl PortalUpstream for GatewayPortalUpstream {
         if let Some(kept) = kept {
             return Ok(kept);
         }
-        // A gateway passes a request for one of its own connections on to that machine.
-        let owner = match request.connection_id.as_deref() {
-            None => Some(client.connection().url.clone()),
-            Some(id) => self.with_store(|store| store.get(id)).map(|c| c.url),
-        };
         let response = client.forward_passthrough(&request);
-        let (method, owner) = (request.method.as_str(), owner.as_deref());
+        let (method, owner) = (request.method.as_str(), Some(&*client.connection().url));
         crate::device_consent::after_answer(method, trimmed_path, owner, &response);
         wings_protocol::secret::wipe_body(trimmed_path, &mut request.body);
         let response = response.map_err(map_proxy_error)?;
