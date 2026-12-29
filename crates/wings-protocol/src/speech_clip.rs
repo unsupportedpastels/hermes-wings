@@ -44,9 +44,9 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::atomic::Ordering;
-    use std::time::Instant;
+    use std::sync::{Arc, mpsc};
 
-    fn gateway(reply: Option<&'static str>) -> (Connection, std::thread::JoinHandle<String>) {
+    fn fetch(profile: Option<&'static str>, reply: Option<&str>) -> (Res<Vec<u8>>, String) {
         crate::credentials::deny_os_keychain();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let conn = Connection {
@@ -54,35 +54,57 @@ mod tests {
             token: "tok-sec-7".into(),
             ..Default::default()
         };
-        let served = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            let mut seen = Vec::new();
-            let mut block = [0; 4_096];
-            while !seen.ends_with(b"}") {
-                match socket.read(&mut block) {
-                    Ok(n @ 1..) => seen.extend(&block[..n]),
-                    _ => break,
-                }
-            }
-            if let Some(body) = reply {
-                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
-                let _ = socket.write_all(format!("{head}{body}").as_bytes());
-            } else {
-                // Hold the request until the client hangs up.
-                let _ = socket.read(&mut block);
-            }
-            String::from_utf8_lossy(&seen).into_owned()
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(fetch_clip(&conn, profile, "Hello.", &flag));
         });
-        (conn, served)
+        let mut socket = crate::tests::accept_request(&listener);
+        let mut seen = Vec::new();
+        let mut block = [0; 4096];
+        while !seen.ends_with(b"}") {
+            let n = socket.read(&mut block).unwrap();
+            assert_ne!(n, 0, "client closed before sending the request");
+            seen.extend_from_slice(&block[..n]);
+        }
+        let seen = String::from_utf8(seen).unwrap();
+        if let Some(body) = reply {
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        } else {
+            // Exercise an in-flight cancellation even on a slow runner.
+            assert!(seen.ends_with(r#"{"text":"Hello."}"#));
+            cancel.store(true, Ordering::Release);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let result = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("fetch_clip did not return");
+        if reply.is_none() {
+            socket
+                .set_read_timeout(Some(
+                    deadline.saturating_duration_since(std::time::Instant::now()),
+                ))
+                .unwrap();
+            match socket.read(&mut block) {
+                Ok(0) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+                other => panic!("client did not hang up: {other:?}"),
+            }
+        }
+        (result, seen)
     }
 
     #[test]
     fn a_clip_arrives_as_the_provider_made_it() {
         let reply = r#"{"ok":true,"data_url":"data:audio/mpeg;base64,SUQzBA=="}"#;
-        let (conn, served) = gateway(Some(reply));
-        let clip = fetch_clip(&conn, Some("ada"), "Hello.", &AtomicBool::new(false));
+        let (clip, seen) = fetch(Some("ada"), Some(reply));
         assert_eq!(clip.unwrap(), b"ID3\x04");
-        let seen = served.join().unwrap();
         assert!(
             seen.starts_with("POST /api/audio/speak?profile=ada "),
             "{seen}"
@@ -99,17 +121,7 @@ mod tests {
 
     #[test]
     fn canceling_hangs_up_at_once() {
-        let (conn, served) = gateway(None);
-        let cancel = AtomicBool::new(false);
-        let started = Instant::now();
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                std::thread::sleep(Duration::from_millis(100));
-                cancel.store(true, Ordering::Release);
-            });
-            assert!(fetch_clip(&conn, None, "Hello.", &cancel).is_err());
-        });
-        served.join().unwrap();
-        assert!(started.elapsed() < Duration::from_secs(5));
+        let (result, _) = fetch(None, None);
+        assert_eq!(result, Err(VoiceError::Transport("canceled")));
     }
 }
