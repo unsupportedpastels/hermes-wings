@@ -135,8 +135,8 @@ enum BlockedError {
 pub struct PresenceTracker {
     policy: PresenceRetryPolicy,
     next_token: u64,
-    told: Option<(u64, ClientActivityParams)>,
-    confirmed: Option<(u64, ClientActivityParams)>,
+    told: Option<(u64, ClientActivityParams, u64)>,
+    confirmed: Option<(u64, ClientActivityParams, u64)>,
     last_failed: Option<ClientActivityParams>,
     attempts: u32,
     next_retry_at_ms: Option<u64>,
@@ -212,14 +212,14 @@ impl PresenceTracker {
             if self
                 .told
                 .as_ref()
-                .is_some_and(|(_, p)| is_connection_level_claim(p))
+                .is_some_and(|(_, p, _)| is_connection_level_claim(p))
             {
                 self.told = None;
             }
             if self
                 .confirmed
                 .as_ref()
-                .is_some_and(|(_, p)| is_connection_level_claim(p))
+                .is_some_and(|(_, p, _)| is_connection_level_claim(p))
             {
                 self.confirmed = None;
             }
@@ -239,6 +239,14 @@ impl PresenceTracker {
         }
     }
 
+    /// A stale clock needs no withdrawal while the same chat remains visible:
+    /// the gateway ages its record without another frame.
+    pub fn claims(&self, session: Option<&str>) -> bool {
+        self.told.as_ref().is_some_and(|(_, p, _)| {
+            p.can_alert == Some(true) && p.sessions.first().map(String::as_str) == session
+        })
+    }
+
     /// Evaluates whether `params` should be sent at monotonic time `now_ms`.
     pub fn prepare_send(
         &mut self,
@@ -253,20 +261,37 @@ impl PresenceTracker {
         if params.validate().is_err() {
             return PresenceSendDecision::Invalid;
         }
-        if self.told.as_ref().is_some_and(|(_, last)| last == params) {
-            self.next_retry_at_ms = None;
-            return PresenceSendDecision::Duplicate;
+        // A moving idle clock must neither defeat deduplication nor bypass a
+        // refusal or retry timer. Refresh an active claim every 45s, or when
+        // input advances by a second and the reported input is 30s old.
+        let same = |last: &ClientActivityParams| {
+            last.sessions == params.sessions
+                && last.can_alert == params.can_alert
+                && last.away == params.away
+                && last.basis == params.basis
+        };
+        if let Some((_, last, sent_at_ms)) = &self.told
+            && same(last)
+        {
+            let elapsed = now_ms.saturating_sub(*sent_at_ms);
+            let age = last.idle_seconds + elapsed as f64 / 1000.0;
+            let due = params.can_alert == Some(true)
+                && (elapsed >= 45_000 || (age >= 30.0 && age - params.idle_seconds >= 1.0));
+            if !due {
+                self.next_retry_at_ms = None;
+                return PresenceSendDecision::Duplicate;
+            }
         }
         match &self.blocked {
             Some(BlockedError::Connection(code)) => {
                 return PresenceSendDecision::Disabled { code: *code };
             }
-            Some(BlockedError::Payload(code, rejected)) if rejected == params => {
+            Some(BlockedError::Payload(code, rejected)) if same(rejected) => {
                 return PresenceSendDecision::Disabled { code: *code };
             }
             _ => {}
         }
-        if self.last_failed.as_ref().is_some_and(|last| last == params) {
+        if self.last_failed.as_ref().is_some_and(same) {
             if self.exhausted {
                 return PresenceSendDecision::RetriesExhausted;
             }
@@ -279,7 +304,7 @@ impl PresenceTracker {
         self.next_retry_at_ms = None;
         let token = self.next_token;
         self.next_token = self.next_token.saturating_add(1);
-        self.told = Some((token, params.clone()));
+        self.told = Some((token, params.clone(), now_ms));
         PresenceSendDecision::Send(token)
     }
 
@@ -287,13 +312,13 @@ impl PresenceTracker {
     ///
     /// Ignores late or pre-reset tokens that no longer match the newest send.
     pub fn record_success(&mut self, token: u64) {
-        let Some((current, payload)) = self.told.as_ref() else {
+        let Some((current, _, _)) = self.told.as_ref() else {
             return;
         };
         if *current != token {
             return;
         }
-        self.confirmed = Some((token, payload.clone()));
+        self.confirmed = self.told.clone();
         self.last_failed = None;
         self.attempts = 0;
         self.next_retry_at_ms = None;
@@ -307,7 +332,7 @@ impl PresenceTracker {
     /// in milliseconds for transient errors, or `None` when ignored, non-retryable, or
     /// exhausted.
     pub fn record_failure(&mut self, token: u64, code: Option<i64>, now_ms: u64) -> Option<u64> {
-        let (current, failed_payload) = self.told.as_ref()?;
+        let (current, failed_payload, _) = self.told.as_ref()?;
         if *current != token {
             return None;
         }

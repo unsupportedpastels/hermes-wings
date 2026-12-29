@@ -771,7 +771,8 @@ impl Render for WingsWorkspace {
                 frame.build(&self.shell, secondary, &theme, &sh)
             }
         });
-        let root = workspace_panes::workspace_root(theme.canvas_fill(), covered)
+        let root = workspace_panes::workspace_root(theme.canvas_fill(), covered);
+        let root = crate::live_client::helpers::presence_glue::listen(root, cx)
             .text_color(theme.text_primary())
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(workspace_panes::capture_key))

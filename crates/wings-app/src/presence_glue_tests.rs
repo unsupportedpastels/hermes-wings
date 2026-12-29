@@ -10,12 +10,25 @@ use wings_protocol::core::{CLIENT_ACTIVITY_METHOD, Client, Phase, Tab};
 use wings_shell::model::NavDestination;
 
 use super::{
-    PRESENCE_ACTIVE_SECONDS, PresenceState, dispatch_client_presence, on_sync, on_window_state,
-    parse_rpc_error_code, sync_workspace_at, tick,
+    PRESENCE_ACTIVE_SECONDS, PresenceState, on_sync, on_window_state, parse_rpc_error_code,
+    sync_workspace_at, tick,
 };
 use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::workspace::{ConnectionMode, WingsWorkspace};
 use crate::{RuntimeOptions, install_test_guards};
+
+// Unit cases inject a fresh page input or none. The window cases exercise the clock.
+fn dispatch_client_presence(
+    client: &mut Client,
+    state: &mut PresenceState,
+    generation: u64,
+    visible: bool,
+    active: bool,
+    now: Instant,
+) -> Option<super::DispatchedReport> {
+    let evidence = super::Evidence::sample(None, active.then_some(now), now, active);
+    super::dispatch_client_presence(client, state, generation, visible, evidence, now)
+}
 
 type Rpc = (u64, String, Value);
 type Rx = UnboundedReceiver<Command>;
@@ -538,6 +551,7 @@ fn workspace_hooks_respect_isolation_fixture_and_disconnect_lifecycle(
         ws.options.state_preset = None;
         assert!(drain_activity(&mut rx).is_empty());
 
+        ws.live.presence.last_input = Some(t0);
         // Connected live workspace sends `Page`-basis report; duplicate is suppressed.
         assert!(sync_workspace_at(ws, true, true, t0, w, cx));
         assert!(!sync_workspace_at(ws, true, true, t0 + ms(10), w, cx));
@@ -579,10 +593,102 @@ fn workspace_hooks_respect_isolation_fixture_and_disconnect_lifecycle(
         ws.live.last_phase = Some(Phase::Online);
         assert!(sync_workspace_at(ws, true, true, t0 + ms(30), w, cx));
         let _ = drain_activity(&mut rx);
+        ws.live.presence.last_input = Some(t0);
         let gen_before_off = ws.live.presence.generation();
         ws.disconnect(cx);
         assert_ne!(ws.live.presence.generation(), gen_before_off);
         assert!(!ws.live.presence.has_active_claim_for_test());
     })
     .expect("workspace lifecycle");
+}
+
+#[gpui::test]
+fn focus_without_input_never_claims_a_session(cx: &mut gpui::TestAppContext) {
+    install_test_guards();
+    let (sent, heard) = std::sync::mpsc::channel();
+    let url = wings_protocol::remote_rpc::stub::serve(Box::new(move |method, params| {
+        if method == CLIENT_ACTIVITY_METHOD {
+            let _ = sent.send(params.clone());
+        }
+        json!({})
+    }));
+    let (tx, events) = wings_protocol::transport::start(|| {});
+    let mut client = Client::new(tx);
+    client.connect(Connection {
+        url,
+        ..conn("default")
+    });
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let ready =
+            matches!(&event, Event::Notification { method, .. } if method == "native.capabilities");
+        client.event(event);
+        if ready {
+            break;
+        }
+    }
+    set_caps(&mut client, true, false);
+    set_session(&mut client, "session");
+    cx.update(|cx| cx.set_global(Pcg(client)));
+    let win = cx.add_window(|w, cx| {
+        let mut ws = WingsWorkspace::new_for_options(RuntimeOptions::default(), w, cx);
+        ws.connection_mode = ConnectionMode::Connected;
+        ws.live.last_phase = Some(Phase::Online);
+        ws
+    });
+    win.update(cx, |ws, w, cx| {
+        let now = Instant::now();
+        if sync_workspace_at(ws, true, true, now, w, cx) {
+            panic!(
+                "Focus alone sent {}",
+                heard.recv_timeout(Duration::from_secs(5)).unwrap()
+            );
+        }
+    })
+    .unwrap();
+    let mut v = VisualTestContext::from_window(win.into(), cx);
+    v.simulate_mouse_move(
+        gpui::point(gpui::px(224.), gpui::px(311.)),
+        None,
+        Default::default(),
+    );
+    let report = || heard.recv_timeout(Duration::from_secs(5)).unwrap();
+    win.update(&mut v, |ws, w, cx| {
+        let now = ws
+            .live
+            .presence
+            .last_input
+            .expect("the window recorded the pointer move");
+        assert!(sync_workspace_at(ws, true, true, now + ms(1250), w, cx));
+        assert_eq!(
+            report(),
+            json!({
+                "basis":"page", "idle_seconds":1.25, "can_alert":true, "sessions":["session"]
+            })
+        );
+        assert!(!sync_workspace_at(ws, true, true, now + ms(2000), w, cx));
+        // A stale sample alone causes no further report. The server ages the claim.
+        assert!(!sync_workspace_at(ws, true, true, now + ms(60_000), w, cx));
+        let mut state = PresenceState::default();
+        cx.update_global::<Pcg, _>(|g, _| {
+            let mut sample = |system, page, at| {
+                let when = now + ms(at);
+                let evidence = super::Evidence::sample(Some(system), page, when, true);
+                super::dispatch_client_presence(&mut g.0, &mut state, 1, true, evidence, when)
+                    .is_some()
+            };
+            assert!(!sample(60., None, 0));
+            assert!(sample(12., None, 1000));
+            assert_eq!(
+                report(),
+                json!({
+                    "basis":"system", "idle_seconds":12., "can_alert":true, "sessions":["session"]
+                })
+            );
+            assert!(!sample(13., None, 2000));
+            assert!(sample(65., Some(now + ms(30_900)), 31_000));
+            assert_eq!(report()["idle_seconds"], json!(0.1));
+        });
+    })
+    .unwrap();
 }

@@ -477,3 +477,32 @@ fn payload_dedupe_superseding_tokens_and_capability_drop() {
         PresenceSendDecision::Send(_)
     ));
 }
+#[test]
+fn a_failed_presence_heartbeat_retries_on_the_clock_of_the_confirmed_report() {
+    let caps = PresenceCapabilities {
+        client_activity: true,
+        client_activity_connection: false,
+    };
+    let mut tracker = PresenceTracker::default();
+    let sample = |age| session_params("s", age);
+    let PresenceSendDecision::Send(first) = tracker.prepare_send(caps, &sample(0.), 0) else {
+        panic!()
+    };
+    tracker.record_success(first);
+    assert_eq!(
+        tracker.prepare_send(caps, &sample(44.), 44000),
+        PresenceSendDecision::Duplicate
+    );
+    let PresenceSendDecision::Send(beat) = tracker.prepare_send(caps, &sample(45.), 45000) else {
+        panic!()
+    };
+    assert_eq!(tracker.record_failure(beat, None, 45000), Some(2000));
+    assert_eq!(
+        tracker.prepare_send(caps, &sample(46.), 46000),
+        PresenceSendDecision::Backoff { retry_at_ms: 47000 }
+    );
+    assert!(matches!(
+        tracker.prepare_send(caps, &sample(47.), 47000),
+        PresenceSendDecision::Send(_)
+    ));
+}

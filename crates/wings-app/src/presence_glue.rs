@@ -1,15 +1,9 @@
-//! Owner-scoped `client.activity` (`Page` basis) reporting wired to [`PresenceTracker`].
-//!
-//! `wings-platform` does not expose an OS idle clock yet, so reports always use
-//! [`ClientActivityBasis::Page`] (`System` basis is deferred until a platform idle
-//! source exists). Per the upstream protocol contract (`ClientActivityParams`),
-//! there is no `connection_id` field; `client_activity_connection` gates whether an
-//! empty-session active claim (`sessions: []`, `can_alert: true`) may be sent when
-//! the window is focused without a bound native chat session in view.
+//! Owner-scoped `client.activity`. Focus gates claims but is never evidence of input.
+//! No connection ID, profile, event details, or absolute input time leave this window.
 
 use std::time::{Duration, Instant};
 
-use gpui::{BorrowAppContext, Context, Window};
+use gpui::{BorrowAppContext, Context, Div, InteractiveElement, Window};
 use serde_json::Value;
 use wings_protocol::api::ADMITTED_NOTHING;
 use wings_protocol::core::{
@@ -53,6 +47,8 @@ pub(crate) struct DispatchedReport {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PresenceState {
     tracker: PresenceTracker,
+    last_input: Option<Instant>,
+    last_pointer: Option<gpui::Point<gpui::Pixels>>,
     epoch: Option<Instant>,
     generation: u64,
     retry_generation: u64,
@@ -190,29 +186,77 @@ impl PresenceState {
     }
 }
 
-fn withdrawal_params() -> ClientActivityParams {
+/// The OS clock may lag behind typing in the foreground window. Without a
+/// system clock only this window's own visible input counts.
+#[derive(Clone, Copy)]
+struct Evidence {
+    basis: ClientActivityBasis,
+    idle: f64,
+    focused: bool,
+}
+
+impl Evidence {
+    fn sample(system: Option<f64>, page: Option<Instant>, now: Instant, focused: bool) -> Self {
+        let age = page.map(|at| now.saturating_duration_since(at).as_secs_f64());
+        let (basis, idle) = match system {
+            Some(seconds) => (
+                ClientActivityBasis::System,
+                age.filter(|_| focused).map_or(seconds, |s| s.min(seconds)),
+            ),
+            None => (
+                ClientActivityBasis::Page,
+                age.unwrap_or(PRESENCE_ACTIVE_SECONDS),
+            ),
+        };
+        Self {
+            basis,
+            idle,
+            focused,
+        }
+    }
+}
+
+/// Record only the instant. A synthetic pointer move after a repaint at
+/// the same position must not keep an unattended window active.
+pub(crate) fn listen(root: Div, cx: &mut Context<WingsWorkspace>) -> Div {
+    fn input(ws: &mut WingsWorkspace, window: &Window) {
+        if window.is_visible() {
+            ws.live.presence.last_input = Some(Instant::now());
+        }
+    }
+    root.capture_key_down(cx.listener(|ws, _, w, _| input(ws, w)))
+        .capture_any_mouse_down(cx.listener(|ws, _, w, _| input(ws, w)))
+        .on_scroll(cx.listener(|ws, _, w, _| input(ws, w)))
+        .on_mouse_move(cx.listener(|ws, e: &gpui::MouseMoveEvent, w, _| {
+            if ws.live.presence.last_pointer.replace(e.position) != Some(e.position) {
+                input(ws, w);
+            }
+        }))
+}
+
+fn withdrawal_params(basis: ClientActivityBasis) -> ClientActivityParams {
     ClientActivityParams {
         sessions: Vec::new(),
         idle_seconds: PRESENCE_ACTIVE_SECONDS,
-        basis: ClientActivityBasis::Page,
+        basis,
         can_alert: Some(false),
         away: false,
     }
 }
 
 fn build_activity_params(
-    user_present: bool,
+    evidence: Evidence,
     session_id: Option<String>,
     caps: PresenceCapabilities,
     has_active_claim: bool,
 ) -> Option<(ClientActivityParams, ClaimMeta)> {
-    if user_present {
+    if evidence.focused && evidence.idle < PRESENCE_ACTIVE_SECONDS {
         if let Some(id) = session_id {
             return Some((
                 ClientActivityParams {
                     sessions: vec![id],
-                    idle_seconds: 0.0,
-                    basis: ClientActivityBasis::Page,
+                    idle_seconds: evidence.idle,
+                    basis: evidence.basis,
                     can_alert: Some(true),
                     away: false,
                 },
@@ -226,8 +270,8 @@ fn build_activity_params(
             return Some((
                 ClientActivityParams {
                     sessions: Vec::new(),
-                    idle_seconds: 0.0,
-                    basis: ClientActivityBasis::Page,
+                    idle_seconds: evidence.idle,
+                    basis: evidence.basis,
                     can_alert: Some(true),
                     away: false,
                 },
@@ -240,7 +284,7 @@ fn build_activity_params(
     }
     has_active_claim.then(|| {
         (
-            withdrawal_params(),
+            withdrawal_params(evidence.basis),
             ClaimMeta {
                 active: false,
                 connection_level: false,
@@ -329,12 +373,12 @@ pub(crate) fn parse_rpc_error_code(message: &str) -> Option<i64> {
 
 /// Evaluates [`PresenceTracker`] and dispatches `client.activity` through `client`
 /// when online, supported, and not deduplicated or backed off.
-pub(crate) fn dispatch_client_presence(
+fn dispatch_client_presence(
     client: &mut Client,
     state: &mut PresenceState,
     connection_generation: u64,
     pane_visible: bool,
-    user_present: bool,
+    evidence: Evidence,
     now: Instant,
 ) -> Option<DispatchedReport> {
     if !client.is_online() {
@@ -355,8 +399,14 @@ pub(crate) fn dispatch_client_presence(
         return None;
     }
     let session_id = active_session_id(client, pane_visible);
+    if evidence.focused
+        && evidence.idle >= PRESENCE_ACTIVE_SECONDS
+        && state.tracker.claims(session_id.as_deref())
+    {
+        return None;
+    }
     let Some((params, meta)) =
-        build_activity_params(user_present, session_id, caps, state.has_active_claim())
+        build_activity_params(evidence, session_id, caps, state.has_active_claim())
     else {
         if state.tracker.next_retry_at_ms().is_some() {
             state.retry_generation = state.retry_generation.wrapping_add(1);
@@ -435,17 +485,15 @@ pub(crate) fn sync_workspace_at(
     }
     let conn_gen = ws.live.connection_generation;
     let pane_visible = visible && ws.shell.active_nav.is_native();
-    let user_present = visible && focused;
+    let system = if is_test_isolated() {
+        None
+    } else {
+        wings_platform::idle::seconds()
+    };
+    let evidence = Evidence::sample(system, ws.live.presence.last_input, now, visible && focused);
     let presence = &mut ws.live.presence;
     let dispatched = cx.update_global::<Pcg, _>(|g, _| {
-        dispatch_client_presence(
-            &mut g.0,
-            presence,
-            conn_gen,
-            pane_visible,
-            user_present,
-            now,
-        )
+        dispatch_client_presence(&mut g.0, presence, conn_gen, pane_visible, evidence, now)
     });
     let Some(report) = dispatched else {
         return false;
