@@ -33,7 +33,10 @@ jobs:
       - name: Check static gates
         run: python3 -B tools/check_gates.py --root .
 
-      - name: Run Python unit tests (test_*.py)
+      - name: Syntax-check Linux installer
+        run: bash -n tools/install-linux.sh
+
+      - name: Run Python unit tests including the Linux installer (test_*.py)
         run: python3 -B -m unittest discover -s tools -p 'test_*.py'
 
       - name: Run Python unit tests (*_test.py)
@@ -41,7 +44,9 @@ jobs:
 
       - name: Syntax-check Node scripts
         run: |
-          for script in tools/mock_gateway.mjs tools/test_embed_bridge.mjs tools/e2e_live_test.mjs; do
+          for script in tools/mock_gateway.mjs tools/test_embed_bridge.mjs tools/e2e_live_test.mjs \
+                        tools/test_inbox_page.mjs tools/test_page_agent.mjs tools/test_page_find.mjs \
+                        crates/wings-app/src/sidebar_wire.cjs; do
             node --check "$script"
           done
 
@@ -376,6 +381,7 @@ jobs:
           if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+          & '.\tools\win-test-manifest.ps1' -Exe 'target\wings-win\hermes-wings.exe'
           $zips = @(Get-ChildItem -LiteralPath 'target' -Filter 'HermesWings-*-win-x64.zip' -File)
           if ($zips.Count -ne 1) {
             throw "Expected 1 portable zip in target/, found $($zips.Count)"
@@ -409,6 +415,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libfreetype-dev \
+            libxcb1-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
             libxcb-shape0-dev \
@@ -487,6 +496,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libfreetype-dev \
+            libxcb1-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
             libxcb-shape0-dev \
