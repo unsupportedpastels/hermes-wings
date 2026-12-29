@@ -815,7 +815,7 @@ function createBridgeDispatcher({ origin, gateway, profile, theme, skin, wsTicke
           path: typeof args[0] === 'string' ? args[0] : ''
         }
       case 'profile.getDefault':
-        return { connectionId, profile }
+        return null
       case 'profile.setDefault': {
         const arg = (args[0] && typeof args[0] === 'object') ? args[0] : {}
         return {

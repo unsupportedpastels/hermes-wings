@@ -182,6 +182,22 @@ function faults(list, read) {
 }
 
 const cases = {
+  async 'the default badge is not the foreground agent'({ open }) {
+    const win = await open(OPS)
+    const badges = () => win.page.evaluate(() => [...document.querySelectorAll('.agent-directory-card')]
+      .filter(card => card.querySelector('.agent-directory-card-meta')?.textContent.startsWith('Default'))
+      .map(card => card.querySelector('.agent-directory-card-name')?.textContent))
+    await win.show('/profiles')
+    check('no saved route uses the default in the roster', await badges(), [NAMES[HOME]])
+    await win.chat(LAB, 'another-chat')
+    await win.show('/profiles')
+    check('another foreground chat changes nothing', await badges(), [NAMES[HOME]])
+    await win.page.evaluate(profile => window.__wingsRecv({ type: 'host.defaultProfileChanged',
+      payload: { route: { connectionId: 'local', profile }, change: 'chosen' } }), OPS)
+    await win.wait(300)
+    check('a saved choice from another window wins', await badges(), [NAMES[OPS]])
+  },
+
   async 'a refused read is reported and never retried'({ open, post }) {
     const win = await open(HOME)
     await post('inbox', { faults: { [OPS]: 'reject-read' } })

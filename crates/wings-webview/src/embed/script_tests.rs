@@ -182,7 +182,7 @@ vm.runInNewContext(script, context, { filename: "portal-bootstrap.js" });
   const prof = await d.profile.get();
   assert.equal(typeof prof.profile, "string");
   const defProf = await d.profile.getDefault();
-  assert.equal(typeof defProf.profile, "string");
+  assert.equal(defProf, null, "an unavailable preference is not the active agent");
   await assert.rejects(() => d.profile.setDefault({ connectionId: "local", profile: "ops" }));
   await assert.rejects(() => d.profile.set("ops"));
 

@@ -277,6 +277,44 @@ mod tests {
     }
 
     #[test]
+    fn agents_page_asks_the_saved_preference_not_the_chat_in_front() {
+        use crate::upstream::GatewayPortalUpstream;
+        use wings_webview::{
+            BridgeContext, BridgeDispatchAction, BrowserHost, RecordingWebView, SecondarySurface,
+            WebViewConfig, WebViewHost, bridge_ok_response, execute_deferred_bridge_op,
+        };
+
+        install_test_guards();
+        let mut host = WebViewHost::new();
+        let browser = BrowserHost::recording(Default::default(), Default::default(), None);
+        let view = RecordingWebView::new(&WebViewConfig::default(), browser);
+        host.ensure_surface_with(SecondarySurface::Settings, || {
+            Ok((Box::new(view.clone()), None))
+        })
+        .expect("mount");
+        let ctx = BridgeContext {
+            profile: "ops-agent".into(),
+            connection_id: "local".into(),
+            ..Default::default()
+        };
+        let up = GatewayPortalUpstream::offline();
+        // The pin answers null when nothing is saved. A broken write must not look successful.
+        for method in ["profile.getDefault", "profile.setDefault"] {
+            let request =
+                json!({"type":"guest.bridge", "payload":{"id":"d", "method":method, "args":[]}});
+            let action = host.begin_bridge_dispatch_with_context(&request.to_string(), &ctx, &up);
+            let Some(BridgeDispatchAction::Defer { op, .. }) = action else {
+                panic!("{method} bypassed the saved default: {:?}", view.calls());
+            };
+            let expected = handle(method, &[]).expect("default preference");
+            assert_eq!(
+                execute_deferred_bridge_op(&op, &ctx, &up),
+                bridge_ok_response("d", expected)
+            );
+        }
+    }
+
+    #[test]
     fn default_agent_is_checked_saved_and_kept_by_other_saves() {
         install_test_guards();
         let dir = std::env::temp_dir().join(format!("wings-agent-{}", std::process::id()));

@@ -74,6 +74,8 @@ pub(crate) fn is_async_bridge_method(method: &str) -> bool {
             | "oauthLoginConnectionConfig"
             | "oauthLogoutConnectionConfig"
             | "getConnectionConfig"
+            | "profile.getDefault"
+            | "profile.setDefault"
             | "getAgentRoster"
             | "getVersion"
             | "getRecentLogs"
@@ -267,27 +269,8 @@ pub(crate) fn handle_bridge_call(
                 "path": path,
             })
         }
-        "profile.getDefault" => json!({
-            "connectionId": ctx.resolved_connection_id(),
-            "profile": ctx.resolved_profile(),
-        }),
-        "profile.setDefault" => {
-            let arg = args.first();
-            let conn_id = arg
-                .and_then(|v| v.get("connectionId"))
-                .and_then(Value::as_str)
-                .and_then(non_empty)
-                .unwrap_or_else(|| ctx.resolved_connection_id());
-            let profile = arg
-                .and_then(|v| v.get("profile"))
-                .and_then(Value::as_str)
-                .and_then(non_empty)
-                .unwrap_or_else(|| ctx.resolved_profile());
-            json!({
-                "connectionId": conn_id,
-                "profile": profile,
-            })
-        }
+        // No saved choice: the page uses the roster's default, never the chat in front.
+        "profile.getDefault" => Value::Null,
         "host.openWorkspace" | "host.revealPane" => json!({ "ok": false, "unsupported": true }),
         _ => plugins::fallback_plugin_call(method)
             .unwrap_or_else(|| json!({ "ok": false, "error": "unsupported_in_native_embed" })),

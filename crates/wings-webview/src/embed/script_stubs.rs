@@ -489,7 +489,7 @@ function buildHermesDesktop() {
       },
       getDefault: function () {
         return safeBridge("profile.getDefault", [], function () {
-          return { connectionId: state.connectionId || null, profile: state.profile || "default" };
+          return null;
         }, function (r) { return r === null || Boolean(r && typeof r === "object" && typeof r.profile === "string"); });
       },
       setDefault: function (route) {
