@@ -8,6 +8,10 @@ Wings is a native Rust desktop client for Hermes Agent built on GPUI (the `gpui`
 - **Read-only upstream reference:** Do not modify an upstream Hermes Agent checkout from this repository without its maintainers' agreement.
 - **Local overrides:** Machine-specific workflow instructions may live in a git-ignored `AGENTS.local.md` at the repository root.
 
+## Publishing updates
+
+A push to public `main` offers that source to people running Hermes Wings. A click runs the installer from the offered commit on their computer. Keep history fast-forward, check the lockfile, page pin, installer and startup check on each supported system, and keep commit subjects suitable for the update window. Never push an experimental build to `main` for testing.
+
 ## Architecture
 
 ### Native GPUI Core Surfaces (5)

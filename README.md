@@ -65,6 +65,16 @@ Settings, Inbox, Library and other pages need WebKitGTK 4.1 with permission to s
 
 Spelling suggestions need Enchant 2, Hunspell or Aspell with a dictionary. We checked the package names on Fedora and Arch, not a full install. We haven't tested GNOME, KDE, a physical graphics card, input methods or a microphone.
 
+### Updating from inside the app
+
+Open the command palette and choose **Update Hermes Wings**, or click the client version in the status bar. Wings checks the public `main` branch after launch and once a day. Choose **Check again** for a fresh check. This is separate from **Update Hermes**, which concerns your agent.
+
+Review the changes, then choose **Update Hermes Wings**. This downloads and runs the new source installer on your computer, so it needs the same tools and disk space as the first install. You can keep chatting, open the build log, or cancel. After an interruption, start the update again to reuse the build files. Choose **Restart to update** when ready. Close other copies of Wings, save edits, finish terminal work and send or remove attachments before restarting. On a Mac, a locally signed build may need permission again.
+
+If Wings cannot identify an installed build, it shows recent changes instead of claiming you are up to date. It won't replace the app without verifying the installed source in public history. The manual commands for each system above still work. To clear cached builds, quit Wings and delete `hermes-wings-update` under `.cache` on Linux, `Library/Caches` on Mac, or `%LOCALAPPDATA%` on Windows. Do not clear it during an update.
+
+For agents: use **Update Hermes Wings** only at the user's request. Show any missing requirements, ask before installing tools, and get confirmation before restarting. If updating manually, use the original checkout and the matching installer above, not the updater's cache.
+
 ### Installing with an agent
 
 Tell your agent: *"Install https://github.com/unsupportedpastels/hermes-wings on this computer."*
