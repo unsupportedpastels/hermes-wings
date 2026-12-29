@@ -727,10 +727,7 @@ fn paste_clipboard_handles_raster_images_text_precedence_and_guards() {
     // oversized images are truncated in place to MAX_IMAGE + 1 so the host can toast.
     use ImageFormat as F;
     let bad = [F::Svg, F::Bmp, F::Tiff, F::Ico, F::Pnm];
-    for fmt in bad {
-        if cfg!(windows) && fmt == F::Bmp {
-            continue; // the app makes a PNG of it there
-        }
+    for fmt in (bad.into_iter()).filter(|f| cfg!(not(windows)) || *f != F::Bmp) {
         let item = img_item(fmt, b"abc".to_vec());
         assert_eq!(paste_clipboard(&mut draft, item, false, false), None);
     }
