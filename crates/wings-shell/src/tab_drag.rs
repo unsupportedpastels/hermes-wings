@@ -82,7 +82,12 @@ impl Places {
     }
 }
 
+mod zone;
+pub use zone::{GroupDrop, Zones, preview};
+use zone::{Origin, WeakZones};
+
 struct Held {
+    group: Option<Origin>,
     source: WindowId,
     ids: Vec<String>,
     pinned: bool,
@@ -97,6 +102,7 @@ struct Held {
 #[derive(Default)]
 struct TabDrags {
     places: HashMap<WindowId, Places>,
+    zones: HashMap<WindowId, WeakZones>,
     held: Option<Held>,
 }
 
@@ -117,6 +123,9 @@ pub(crate) fn note_strip(
     scroll: &ScrollHandle,
     cx: &mut App,
 ) {
+    if zone::strip(window, &tabs, scroll, cx) {
+        return;
+    }
     let places = cx.default_global::<TabDrags>().places.entry(window);
     let places = places.or_default();
     (places.tabs, places.scroll) = (tabs, scroll.clone());
@@ -156,6 +165,7 @@ pub fn forget(window: WindowId, cx: &mut App) {
     if cx.has_global::<TabDrags>() {
         let drags = cx.global_mut::<TabDrags>();
         drags.places.remove(&window);
+        drags.zones.remove(&window);
         if drags.held.as_ref().is_some_and(|h| h.source == window) {
             drags.held = None;
         }
@@ -199,7 +209,9 @@ pub(crate) fn start(load: Load, at: Point<Pixels>, window: &mut Window, cx: &mut
             cx.stop_propagation();
         }
     });
+    let group = zone::identify(window.window_handle().window_id(), &load.ids, cx);
     cx.default_global::<TabDrags>().held = Some(Held {
+        group,
         source: window.window_handle().window_id(),
         ids: load.ids,
         pinned: load.pinned,
@@ -256,7 +268,9 @@ pub(crate) fn follow(at: Point<Pixels>, window: &mut Window, cx: &mut App) {
         held.link && held.ids.len() == 1,
     );
     let own = Bounds::new(Point::default(), window.viewport_size());
-    let target = if places.over_strip(at) {
+    let target = if held.group.is_some() && own.contains(&at) {
+        zone::get(id, cx).and_then(|zones| zone::target(&zones.borrow(), at, held))
+    } else if places.over_strip(at) {
         // Moving every tab of a strip inside it changes nothing.
         (!all).then(|| TabDrop::Here {
             before: slot_before(&places.slots(), design(at.x), &ids, pinned),

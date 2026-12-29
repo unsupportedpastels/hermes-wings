@@ -418,6 +418,40 @@ impl Node {
     }
 }
 
+impl super::SplitLayout {
+    /// Moves an existing strip selection as one block. The first member is
+    /// the tab that should be visible at the destination.
+    pub fn place_block(&mut self, tabs: &[Tab], to: PaneId, place: &Place) -> bool {
+        let Some(front) = tabs.first() else {
+            return false;
+        };
+        let Some(source) = self.root.pane_of(front) else {
+            return false;
+        };
+        if tabs
+            .iter()
+            .enumerate()
+            .any(|(i, t)| !source.has(t) || tabs[..i].contains(t))
+        {
+            return false;
+        }
+        if let Place::Strip { before: Some(b) } = place
+            && (tabs.contains(b) || !self.pane(to).is_some_and(|p| p.has(b)))
+        {
+            return false;
+        }
+        if !self.move_tabs(tabs, to, place, front) {
+            return false;
+        }
+        let Some(landed) = self.root.pane_of(front).map(Pane::id) else {
+            return false;
+        };
+        self.focus(landed);
+        self.dock_as_stack(landed);
+        true
+    }
+}
+
 /// One tab to add.
 pub(super) struct Insert<'a> {
     pub(super) tab: &'a Tab,

@@ -635,6 +635,7 @@ pub(crate) fn drop_tabs(
     let views: Vec<u64> = ids.iter().filter_map(view).collect();
     let live = ws.is_live_mode() && cx.has_global::<Pcg>();
     match to {
+        TabDrop::Group(drop) => splits::dock(ws, ids, drop, window, cx),
         TabDrop::Here { before } if live => {
             let before = before.as_ref().and_then(view);
             cx.update_global::<Pcg, _>(|g, _| g.0.reorder_tabs(&views, before));

@@ -51,7 +51,7 @@ pub(super) fn header(
     pane: &Pane,
     owner: &Owner,
     cx: &Context<Ws>,
-) -> Option<Div> {
+) -> Option<(Div, wings_shell::split_frame::SplitArea)> {
     let (leading, trailing) = tree.corners();
     let id = pane.id();
     let epoch = tree.epoch();
@@ -92,6 +92,14 @@ pub(super) fn header(
         .iter()
         .map(|t| (t.id.clone(), ws.live.tab_view_ids[&t.id]))
         .collect();
+    let bounds =
+        ws.live
+            .splits
+            .as_ref()?
+            .host
+            .as_ref()?
+            .zones
+            .add(epoch, owner.view, expected.clone());
     let on_action: ShellActionHandler = Rc::new(move |action, window, cx| {
         let _ = weak.update(cx, |ws, cx| {
             if current(ws, epoch, id, &old, cx)
@@ -104,12 +112,9 @@ pub(super) fn header(
         });
     });
     let right = ws.shell.shows(wings_shell::narrow::Side::Right);
-    Some(render_chat_group(
-        &state,
-        right,
-        &ws.theme,
-        &on_action,
-        Some(info),
+    Some((
+        render_chat_group(&state, right, &ws.theme, &on_action, Some(info)),
+        bounds,
     ))
 }
 

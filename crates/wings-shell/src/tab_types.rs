@@ -29,6 +29,7 @@ pub struct TabChat {
 /// Where dragged tabs were let go. `before` names the tab that follows them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TabDrop {
+    Group(crate::tab_drag::GroupDrop),
     Here {
         before: Option<String>,
     },

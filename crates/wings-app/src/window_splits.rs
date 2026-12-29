@@ -127,6 +127,83 @@ impl Layout {
     }
 }
 
+/// The gesture is valid only for the lifetime and bindings painted at the
+/// press. A retired strip ID can already belong to another agent on release.
+pub(super) fn dock(
+    ws: &mut Ws,
+    ids: &[String],
+    drop: wings_shell::tab_drag::GroupDrop,
+    window: &mut Window,
+    cx: &mut Context<Ws>,
+) {
+    let Some(layout) = ws.live.splits.as_mut() else {
+        return;
+    };
+    if layout.host.is_none()
+        || layout.tree.epoch() != drop.epoch
+        || ids.len() != drop.source.len()
+        || !ws.shell.active_nav.is_native()
+    {
+        return;
+    }
+    let tree = &mut layout.tree;
+    let Some(target) = tree.pane_of(&drop.front.to_string()) else {
+        return;
+    };
+    if tree
+        .pane(target)
+        .and_then(|p| tree.chat_of(p.active()))
+        .and_then(|s| s.parse().ok())
+        != Some(drop.front)
+    {
+        return;
+    }
+    let tabs = ids
+        .iter()
+        .zip(drop.source)
+        .map(|(id, (old, view))| {
+            if id != &old || ws.live.tab_view_ids.get(id) != Some(&view) {
+                return None;
+            }
+            tree.tab_of(&view.to_string())
+        })
+        .collect::<Option<Vec<_>>>();
+    let Some(tabs) = tabs else {
+        return;
+    };
+    let Some(front) = ids.first() else {
+        return;
+    };
+    let place = if let Some(edge) = drop.edge {
+        Place::Edge(edge)
+    } else {
+        let before = match drop.before {
+            Some(id) => {
+                let Some(v) = ws.live.tab_view_ids.get(&id) else {
+                    return;
+                };
+                let Some(tab) = tree.tab_of(&v.to_string()) else {
+                    return;
+                };
+                Some(tab)
+            }
+            None => None,
+        };
+        Place::Strip { before }
+    };
+    if !tree.place_block(&tabs, target, &place) {
+        return;
+    }
+    ws.handle_shell_action(
+        wings_shell::model::ShellAction::SelectTab(front.clone()),
+        window,
+        cx,
+    );
+    crate::workspace::chat_host::sync(ws, cx);
+    keep(ws, window, cx);
+    cx.notify();
+}
+
 pub(crate) fn project(client: &Client, live: &mut LiveState) {
     if let Some(layout) = live.splits.as_mut()
         && !layout.reconcile(client, &live.tab_view_ids)

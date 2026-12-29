@@ -101,7 +101,11 @@ pub(crate) fn attach(
     cx: &Context<WingsWorkspace>,
 ) -> AnyElement {
     learn_titles(ws);
-    if has_active_room(ws) || ws.workspace.composer.send_disabled {
+    let edge = ws
+        .chat_owner
+        .as_ref()
+        .and_then(|owner| tab_drag::preview(window.window_handle().window_id(), owner.view, cx));
+    if has_active_room(ws) || (ws.workspace.composer.send_disabled && edge.is_none()) {
         return center;
     }
     let over = tab_drag::over_chat(window.window_handle().window_id(), cx);
@@ -135,7 +139,12 @@ pub(crate) fn attach(
             div()
                 .absolute() // wings:allow-absolute: measures the chat for a dragged tab
                 .inset_0()
-                .child(tab_drag::chat_target()),
+                .child(match edge {
+                    Some(edge) => {
+                        wings_shell::drop_sheet::render_drop_sheet(edge, theme).into_any_element()
+                    }
+                    None => tab_drag::chat_target().into_any_element(),
+                }),
         )
         .child(sheet(true, false, theme))
         .child(sheet(false, over, theme))

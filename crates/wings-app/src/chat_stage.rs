@@ -36,7 +36,7 @@ impl WingsWorkspace {
         let panes = fp(sb, ov, is_landing, can_center, show_connect);
         if !show_connect
             && !in_group
-            && let Some(center) = super::chat_host::render(self, cx)
+            && let Some(center) = super::chat_host::render(self, window, cx)
         {
             return ChatStage {
                 center,

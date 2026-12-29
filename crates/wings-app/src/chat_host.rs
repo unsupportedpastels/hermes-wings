@@ -25,7 +25,7 @@ pub(crate) struct Owner {
     generation: u64,
     gateway: String,
     agent: String,
-    view: u64,
+    pub(crate) view: u64,
 }
 impl Owner {
     fn of(generation: u64, client: &Client, view: u64) -> Option<Self> {
@@ -56,6 +56,7 @@ impl Owner {
 #[derive(Default)]
 pub(crate) struct Host {
     area: SplitArea,
+    zones: wings_shell::tab_drag::Zones,
     slots: HashMap<u64, Slot>,
     focus: std::cell::OnceCell<FocusHandle>,
 }
@@ -202,7 +203,7 @@ pub(crate) fn sync(ws: &mut Ws, cx: &mut Context<Ws>) {
     ws.live.splits = Some(layout);
 }
 
-pub(super) fn render(ws: &mut Ws, cx: &mut Context<Ws>) -> Option<AnyElement> {
+pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Option<AnyElement> {
     let layout = ws.live.splits.as_ref()?;
     let host = layout.host.as_ref()?;
     let tree = &layout.tree;
@@ -218,11 +219,12 @@ pub(super) fn render(ws: &mut Ws, cx: &mut Context<Ws>) -> Option<AnyElement> {
             }
         });
     });
+    host.zones.begin(window.window_handle().window_id(), cx);
     let mut bodies = HashMap::new();
     for pane in tree.panes() {
         let view = tree.chat_of(pane.active())?.parse::<u64>().ok()?;
         let slot = host.slots.get(&view)?;
-        let bar = groups::header(ws, tree, pane, &slot.owner, cx)?;
+        let (bar, bounds) = groups::header(ws, tree, pane, &slot.owner, cx)?;
         let owner = slot.owner.clone();
         let child = slot
             .chat
@@ -251,7 +253,11 @@ pub(super) fn render(ws: &mut Ws, cx: &mut Context<Ws>) -> Option<AnyElement> {
                 .overflow_hidden()
                 .child(body),
         );
-        bodies.insert(pane.id(), group.into_any_element());
+        let frame = div()
+            .size_full()
+            .on_children_prepainted(move |parts, _, _| bounds.set(parts.first().copied()))
+            .child(group);
+        bodies.insert(pane.id(), frame.into_any_element());
     }
     let root = ws.focus.clone();
     let focus = SplitFocus::new(&scope, move |w, cx| w.focus(&root, cx));

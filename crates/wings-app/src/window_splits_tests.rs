@@ -1,6 +1,57 @@
 use super::*;
 
 #[gpui::test]
+fn drag_to_an_edge_then_stack_in_the_other_chat(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
+    let window = divided(saved(&["a", "b", "c"], 2, &[]), Edge::Right);
+    let rig = launch(cx, "split-drag", vec![window], true);
+    rig.main
+        .update(cx, |ws, _, cx| {
+            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
+            cx.notify();
+        })
+        .unwrap();
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let drag = |v: &mut VisualTestContext, edge: bool| {
+        let from = v.debug_bounds("portal-tab-c").expect("source").center();
+        let target = rig
+            .main
+            .read_with(v, |ws, cx| {
+                let host = ws.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+                let id = if edge { "a" } else { "b" };
+                let view = *ws.live.tab_view_ids.get(id).unwrap();
+                host.chat(view).read(cx).transcript_scroll.bounds()
+            })
+            .unwrap();
+        assert!(!target.is_empty(), "{target:?}");
+        let to = if edge {
+            point(target.left() + px(8.), target.center().y)
+        } else {
+            target.center()
+        };
+        v.simulate_mouse_move(from, None, Modifiers::none());
+        v.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        v.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+        v.run_until_parked();
+        assert_eq!(v.debug_bounds("split-drop-Left").is_some(), edge);
+        v.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        v.run_until_parked();
+        assert!(v.debug_bounds("split-drop-Left").is_none());
+    };
+    drag(&mut v, true);
+    assert_eq!(
+        arrangement(&cx.update(saved_now)[GATEWAY][0]).on_screen(),
+        ["default/c", "default/a", "default/b"]
+    );
+    drag(&mut v, false);
+    let file = cx.update(saved_now);
+    let tree = arrangement(&file[GATEWAY][0]);
+    assert_eq!(tree.on_screen(), ["default/a", "default/c"]);
+    assert_eq!(tree.panes()[1].tabs().len(), 2);
+}
+
+#[gpui::test]
 fn group_cycle_and_close_keep_the_other_chats(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext};
     let first = divided(saved(&["a", "b", "c"], 2, &[]), Edge::Right);
