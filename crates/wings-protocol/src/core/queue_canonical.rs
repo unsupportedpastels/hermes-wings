@@ -664,6 +664,8 @@ impl Client {
             && self.phase_for(tab) == Phase::Online
             && !self.tab_recovery_restarting(tab)
             && !tab.retry
+            && tab.queue.attaching.is_none()
+            && !self.opening_tab(tab.view_id)
             && !tab.chat.id.is_empty()
             && !tab.queue.canonical.reply_paused
     }

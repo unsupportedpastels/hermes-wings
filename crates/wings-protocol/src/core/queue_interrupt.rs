@@ -10,6 +10,16 @@ mod tests;
 /// `stop-turn.ts:198-200` when the turn stopped but its queue hold was not persisted.
 pub(in crate::core) const STOP_HOLD_NOT_STORED: &str = "Stopped, but the queue's pause could not be saved: restarting Hermes would run the queued messages.";
 
+impl Queue {
+    pub(in crate::core) fn accepts_binding(&self, next: &Chat) -> bool {
+        // `Chat::snapshot` already falls back to the runtime ID when the
+        // stored ID is omitted. An explicit different owner must never match.
+        self.attaching
+            .as_ref()
+            .is_none_or(|sid| sid == &next.stored)
+    }
+}
+
 impl Client {
     /// Handles a `session.interrupt` / `prompt.cancel` reply for the active tab.
     pub(in crate::core) fn finish_stop_receipt(&mut self, v: &Value) {
@@ -119,6 +129,21 @@ impl Client {
         true
     }
 
+    /// A stored chat can accept text into its local FIFO during a dial or
+    /// resume. This does not authorize a command, steer, or new session.
+    pub fn can_queue_while_opening(&self, tab: &Tab) -> bool {
+        !tab.retry
+            && !tab.is_asleep()
+            && !tab.chat.stored.is_empty()
+            && !tab.chat.compaction.working
+            && !self.mail_for(tab).read_only(tab)
+            && match self.phase_for(tab) {
+                Phase::Connecting => true,
+                Phase::Online => self.opening_tab(tab.view_id) || tab.history.loading_tail(),
+                _ => false,
+            }
+    }
+
     /// Queues the current composer draft, optionally carrying `interrupt_admission_id`
     /// for canonical queue admission (mutually exclusive with `queued: true`).
     pub(super) fn queue_current_draft_with_interrupt(
@@ -126,7 +151,12 @@ impl Client {
         interrupt_admission_id: Option<String>,
     ) -> bool {
         self.clear_held_enter();
-        if (self.phase != Phase::Online && !self.is_active_tab_restarting())
+        let waiting = self.can_queue_while_opening(self);
+        if (self.phase != Phase::Online && !self.is_active_tab_restarting() && !waiting)
+            || (waiting
+                && (self.queue.editing.is_some()
+                    || interrupt_admission_id.is_some()
+                    || slash::command(self.draft.trim_start())))
             || self.retry
             || !self.sendable()
         {
@@ -144,7 +174,11 @@ impl Client {
         let reply_to = self.files.take_pending_reply();
         self.error.clear();
         self.reset_slash();
-        self.queue.unpark();
+        if waiting && (self.phase == Phase::Connecting || self.opening()) {
+            self.queue.attaching = Some(self.chat.stored.clone());
+        } else {
+            self.queue.unpark();
+        }
         if self.server_owns_queue()
             && self.send_gate == send_gate::SendGate::Open
             && self.queue.entries.is_empty()

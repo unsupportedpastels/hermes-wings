@@ -13,6 +13,8 @@ use tokio_tungstenite::{
         handshake::server::{Request, Response},
     },
 };
+#[path = "chat_open_tests.rs"]
+mod chat_open_tests;
 const WAIT: Duration = Duration::from_secs(15);
 type Socket = WebSocketStream<TcpStream>;
 struct Fixture {

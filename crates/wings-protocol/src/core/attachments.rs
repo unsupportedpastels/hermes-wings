@@ -504,6 +504,7 @@ impl Tab {
             || self.files.any()
             || self.has_failed_submissions()
             || !self.queue.held.sends.is_empty()
+            || (self.queue.attaching.is_some() && !self.queue.entries.is_empty())
     }
     pub fn sendable(&self) -> bool {
         self.files.issue.is_none()

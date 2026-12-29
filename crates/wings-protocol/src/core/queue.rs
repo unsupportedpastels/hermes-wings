@@ -124,6 +124,8 @@ pub(super) struct QueuedSend {
 #[derive(Default)]
 pub struct Queue {
     pub entries: Vec<QueuedPrompt>,
+    /// Wait for an authoritative binding before draining input from the opening frame.
+    pub(in crate::core) attaching: Option<String>,
     pub parked: bool,
     /// Local row IDs, not server admission IDs. Only a targeted action or Resume releases them.
     unconfirmed_steers: std::collections::HashSet<String>,
@@ -496,7 +498,7 @@ impl Client {
     }
 
     pub fn drain_next_queued(&mut self) -> bool {
-        if !self.idle() {
+        if !self.idle() || self.queue.attaching.is_some() {
             return false;
         }
         let Some(pos) = self.queue.next_drain_index() else {

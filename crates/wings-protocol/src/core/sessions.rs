@@ -348,6 +348,7 @@ impl Client {
     pub(super) fn install_snapshot(&mut self, v: &Value, created: bool) {
         let mut next = Chat::snapshot(v);
         if next.id.is_empty()
+            || !self.queue.accepts_binding(&next)
             || !self.in_scope(v)
             || !self.in_scope(&v["usage"])
             || !self.in_scope(&v["info"])

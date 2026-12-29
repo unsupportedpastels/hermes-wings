@@ -192,7 +192,14 @@ impl Client {
         let at = self.routing.unwrap_or(self.selected);
         let lower = message.to_lowercase();
         let missing = lower.contains("session not found") || lower.contains("session_not_found");
-        if !missing || !self.tabs.get(at).is_some_and(|t| t.restored) {
+        // A message queued before attachment belongs to this chat. Keep
+        // the normal retry path instead of rebinding it to a blank tab.
+        if !missing
+            || !self
+                .tabs
+                .get(at)
+                .is_some_and(|t| t.restored && t.queue.attaching.is_none())
+        {
             return false;
         }
         self.tabs[at].restored = false;

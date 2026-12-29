@@ -1,0 +1,170 @@
+//! The composer queue belongs to a view even before its first handshake.
+use super::*;
+use crate::core::send_gate::{Answer, Passed, SendGate};
+
+async fn start() -> (Fixture, Socket) {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (tx, rx) = crate::transport::start(|| {});
+    let mut client = Client::new(tx);
+    client.connect(Connection {
+        url: format!("http://{}", server.local_addr().unwrap()),
+        ..account()
+    });
+    let mut f = Fixture { server, rx, client };
+    let mut a = f.dial(1).await;
+    f.startup(&mut a, "default", 9).await;
+    (f, a)
+}
+
+async fn until(s: &mut Socket, method: &str) -> Value {
+    loop {
+        let rpc = read_any(s).await;
+        if rpc["method"] == method {
+            return rpc;
+        }
+        assert_ne!(rpc["method"], "session.create");
+        assert_ne!(
+            rpc["method"], "prompt.submit",
+            "early or duplicate send: {rpc}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn chat_open_queues_through_the_gate_on_the_right_socket_once() {
+    let (mut f, mut home) = start().await;
+    f.client.set_send_gate(SendGate::Ask);
+    f.client.open_session_in_place("same");
+    let first = until(&mut home, "session.resume").await;
+    f.client.draft = "home".into();
+    assert!(f.client.queue_current_draft());
+    assert!(f.client.open_agent_session_in_place("lab", "same"));
+    f.client.draft = "lab".into();
+    assert!(f.client.queue_current_draft());
+    let mut lab = f.dial(2).await;
+    let second = until(&mut lab, "session.resume").await;
+    let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", other.local_addr().unwrap());
+    let key = crate::remote_owner::encode("open-away", "default");
+    assert!(
+        f.client
+            .open_remote_session(&key, Connection { url, ..account() }, "same")
+    );
+    f.client.draft = "away".into();
+    assert!(f.client.queue_current_draft());
+    f.server = other;
+    let mut away = f.dial(3).await;
+    let third = until(&mut away, "session.resume").await;
+    assert!(f.client.take_asks().is_empty());
+    let mut ids = std::collections::HashSet::new();
+    for (s, r, name, profile) in [
+        (&mut lab, second, "lab", "lab"),
+        (&mut home, first, "home", "default"),
+        (&mut away, third, "away", "default"),
+    ] {
+        let mut body = snapshot();
+        body["running"] = json!(name != "home");
+        body["pending"] = json!([]);
+        f.result(s, &r, body).await;
+        let asks = f.client.take_asks();
+        assert_eq!(asks.len(), 1, "{name}");
+        assert_eq!(asks[0].text, name);
+        let answer = Answer::Send(Passed {
+            text: format!("checked-{name}"),
+            ..Default::default()
+        });
+        f.client.answer_ask(asks[0].seq, answer.clone());
+        f.client.answer_ask(asks[0].seq, answer);
+        let sent = until(s, "prompt.submit").await;
+        let p = &sent["params"];
+        assert_eq!(p["profile"], profile);
+        assert_eq!(p["session_id"], "same");
+        assert_eq!(p["text"], format!("checked-{name}"));
+        assert!(ids.insert(p["submission_id"].clone()));
+        f.client.advance_sends();
+    }
+    for (i, s) in [&mut home, &mut lab, &mut away].into_iter().enumerate() {
+        f.client.select(i);
+        let _barrier = f
+            .client
+            .rpc_result("session.info", json!({"session_id":"same"}));
+        until(s, "session.info").await;
+    }
+}
+
+#[tokio::test]
+async fn chat_open_never_retargets_waiting_input_on_a_mismatched_resume() {
+    let (mut f, mut socket) = start().await;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut socket, "session.resume").await;
+    f.client.draft = "for the original only".into();
+    assert!(f.client.queue_current_draft());
+    let wrong = json!({"session_id":"other","stored_session_id":"other"});
+    f.result(&mut socket, &rpc, wrong).await;
+    assert!(f.client.retry && f.client.chat.id.is_empty());
+    assert_eq!(f.client.queue.entries[0].text, "for the original only");
+    let _barrier = f.client.rpc_result("session.list", json!({}));
+    until(&mut socket, "session.list").await;
+}
+
+#[tokio::test]
+async fn chat_open_timeout_uses_a_new_socket() {
+    let (mut f, mut first) = start().await;
+    f.client.open_session_in_place("same");
+    let resume = until(&mut first, "session.resume").await;
+    // Expire the read at the event boundary without making the suite wait
+    // for the wire deadline. Both dials and the queued send use real sockets.
+    f.client.chat.push("user", "already visible".into());
+    f.client.draft = "for this chat".into();
+    assert!(f.client.queue_current_draft());
+    f.client.event(Event::Result {
+        id: resume["id"].as_u64().unwrap(),
+        result: Err(crate::transport::RPC_TIMED_OUT.into()),
+    });
+    f.client.poll_history(|| {});
+    assert_eq!(f.client.phase, Phase::Connecting);
+    f.one(); // The wire retires the outstanding read.
+    f.one(); // The retired socket's Disconnected is fenced by the new dial.
+    let mut again = f.dial(2).await;
+    let retry = until(&mut again, "session.resume").await;
+    assert_eq!(retry["params"]["session_id"], "same");
+    f.result(&mut again, &retry, snapshot()).await;
+    assert!(!f.client.opening() && !f.client.retry);
+    let sent = until(&mut again, "prompt.submit").await;
+    assert_eq!(sent["params"]["text"], "for this chat");
+    assert_eq!(sent["params"]["session_id"], "same");
+}
+#[tokio::test]
+async fn chat_open_does_not_confuse_a_runtime_id_with_a_different_stored_chat() {
+    let (mut f, mut socket) = start().await;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut socket, "session.resume").await;
+    f.client.draft = "for the original only".into();
+    assert!(f.client.queue_current_draft());
+    let wrong = json!({"session_id":"same","stored_session_id":"other"});
+    f.result(&mut socket, &rpc, wrong).await;
+    assert!(f.client.retry && f.client.chat.id.is_empty());
+    let _barrier = f.client.rpc_result("session.list", json!({}));
+    until(&mut socket, "session.list").await;
+}
+
+#[tokio::test]
+async fn chat_open_missing_saved_chat_keeps_input_bound_for_retry() {
+    let (mut f, mut socket) = start().await;
+    f.client.restore_tabs(&[crate::core::saved_tabs::SavedTab {
+        agent: "default".into(),
+        chat: "same".into(),
+        ..Default::default()
+    }]);
+    f.client.select(1);
+    let rpc = until(&mut socket, "session.resume").await;
+    f.client.draft = "never send elsewhere".into();
+    assert!(f.client.queue_current_draft());
+    post(&mut socket, json!({"jsonrpc":"2.0","id":rpc["id"],"error":{"code":-32001,"message":"session not found"}})).await;
+    f.one();
+    assert_eq!(f.client.chat.stored, "same");
+    assert!(f.client.retry && f.client.chat.id.is_empty());
+    assert_eq!(f.client.queue.entries[0].text, "never send elsewhere");
+    let _barrier = f.client.rpc_result("session.list", json!({}));
+    until(&mut socket, "session.list").await;
+}

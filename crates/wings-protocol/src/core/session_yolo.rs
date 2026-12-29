@@ -246,6 +246,16 @@ impl Client {
             self.restore_unsent();
             return;
         }
+        // Only the accepted snapshot, after all its early events, can release
+        // a local opening queue. Replaying an old result cannot release it again.
+        if !created
+            && !self.retry
+            && !self.opening()
+            && !self.chat.id.is_empty()
+            && self.queue.attaching.take().is_some()
+        {
+            self.flush_ready_local_queue_to_canonical();
+        }
         self.finish_create();
     }
 
