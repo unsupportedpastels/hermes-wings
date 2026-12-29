@@ -416,6 +416,7 @@ fn visit_siblings(
     cx: &mut App,
     mut apply: impl FnMut(&mut WingsWorkspace, EntityId) -> bool,
 ) {
+    let origin_win = crate::hud::origin(origin_win, cx);
     let handles: Vec<_> = cx
         .windows()
         .into_iter()

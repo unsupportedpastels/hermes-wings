@@ -177,7 +177,10 @@ pub(super) fn pin_window_view(
     ws: &WingsWorkspace,
     cx: &mut Context<WingsWorkspace>,
 ) -> Option<u64> {
-    if !ws.is_live_mode() || !ws.live.multi_window_pinned || !cx.has_global::<Pcg>() {
+    if !ws.is_live_mode()
+        || (!ws.live.multi_window_pinned && !crate::hud::owns(cx))
+        || !cx.has_global::<Pcg>()
+    {
         return None;
     }
     let vid = ws

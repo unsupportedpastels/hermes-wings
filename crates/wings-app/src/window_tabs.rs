@@ -440,7 +440,7 @@ fn current(cx: &App) -> bool {
 
 /// Notes what a window shows now. `false` when nothing changed.
 fn note(ws: &Ws, own: EntityId, window: &Window, cx: &mut App) -> bool {
-    if global(cx).closed.contains(&own) {
+    if crate::hud::is_hud(window) || global(cx).closed.contains(&own) {
         return false;
     }
     if cx.global::<Pcg>().0.has_unnamed_drafts() {

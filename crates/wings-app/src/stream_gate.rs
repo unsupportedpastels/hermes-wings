@@ -221,6 +221,7 @@ fn hidden_text(ws: &WingsWorkspace, window: &Window, cx: &Context<WingsWorkspace
     use wings_protocol::core::Phase;
     let gate = &ws.live.stream;
     if window.is_visible()
+        || crate::hud::owns(cx)
         || gate.batch != Batch::Text
         || gate.progress
         || !ws.live.status_pump_started
@@ -258,7 +259,7 @@ pub(super) fn gather(
 ) -> bool {
     let phase = cx.global::<Pcg>().0.phase;
     let now = cx.background_executor().now();
-    let seen = is_seen(ws, window);
+    let seen = is_seen(ws, window) || crate::hud::owns(cx);
     let gate = &mut ws.live.stream;
     gate.other_text |= !cx
         .try_global::<live_pump::LivePumpGlobal>()
@@ -388,7 +389,7 @@ pub(super) fn can_wait(
         gate.run = TextRun::Here(tab.view_id);
         return false;
     }
-    let wait = !is_seen(ws, window);
+    let wait = !is_seen(ws, window) && !crate::hud::owns(cx);
     if wait {
         ws.live.stream.behind = true;
         // The conversation reads the pinned client's growing reply, not the painted rows.

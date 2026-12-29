@@ -506,6 +506,9 @@ impl Render for WingsWorkspace {
         if self.chat_owner.is_some() {
             return chat_host::render_leaf(self, window, cx);
         }
+        if crate::hud::owns(cx) {
+            return gpui::div().into_any_element();
+        }
         wings_ui::work::count(|w| w.window_builds += 1);
         wings_ui::tour_marks::begin_frame(window);
         crate::theme_glue::before_paint(self, cx);
