@@ -210,7 +210,9 @@ pub(crate) fn before_projection(ws: &mut Ws, cx: &mut Context<Ws>) {
     let stray = at > 0 && gone_before && shown.is_some_and(|s| !state.holds(at, s));
     state.windows[at].stale |= stray;
     let own_stray = online && std::mem::take(&mut state.windows[at].stale);
-    let recover = stale || own_stray;
+    // The previous window must not re-pin the chat just moved to a group.
+    let recover =
+        stale || own_stray || (moved && ws.live.splits.as_ref().is_some_and(|s| s.host.is_some()));
     ws.live.tabs_elsewhere = state.elsewhere(at, open.into_iter());
     if moved || recover || (!online && stray) {
         redraw_windows((!own_stray).then_some(own), recover, cx);

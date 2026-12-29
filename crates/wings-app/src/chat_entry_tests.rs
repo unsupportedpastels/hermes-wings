@@ -201,3 +201,39 @@ fn closing_one_split_window_does_not_change_the_others_layout(cx: &mut TestAppCo
     );
     assert!(others(cx, rig.main).is_empty());
 }
+
+#[gpui::test]
+fn existing_view_opens_here_without_spending_the_neighbor_window(cx: &mut TestAppContext) {
+    use wings_sidebar::model::SidebarAction;
+    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
+    let main = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let second = divided(saved(&["c", "d"], 0, &[]), Edge::Bottom);
+    let mut rig = launch(cx, "split-reveal", vec![main, second], true);
+    let peer = others(cx, rig.main)[0];
+    sync(cx, rig.main);
+    sync(cx, peer);
+    let _ = asked(&mut rig);
+    let c = peer
+        .read_with(cx, |ws, _| ws.live.tab_view_ids["c"])
+        .unwrap();
+    rig.main
+        .update(cx, |ws, w, cx| {
+            ws.handle_sidebar_or_hover(SidebarAction::SelectSession("c".into()), w, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, cx| {
+            assert_eq!(ws.front_chat(), Some(c));
+            assert_eq!(ws.front_pane(cx).unwrap().read(cx).front_chat(), Some(c));
+            let t = &ws.live.splits.as_ref().unwrap().tree;
+            assert_eq!(
+                t.on_screen(),
+                [ws.live.tab_view_ids["a"].to_string(), c.to_string()]
+            );
+            assert!(t.tab_of(&ws.live.tab_view_ids["b"].to_string()).is_some());
+        })
+        .unwrap();
+    assert_eq!(strip(cx, peer), ["*d"]);
+    assert!(asked(&mut rig).is_empty());
+}
