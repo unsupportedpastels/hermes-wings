@@ -2,6 +2,63 @@
 use super::*;
 use crate::core::send_gate::{Answer, Passed, SendGate};
 
+async fn confirm_path(f: &mut Fixture, paths: &[&[&str]]) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let wake = std::sync::Arc::new(move || {
+        let _ = tx.send(());
+    });
+    f.client.poll_redirects(wake.clone());
+    for path in paths {
+        let mut quiet = vec![];
+        let mut http = asking(&f.server, &mut quiet).await;
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(http.read_u8().await.unwrap());
+            assert!(request.len() < 8192);
+        }
+        let request = String::from_utf8(request).unwrap();
+        assert!(request.starts_with(&format!(
+            "GET /api/sessions/{}/latest-descendant?profile=default ",
+            path[0]
+        )));
+        let body =
+            json!({"requested_session_id":path[0],"path":path,"session_id":path.last().unwrap()})
+                .to_string();
+        http.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    }
+    timeout(WAIT, rx.recv()).await.unwrap().unwrap();
+    f.client.poll_redirects(wake);
+}
+
+#[tokio::test]
+async fn chat_open_rotation_after_click_uses_the_agents_own_path() {
+    let (mut f, mut s) = start().await;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut s, "session.resume").await;
+    f.client.draft = "rotated while opening".into();
+    assert!(f.client.queue_current_draft());
+    f.result(
+        &mut s,
+        &rpc,
+        json!({"session_id":"tip","stored_session_id":"tip","subscription_id":"next"}),
+    )
+    .await;
+    assert!(f.client.opening());
+    confirm_path(&mut f, &[&["same", "middle", "tip"]]).await;
+    let sent = until(&mut s, "prompt.submit").await;
+    assert_eq!(sent["params"]["session_id"], "tip");
+    assert_eq!(sent["params"]["text"], "rotated while opening");
+}
+
 async fn start() -> (Fixture, Socket) {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (tx, rx) = crate::transport::start(|| {});
@@ -107,8 +164,10 @@ async fn chat_open_never_retargets_waiting_input_on_a_mismatched_resume() {
     assert!(f.client.queue_current_draft());
     let wrong = json!({"session_id":"other","stored_session_id":"other"});
     f.result(&mut socket, &rpc, wrong).await;
+    confirm_path(&mut f, &[&["same"], &["other"]]).await;
     assert!(f.client.retry && f.client.chat.id.is_empty());
-    assert_eq!(f.client.queue.entries[0].text, "for the original only");
+    assert_eq!(f.client.draft, "for the original only");
+    assert!(f.client.queue.entries.is_empty());
     let _barrier = f.client.rpc_result("session.list", json!({}));
     until(&mut socket, "session.list").await;
 }
@@ -170,9 +229,26 @@ async fn chat_open_missing_saved_chat_keeps_input_bound_for_retry() {
     f.one();
     assert_eq!(f.client.chat.stored, "same");
     assert!(f.client.retry && f.client.chat.id.is_empty());
-    assert_eq!(f.client.queue.entries[0].text, "never send elsewhere");
+    assert_eq!(f.client.draft, "never send elsewhere");
+    assert!(f.client.queue.entries.is_empty());
     let _barrier = f.client.rpc_result("session.list", json!({}));
     until(&mut socket, "session.list").await;
+}
+#[tokio::test]
+async fn chat_open_stop_returns_waiting_input_without_interrupting_the_turn() {
+    let (mut f, mut socket) = start().await;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut socket, "session.resume").await;
+    f.client.draft = "take this back".into();
+    assert!(f.client.queue_current_draft());
+    f.client.stop();
+    assert_eq!(f.client.draft, "take this back");
+    assert!(f.client.queue.entries.is_empty());
+    f.result(&mut socket, &rpc, snapshot()).await;
+    let _barrier = f
+        .client
+        .rpc_result("session.info", json!({"session_id":"same"}));
+    until(&mut socket, "session.info").await;
 }
 
 #[tokio::test]
@@ -205,36 +281,48 @@ async fn chat_open_timeout_keeps_streaming_neighbor_on_its_socket() {
 }
 
 #[tokio::test]
-async fn chat_open_gateway_full_timeout_waits_for_explicit_retry() {
-    let (mut f, mut s) = start().await;
-    f.client.reader.modern = false;
-    f.client.open_session_in_place("same");
-    let rpc = until(&mut s, "session.resume").await;
-    assert_eq!(rpc["params"]["display_projection"], true);
-    f.client.event(Event::Result {
-        id: rpc["id"].as_u64().unwrap(),
-        result: Err(crate::transport::RPC_TIMED_OUT.into()),
-    });
-    f.client.poll_history(|| {});
-    assert!(f.client.retry && !f.client.opening());
-    assert_eq!(f.client.phase, Phase::Online);
+async fn chat_open_gateway_resolves_legacy_tip_and_logical_owner() {
+    for (asked, target) in [
+        ("root", "tip"),
+        ("middle", "tip"),
+        ("tip", "root"),
+        ("middle", "root"),
+    ] {
+        let (mut f, mut s) = start().await;
+        f.client.apply_session_list(100,false,&json!({"sessions":[{"id":"tip","_lineage_root_id":"root","_lineage_ids":["root","middle","tip"]}]}));
+        f.client.open_session_in_place(asked);
+        let rpc = until(&mut s, "session.resume").await;
+        f.client.draft = "for this chain".into();
+        assert!(f.client.queue_current_draft());
+        f.result(
+            &mut s,
+            &rpc,
+            json!({"session_id":target,"stored_session_id":target,"subscription_id":"here"}),
+        )
+        .await;
+        assert_eq!(f.client.chat.id, target, "{asked}");
+        let sent = until(&mut s, "prompt.submit").await;
+        assert_eq!(sent["params"]["session_id"], target);
+    }
 }
 
 #[tokio::test]
-async fn chat_open_stop_returns_waiting_input_without_interrupting_the_turn() {
-    let (mut f, mut socket) = start().await;
+async fn chat_open_archived_during_resume_returns_input() {
+    let (mut f, mut s) = start().await;
     f.client.open_session_in_place("same");
-    let rpc = until(&mut socket, "session.resume").await;
-    f.client.draft = "take this back".into();
+    let rpc = until(&mut s, "session.resume").await;
+    f.client.draft = "do not unarchive".into();
     assert!(f.client.queue_current_draft());
-    f.client.stop();
-    assert_eq!(f.client.draft, "take this back");
-    assert!(f.client.queue.entries.is_empty());
-    f.result(&mut socket, &rpc, snapshot()).await;
-    let _barrier = f
-        .client
-        .rpc_result("session.info", json!({"session_id":"same"}));
-    until(&mut socket, "session.info").await;
+    f.result(
+        &mut s,
+        &rpc,
+        json!({"session_id":"same","info":{"archived":true}}),
+    )
+    .await;
+    assert_eq!(f.client.draft, "do not unarchive");
+    assert!(f.client.error.contains("archived"));
+    let _barrier = f.client.rpc_result("session.list", json!({}));
+    until(&mut s, "session.list").await;
 }
 
 #[tokio::test]
@@ -281,4 +369,20 @@ async fn chat_open_gateway_two_waiting_inputs_stay_in_order() {
         .client
         .rpc_result("session.info", json!({"session_id":"same"}));
     until(&mut s, "session.info").await;
+}
+
+#[tokio::test]
+async fn chat_open_gateway_full_timeout_waits_for_explicit_retry() {
+    let (mut f, mut s) = start().await;
+    f.client.reader.modern = false;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut s, "session.resume").await;
+    assert_eq!(rpc["params"]["display_projection"], true);
+    f.client.event(Event::Result {
+        id: rpc["id"].as_u64().unwrap(),
+        result: Err(crate::transport::RPC_TIMED_OUT.into()),
+    });
+    f.client.poll_history(|| {});
+    assert!(f.client.retry && !f.client.opening());
+    assert_eq!(f.client.phase, Phase::Online);
 }

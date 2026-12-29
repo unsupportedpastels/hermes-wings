@@ -346,6 +346,13 @@ impl Client {
         }
     }
     pub(super) fn install_snapshot(&mut self, v: &Value, created: bool) {
+        if !created
+            && self.waiting_for_attach()
+            && (self.archived_parked || history::opening::archived(v))
+        {
+            self.failed(Action::Resume, "Chat archived");
+            return;
+        }
         let mut next = Chat::snapshot(v);
         if next.id.is_empty()
             || !self.queue.accepts_binding(&next)

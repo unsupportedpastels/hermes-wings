@@ -21,6 +21,7 @@ mod media;
 mod merge;
 pub(super) mod normalize;
 mod older;
+pub(super) mod opening;
 mod page;
 pub(super) mod peer_prompt;
 mod saved;
@@ -156,6 +157,7 @@ pub struct History {
     newest_row: Option<u64>,
     /// Stored messages by the chat's list row, read before the early tail was asked for.
     listed: Option<u64>,
+    redirect: Option<opening::Check>,
     pub(super) full_resume: bool,
     resume_timed_out: bool,
     resume_retries: u8,
@@ -230,6 +232,7 @@ impl History {
         }
     }
     pub(super) fn invalidate(&mut self) {
+        self.redirect = None;
         self.timeline_lifetime = timeline::Lifetime::default();
         #[cfg(test)]
         {
@@ -484,6 +487,7 @@ impl Client {
     // retired jobs immediately so stale fetches neither occupy slots nor publish.
     pub fn poll_history(&mut self, wake: impl Fn() + Send + Sync + 'static) {
         let wake = Arc::new(wake);
+        self.poll_redirects(wake.clone());
         self.recover_timed_out_resumes();
         self.start_wanted_rereads();
         self.flush_deferred_bot_refreshes();

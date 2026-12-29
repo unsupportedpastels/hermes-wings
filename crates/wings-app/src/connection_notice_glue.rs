@@ -249,6 +249,12 @@ pub(crate) fn sync_composer_connection(
     {
         n.can_retry = false;
     }
+    if tab.retry
+        && tab_err.ends_with("Your message was not sent.")
+        && let Some(n) = notice.as_mut()
+    {
+        n.message = tab_err.to_owned();
+    }
     let target = waiting_target(client, tab, has_painted);
     let reconnect = &live.project_cache.reconnect;
     let paused =

@@ -249,7 +249,10 @@ impl Client {
                 result: Err(ref reason),
                 ..
             } if reason == "Disconnected before reply; outcome unknown" => {}
-            Event::Result { id, result } => {
+            Event::Result { id, mut result } => {
+                if self.defer_redirect(id, &mut result) {
+                    return;
+                }
                 if let Some(p) = self.pending.remove(&id) {
                     if matches!(p.action, Action::DefaultEffort) {
                         self.record_option_write_outcome(id, result.is_ok());
@@ -370,12 +373,16 @@ impl Client {
                 self.chat.queued = 0;
                 self.retry = true;
                 self.history.note_resume_failure(message);
+                let refused = self.refused_opening(message);
                 self.restore_unsent();
                 if gone_chat::says_gone(message) && self.missing_says(gone_chat::Witness::Open) {
                     return;
                 }
                 if pending_bot_slash && self.routing.is_none_or(|i| i == self.selected) {
                     self.create_failures.push(self.redact(message));
+                }
+                if refused {
+                    return;
                 }
                 "Could not open the chat"
             }

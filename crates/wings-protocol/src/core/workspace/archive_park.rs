@@ -79,6 +79,9 @@ impl Client {
         self.forget_unsent_of(profile, ids);
         for tab in &mut self.tabs {
             if tab.slot == self.slot && ids.iter().any(|id| tab.owns_session(id)) {
+                if tab.return_opening_input() {
+                    tab.error = "This chat was deleted. Your message was not sent.".into();
+                }
                 tab.retired_replay = true;
             }
         }
