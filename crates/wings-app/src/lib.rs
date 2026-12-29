@@ -165,6 +165,7 @@ mod tool_output_glue;
 mod tray_glue;
 mod unsent_disk;
 mod unsent_glue;
+pub mod self_update;
 mod update_notices;
 pub mod upstream;
 mod usage_offer;
@@ -608,7 +609,8 @@ pub fn parse_args(args: &[String]) -> RuntimeOptions {
 /// Returns the formatted `--version` output line.
 pub fn version_line() -> String {
     format!(
-        "{APP_NAME} {APP_VERSION} (baseline {})",
+        "{APP_NAME} {APP_VERSION} (source {}; baseline {})",
+        self_update::version(),
         wings_protocol::BASELINE_REV
     )
 }

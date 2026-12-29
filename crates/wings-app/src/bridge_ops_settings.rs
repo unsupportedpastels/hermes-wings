@@ -27,7 +27,7 @@ pub(super) fn handle(up: &Up, method: &str, args: &[Value]) -> Option<Value> {
         "dataUrlReadMax.get" => read_max_json(),
         "dataUrlReadMax.set" => set_read_max(settings_dir(up).as_deref(), args),
         "connections.setLaunchMode" => set_launch_mode(up, args),
-        "updates.check" => updates_check(),
+        "updates.check" => crate::self_update::check(os_denied()),
         "updates.apply" => {
             json!({ "ok": false, "error": "unsupported", "message": copy::UPDATES_UNSUPPORTED })
         }
@@ -115,11 +115,6 @@ fn set_launch_mode(up: &Up, args: &[Value]) -> Value {
     }
 }
 
-fn updates_check() -> Value {
-    json!({ "supported": false, "reason": "no-updater", "message": copy::UPDATES_UNSUPPORTED,
-        "currentVersion": super::vs::client_app_version(),
-        "prestageSupported": false, "prestageStatus": "idle" })
-}
 fn removal_steps(exe: Option<&Path>) -> String {
     let Some(exe) = exe else {
         return copy::REMOVE_UNKNOWN.into();

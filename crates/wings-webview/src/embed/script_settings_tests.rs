@@ -136,6 +136,8 @@ fn cloud_and_limits_report_refusals_instead_of_inventing_answers() {
   answers["updates.check"] = { supported: false, reason: "no-updater", message: "m" };
   const up = await d.updates.check();
   a.deepEqual([up.supported, "behind" in up, "updateAvailable" in up], [false, false, false]);
+  answers["updates.check"] = { supported: true, updateAvailable: true, behind: 2 };
+  a.equal((await d.updates.check()).behind, 2);
   a.equal(typeof d.connections.setLaunchMode, "function");
   a.equal(d.connections.updateAll, undefined);
   a.equal(d.connections.updateManaged, undefined);

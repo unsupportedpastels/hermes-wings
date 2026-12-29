@@ -104,6 +104,7 @@ pub(crate) fn apply_live_status_bar(
     let behind = version_status::behind(client);
     next.backend_update_available = behind.is_some();
     next.backend_update_hint = behind.and_then(|n| (n > 0).then(|| format!("(+{n})")));
+    crate::self_update::project(next);
     version_status::sync_version_updates(next, connected);
     compact_glue::sync_from_client(client, connected);
     profile_switch_glue::sync_snapshot(client, std::time::Instant::now());

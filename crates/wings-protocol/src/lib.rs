@@ -34,6 +34,7 @@ pub mod route;
 pub mod secret;
 pub mod sidebar_model;
 pub mod signin;
+pub mod source_update;
 pub mod speech_clip;
 pub mod speech_text;
 pub mod ssh_remote;

@@ -131,12 +131,35 @@ fn startup_choice_decides_which_machine_opens() {
 }
 
 #[test]
+fn source_check_identifies_installed_wings_and_never_uses_page_repository() {
+    let dir = Dir::new();
+    let up = upstream(&dir);
+    let out = call(
+        &up,
+        "updates.check",
+        json!([{"branch":"other","url":"https://example.test"}]),
+    );
+    assert_eq!(out["supported"], true);
+    assert_eq!(out["branch"], "main");
+    assert_eq!(
+        out["mechanism"],
+        if cfg!(windows) {
+            "windows-handoff"
+        } else {
+            "posix-handoff"
+        }
+    );
+    assert_eq!(out["currentSha"].as_str().unwrap().len(), 40);
+}
+
+#[test]
 fn updates_and_uninstall_never_claim_more_than_wings_can_do() {
     let dir = Dir::new();
     let up = upstream(&dir);
     let out = call(&up, "updates.check", json!([]));
-    assert_eq!(out["supported"], false);
-    assert_eq!(out["message"], copy::UPDATES_UNSUPPORTED);
+    assert_eq!(out["supported"], true);
+    assert_eq!(out["error"], "check-failed");
+    assert!(out["message"].as_str().is_some_and(|m| !m.is_empty()));
     let version = call(&up, "getVersion", json!([]))["appVersion"].clone();
     assert_eq!(out["currentVersion"], version);
     // Either key would read as "up to date".

@@ -1,0 +1,65 @@
+//! The native client updater has no gateway, agent, profile or page-supplied settings.
+use serde_json::{Value, json};
+use std::sync::{Mutex, OnceLock};
+use wings_protocol::source_update::History;
+
+const COMMIT: Option<&str> = option_env!("WINGS_SOURCE_COMMIT");
+const TREE: Option<&str> = option_env!("WINGS_SOURCE_TREE");
+const DATE: Option<&str> = option_env!("WINGS_SOURCE_DATE");
+static HISTORY: OnceLock<Mutex<History>> = OnceLock::new();
+static LAST: Mutex<Value> = Mutex::new(Value::Null);
+
+pub(crate) fn version() -> String {
+    format!(
+        "{} tree {} {}",
+        COMMIT.unwrap_or("unknown"),
+        TREE.unwrap_or("unknown"),
+        DATE.unwrap_or("unknown")
+    )
+}
+
+/// Called by the asynchronous Settings bridge and the scheduled worker.
+pub(crate) fn check(denied: bool) -> Value {
+    let mechanism = if cfg!(windows) {
+        "windows-handoff"
+    } else {
+        "posix-handoff"
+    };
+    let mut status = json!({"supported":true,"mechanism":mechanism,"branch":"main",
+        "currentVersion":crate::live_project::live_project_glue::version_status::client_app_version(),"currentSha":COMMIT.unwrap_or_default(),
+        "prestageSupported":false,"prestageStatus":"idle"});
+    let result = if denied {
+        Err("Checking is disabled in this session.")
+    } else {
+        let mut history = HISTORY
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        history.check(COMMIT.unwrap_or_default(), TREE.unwrap_or_default())
+    };
+    match result {
+        Ok(Value::Object(fields)) => {
+            for (key, val) in fields {
+                status[key] = val;
+            }
+            *LAST.lock().unwrap_or_else(|p| p.into_inner()) = status.clone();
+        }
+        Ok(_) => unreachable!(),
+        Err(message) => {
+            status["error"] = json!("check-failed");
+            status["message"] = json!(message);
+        }
+    }
+    status
+}
+
+pub(crate) fn project(bar: &mut wings_shell::model::StatusBarModel) {
+    let Ok(last) = LAST.try_lock() else { return };
+    if let Some(available) = last["updateAvailable"].as_bool() {
+        bar.client_update_available = available;
+        bar.client_update_hint = last["behind"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .map(|n| format!("(+{n})"));
+    }
+}

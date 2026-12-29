@@ -126,7 +126,7 @@ function buildSettingsBridge() {
       }
     },
     updates: {
-      check: function () { return hostCall("updates.check", [], function (r) { return r.supported === false; }); },
+      check: function () { return hostCall("updates.check", [], function (r) { return typeof r.supported === "boolean"; }); },
       apply: function () { return hostCall("updates.apply", [], hasOk); },
       onProgress: noopSub, onStatus: noopSub
     },
