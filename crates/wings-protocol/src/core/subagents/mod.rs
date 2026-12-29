@@ -10,6 +10,7 @@ pub mod controls;
 mod controls_tests;
 mod delegate;
 mod history;
+mod live_count;
 mod retire;
 mod rows;
 mod worktrees;
@@ -20,6 +21,8 @@ pub use controls::{
 };
 pub use delegate::*;
 pub use history::DelegationHistory;
+pub use live_count::ChatSubagents;
+pub(in crate::core) use live_count::{SubagentFeed, roster_entry_for_tab};
 pub(in crate::core) use retire::{
     SubagentRunMeta, prune_finished_subagents_tracked, upsert_subagent_tracked,
 };

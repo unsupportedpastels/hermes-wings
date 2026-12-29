@@ -6,12 +6,12 @@
 
 use super::retire::{should_record_snapshot_detail, snapshot_child_id};
 use super::{
-    LiveWorkEntry, MAX_STREAM, MAX_SUBAGENTS, PREVIEW_MAX, RosterTask, SubagentProgress,
-    SubagentStatus, as_status, bump_subagent_rev, compact, format_tool, id_of, now_ms,
+    MAX_STREAM, MAX_SUBAGENTS, PREVIEW_MAX, SubagentFeed, SubagentProgress, SubagentStatus,
+    as_status, bump_subagent_rev, compact, format_tool, id_of, now_ms,
     reconcile_subagent_snapshot_tracked, str_field, str_list, timeout_summary, u64_field,
 };
 use crate::core::chat::{array, field};
-use crate::core::{Action, Client, Phase, Tab};
+use crate::core::{Action, Client, Phase};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -114,6 +114,7 @@ pub struct SubagentControlsState {
     /// Rich detail side-table keyed by `subagent_id`.
     pub details: HashMap<String, SubagentDetail>,
     pub branches: super::SubagentBranches,
+    pub(super) feed: SubagentFeed,
 }
 
 impl SubagentControlsState {
@@ -166,6 +167,7 @@ impl SubagentControlsState {
         if id.trim().is_empty() {
             return;
         }
+        self.feed.hear(false);
         let status = as_status(
             str_field(payload, "status"),
             event_type == "subagent.complete",
@@ -181,6 +183,7 @@ impl SubagentControlsState {
         subagents: &[SubagentProgress],
         retired: &HashSet<String>,
     ) {
+        self.feed.hear(true);
         let children = &children[..children.len().min(MAX_SUBAGENTS)];
         let subagents = &subagents[..subagents.len().min(MAX_SUBAGENTS)];
         let mut by_id: HashMap<&str, &SubagentProgress> = HashMap::with_capacity(subagents.len());
@@ -227,6 +230,7 @@ impl SubagentControlsState {
         self.feedback.retain(|_, entry| !entry.pending);
         self.tails.clear();
         self.tail_errors.clear();
+        self.feed.lose();
     }
 
     pub(in crate::core) fn insert_feedback(
@@ -712,88 +716,4 @@ impl Client {
             },
         );
     }
-}
-
-pub(in crate::core) fn roster_entry_for_tab(client: &Client, tab: &Tab) -> Option<LiveWorkEntry> {
-    if tab.chat.stored.is_empty() && tab.chat.id.is_empty() {
-        return None;
-    }
-    let slot_maps = if tab.slot == client.slot {
-        (client.profile() == tab.profile)
-            .then_some((&client.session_extras, &client.live_work_roster))
-    } else {
-        client.parked.get(&tab.slot).and_then(|p| {
-            p.connection
-                .as_ref()
-                .is_some_and(|c| c.profile == tab.profile)
-                .then_some((&p.session_extras, &p.live_work_roster))
-        })
-    };
-    let lineage = slot_maps
-        .and_then(|(extras, _)| {
-            [
-                tab.chat.stored.as_str(),
-                tab.chat.id.as_str(),
-                tab.lookup.as_str(),
-            ]
-            .into_iter()
-            .filter(|k| !k.is_empty())
-            .find_map(|k| extras.get(k))
-        })
-        .map_or(&[][..], |e| e.lineage_ids.as_slice());
-    if let Some(entry) =
-        client.roster_for_aliases(&tab.profile, &tab.chat.id, &tab.chat.stored, lineage)
-    {
-        return Some(entry);
-    }
-    let (_, fallback) = slot_maps?;
-    aggregate_roster_aliases(fallback, &tab.chat.id, &tab.chat.stored, lineage)
-}
-
-fn aggregate_roster_aliases(
-    roster: &HashMap<String, LiveWorkEntry>,
-    id: &str,
-    durable_id: &str,
-    lineage_ids: &[String],
-) -> Option<LiveWorkEntry> {
-    if roster.is_empty()
-        || ![id, durable_id]
-            .into_iter()
-            .chain(lineage_ids.iter().map(String::as_str))
-            .any(|a| !a.is_empty() && roster.contains_key(a))
-    {
-        return None;
-    }
-    let (mut seen, mut aliases) = (HashSet::new(), Vec::new());
-    for a in [id, durable_id]
-        .into_iter()
-        .chain(lineage_ids.iter().map(String::as_str))
-    {
-        if !a.is_empty() && seen.insert(a) {
-            aliases.push(a);
-        }
-    }
-    let (mut total_sub, mut total_bg, mut found) = (0usize, 0usize, false);
-    let (mut tasks, mut task_ids) = (Vec::<RosterTask>::new(), HashSet::new());
-    for alias in aliases {
-        if let Some(entry) = roster.get(alias) {
-            found = true;
-            total_sub = total_sub.saturating_add(entry.subagents);
-            total_bg = total_bg.saturating_add(entry.background);
-            for t in &entry.tasks {
-                if task_ids.insert(t.id.clone()) {
-                    tasks.push(t.clone());
-                }
-            }
-        }
-    }
-    if !found {
-        return None;
-    }
-    tasks.sort_by(|a, b| a.order().cmp(&b.order()));
-    Some(LiveWorkEntry {
-        subagents: total_sub.max(tasks.iter().filter(|t| t.status.is_live()).count()),
-        background: total_bg,
-        tasks,
-    })
 }

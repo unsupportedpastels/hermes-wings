@@ -22,9 +22,21 @@ pub struct ProfileRoster {
     until: Option<std::time::Instant>,
     pub(in crate::core) revision: u64,
     pub(in crate::core) updated_at: Option<std::time::Instant>,
+    /// When the read behind `entries` was sent; `None` while there is no answer to go by.
+    pub(in crate::core) asked_at: Option<std::time::Instant>,
 }
 
 impl ProfileRoster {
+    /// Whether `entries` is an answer: a chat it does not name has no work.
+    pub const fn answered(&self) -> bool {
+        self.asked_at.is_some()
+    }
+
+    fn drop_rows(&mut self) {
+        self.entries.clear();
+        self.asked_at = None;
+    }
+
     /// Drops an orphaned `in_flight` handle when root reconnect discards pending RPCs.
     pub(crate) fn clear_in_flight_on_connect(&mut self) {
         self.in_flight = None;
@@ -46,12 +58,12 @@ impl ProfileRoster {
             || lower.contains("unsupported")
         {
             self.unsupported = true;
-            self.entries.clear();
+            self.drop_rows();
             return;
         }
         self.failures = self.failures.saturating_add(1);
         if self.unsupported || self.failures >= 2 {
-            self.entries.clear();
+            self.drop_rows();
         }
         let wait = ROSTER_POLL
             .saturating_mul(1u32 << self.failures.min(16))
@@ -94,7 +106,7 @@ impl crate::core::Client {
         &self,
         tab: &crate::core::Tab,
     ) -> Option<crate::core::subagents::LiveWorkEntry> {
-        crate::core::subagents::controls::roster_entry_for_tab(self, tab)
+        crate::core::subagents::roster_entry_for_tab(self, tab)
     }
 
     /// Profiles with a socket in this window (active first, then parked), whose
@@ -257,7 +269,7 @@ impl crate::core::Client {
             return;
         }
         let now = std::time::Instant::now();
-        source.in_flight = None;
+        source.asked_at = source.in_flight.take().map(|(_, sent, _)| sent);
         source.failures = 0;
         source.until = None;
         source.entries = crate::core::subagents::parse_live_work_roster(v);
@@ -355,12 +367,12 @@ impl crate::core::Client {
         for (profile, source) in &mut self.profile_rosters {
             if source.in_flight.is_some_and(|(_, _, via)| via == slot) {
                 source.fail("socket closed", None);
-                source.entries.clear();
+                source.drop_rows();
             } else if !dropped_profile.is_empty() && profile == &dropped_profile {
-                source.entries.clear();
+                source.drop_rows();
             }
             if !any_open {
-                source.entries.clear();
+                source.drop_rows();
             }
         }
     }
