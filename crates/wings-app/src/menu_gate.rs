@@ -190,6 +190,15 @@ pub(crate) fn any_workspace_surface(ws: &Ws, mask: u16) -> bool {
         .any(|entry| entry.roles & mask != 0 && (entry.is_open)(ws))
 }
 
+/// A confirmation rendered over the window can be owned by its chat.
+/// Test both before dispatching a command, including remapped shortcuts.
+pub(crate) fn layer_open(ws: &Ws, cx: &App) -> bool {
+    crate::keymap_run::layer_blocks(ws)
+        || ws
+            .front_pane(cx)
+            .is_some_and(|p| crate::keymap_run::layer_blocks(p.read(cx)))
+}
+
 /// Returns `true` when any workspace- or window-scoped entry matching `mask` is open.
 pub(crate) fn any_surface(ws: &Ws, window: &Window, cx: &App, mask: u16) -> bool {
     any_workspace_surface(ws, mask)

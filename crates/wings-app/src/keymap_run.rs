@@ -1,7 +1,5 @@
 //! Resolves key presses through [`crate::keymap`] and runs the matching action.
-//!
-//! Key presses and menu items share [`run`], so rebinding a shortcut never changes what
-//! the action does.
+//! Keys and menus share [`run`], so rebinding a shortcut preserves its action.
 
 use std::time::Instant;
 
@@ -43,7 +41,9 @@ pub(crate) fn layer_blocks(ws: &WingsWorkspace) -> bool {
 
 /// A dialog owns the keyboard, or an input method is composing.
 pub(crate) fn keyboard_taken(ws: &WingsWorkspace, window: &Window, cx: &Cx<'_>) -> bool {
-    layer_blocks(ws) || ws.live.secret_prompts.is_open() || is_composing(ws, window, cx)
+    crate::menu_gate::layer_open(ws, cx)
+        || ws.live.secret_prompts.is_open()
+        || is_composing(ws, window, cx)
 }
 
 /// [`keyboard_taken`] for the active window; `false` with no window open.
@@ -90,7 +90,7 @@ pub(crate) fn capture_key(
     if crate::right_panel::files::claims_key(ws, event, window, cx) || ws.split_rebinding(cx) {
         return;
     }
-    if !layer_blocks(ws)
+    if !crate::menu_gate::layer_open(ws, cx)
         && ws.workspace.transcript.approval_ui.menu.is_none()
         && ws
             .on_front(cx, |chat, cx| {
@@ -207,7 +207,7 @@ fn dispatch_key(
     {
         return true;
     }
-    if layer_blocks(ws) {
+    if crate::menu_gate::layer_open(ws, cx) {
         return combo.contains('+');
     }
     // These step through a search while one is open, whatever else they are bound to.

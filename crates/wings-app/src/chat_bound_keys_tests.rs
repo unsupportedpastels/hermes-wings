@@ -179,3 +179,66 @@ fn a_pane_popup_returns_to_its_editor_after_an_outside_click(cx: &mut TestAppCon
         });
     }
 }
+
+#[gpui::test]
+fn a_confirmation_on_either_side_owns_window_shortcuts(cx: &mut TestAppContext) {
+    use wings_shell::model::NavDestination;
+    use wings_transcript::model::{ApprovalUiAction, TranscriptAction};
+    let rig = connected(cx, "chat-confirm-keys");
+    for tab in ["a", "b"] {
+        act(cx, rig.main, Act::SelectTab(tab.into()));
+        let pane = rig
+            .main
+            .update(cx, |root, w, cx| {
+                let view = root.front_chat().unwrap();
+                cx.update_global::<Pcg, _>(|g, _| {
+                    let i = g.0.index_of(view).unwrap();
+                    let t = &mut g.0.tabs[i];
+                    t.chat.ask(
+                        json!("p0"),
+                        Some(t.chat.generation),
+                        true,
+                        json!({"command":"check","choices":["once","session","always","deny"]}),
+                    );
+                    t.invalidate_pane();
+                });
+                w.activate_window();
+                w.focus(&root.focus, cx);
+                root.front_pane(cx).unwrap()
+            })
+            .unwrap();
+        sync(cx, rig.main);
+        let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+        v.update(|w, cx| {
+            pane.update(cx, |ws, cx| {
+                let card = ws
+                    .workspace
+                    .transcript
+                    .messages
+                    .iter()
+                    .find_map(|m| m.approval.as_ref())
+                    .unwrap();
+                let action = ApprovalUiAction::AskAlways(card.id.clone());
+                ws.handle_transcript_action_in(TranscriptAction::ApprovalUi(action), w, cx);
+                cx.notify();
+            })
+        });
+        v.run_until_parked();
+        let open = |cx: &TestAppContext| {
+            pane.read_with(cx, |ws, _| {
+                ws.workspace.transcript.approval_ui.confirm.is_some()
+            })
+        };
+        assert!(open(cx));
+        v.simulate_keystrokes("secondary-,");
+        v.run_until_parked();
+        rig.main
+            .read_with(cx, |root, _| {
+                assert_eq!(root.shell.active_nav, NavDestination::Chats)
+            })
+            .unwrap();
+        assert!(open(cx));
+        press(cx, rig.main, "escape");
+        assert!(!open(cx));
+    }
+}
