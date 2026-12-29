@@ -725,3 +725,30 @@ fn composer_focus_combined_step4_menus_fields_and_secrets_never_leak(
     .unwrap();
     let _ = hwin;
 }
+
+/// Alt+Print Screen and Paint offer nothing but a bitmap. One pixel, 32 bits.
+#[cfg(windows)]
+#[gpui::test]
+fn a_bitmap_is_attached_as_png(cx: &mut TestAppContext) {
+    let bmp = b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x20\0\
+        \0\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xff\0\0\0";
+    let (win, mut vcx) = open_ws(cx, Vec::new(), true);
+    vcx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+        ImageFormat::Bmp,
+        bmp.to_vec(),
+    )));
+    // The first paste finds the workspace focused, the second one the message field.
+    for pasted in 1..=2 {
+        send_paste(win, &mut vcx);
+        vcx.run_until_parked();
+        win.read_with(&vcx, |ws, _| {
+            let chips = &ws.workspace.composer.attachments;
+            assert_eq!(chips.len(), pasted);
+            for chip in chips {
+                assert_eq!(chip.mime, "image/png");
+                assert!(chip.is_image && chip.label.ends_with(".png"));
+            }
+        })
+        .expect("window");
+    }
+}

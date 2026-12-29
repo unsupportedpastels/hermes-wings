@@ -21,7 +21,7 @@ use crate::input::ComposerInput;
 use crate::menus::{MenuAnchor, dismiss_on_outside, wrap_deferred_popover};
 use crate::model::{ActionHandler, ComposerAction, ComposerState, on_click_action};
 
-pub use crate::input_keys::{has_raster_image, take_raster_image};
+pub use crate::input_keys::{has_raster_image, is_supported_raster, take_raster_image};
 
 /// Maximum spelling suggestions listed above the editing rows.
 pub const MAX_SPELLING_SUGGESTIONS: usize = 5;

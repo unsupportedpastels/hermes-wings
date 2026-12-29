@@ -93,6 +93,14 @@ pub(crate) fn stage_pasted_image(
     bytes: Vec<u8>,
     cx: &mut Context<WingsWorkspace>,
 ) {
+    let (mime, bytes) = if mime == "image/bmp" {
+        match wings_platform::bitmap::bmp_to_png(&bytes) {
+            Some(png) => ("image/png", png),
+            None => return,
+        }
+    } else {
+        (mime, bytes)
+    };
     let Some(ext) = ext_for_mime(mime) else {
         return;
     };

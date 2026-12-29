@@ -702,12 +702,15 @@ pub(crate) fn paste_clipboard(
     take_raster_image(item).map(|(mime, bytes)| PasteOutcome::Image(mime, bytes))
 }
 
-fn is_supported_raster(img: &Image) -> bool {
+/// PNG, JPEG, WebP, GIF, and on Windows the bitmap many programs offer, which the app converts.
+pub fn is_supported_raster(img: &Image) -> bool {
     use ImageFormat as F;
-    matches!(img.format, F::Png | F::Jpeg | F::Webp | F::Gif) && !img.bytes.is_empty()
+    (matches!(img.format, F::Png | F::Jpeg | F::Webp | F::Gif)
+        || cfg!(windows) && img.format == F::Bmp)
+        && !img.bytes.is_empty()
 }
 
-/// Returns `true` when the clipboard holds a non-empty PNG, JPEG, WebP, or GIF image.
+/// Returns `true` when the clipboard holds a picture that [`is_supported_raster`].
 pub fn has_raster_image(item: &ClipboardItem) -> bool {
     item.entries()
         .iter()
@@ -722,7 +725,10 @@ pub fn take_raster_image(item: ClipboardItem) -> Option<(&'static str, Vec<u8>)>
         };
         is_supported_raster(&img).then(|| {
             // Truncate in place without cloning so oversized pastes still trigger the size toast.
-            img.bytes.truncate(MAX_IMAGE + 1);
+            // A bitmap is far larger than the PNG made of it.
+            if img.format != ImageFormat::Bmp {
+                img.bytes.truncate(MAX_IMAGE + 1);
+            }
             (img.format.mime_type(), img.bytes)
         })
     })

@@ -9,6 +9,7 @@ mod audio_ref;
 mod audio_track;
 #[cfg(windows)]
 mod audio_watch;
+pub mod bitmap;
 pub mod completion_sound;
 pub mod crash_record;
 pub mod device_flags;

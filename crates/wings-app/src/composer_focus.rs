@@ -357,17 +357,19 @@ fn is_data_image_url(text: &str) -> bool {
 }
 
 fn extract_raster_images(entries: &[ClipboardEntry]) -> Vec<(&'static str, Vec<u8>)> {
-    use ImageFormat as F;
     entries
         .iter()
         .filter_map(|entry| {
             let ClipboardEntry::Image(img) = entry else {
                 return None;
             };
-            if !matches!(img.format, F::Png | F::Jpeg | F::Webp | F::Gif) || img.bytes.is_empty() {
+            if !wings_composer::context_menu::is_supported_raster(img) {
                 return None;
             }
-            let keep = img.bytes.len().min(MAX_IMAGE + 1);
+            let keep = match img.format {
+                ImageFormat::Bmp => img.bytes.len(),
+                _ => img.bytes.len().min(MAX_IMAGE + 1),
+            };
             Some((img.format.mime_type(), img.bytes[..keep].to_vec()))
         })
         .collect()

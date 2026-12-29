@@ -728,6 +728,9 @@ fn paste_clipboard_handles_raster_images_text_precedence_and_guards() {
     use ImageFormat as F;
     let bad = [F::Svg, F::Bmp, F::Tiff, F::Ico, F::Pnm];
     for fmt in bad {
+        if cfg!(windows) && fmt == F::Bmp {
+            continue; // the app makes a PNG of it there
+        }
         let item = img_item(fmt, b"abc".to_vec());
         assert_eq!(paste_clipboard(&mut draft, item, false, false), None);
     }
