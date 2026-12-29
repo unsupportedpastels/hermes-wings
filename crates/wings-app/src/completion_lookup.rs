@@ -103,7 +103,7 @@ fn ask(ws: &mut WingsWorkspace, trigger: char, cx: &mut Context<'_, WingsWorkspa
         let Some((at, before)) = focus_displayed_view_guard(c, displayed) else {
             return;
         };
-        c.tabs[at].draft.clone_from(text);
+        c.tabs[at].set_pane_draft(text);
         if trigger == '@' {
             c.complete_at(caret);
         } else {

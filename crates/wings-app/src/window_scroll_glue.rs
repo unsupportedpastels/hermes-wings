@@ -322,6 +322,7 @@ pub(crate) fn track_dock_foot(
     scroll: ScrollHandle,
     dock_h: Rc<Cell<(f32, bool)>>,
     surf_h: Rc<Cell<Pixels>>,
+    pane: Option<gpui::WeakEntity<WingsWorkspace>>,
 ) -> Div {
     div()
         .flex_none()
@@ -345,12 +346,17 @@ pub(crate) fn track_dock_foot(
             // frame that applies `new_pad`.
             let pad_grew = at_bottom && pinned && new_pad > old_pad + 0.5;
             let (sh, dh) = (scroll.clone(), Rc::clone(&dock_h));
-            window.defer(cx, move |w, _| {
+            let pane = pane.clone();
+            window.defer(cx, move |w, cx| {
                 let (cur_max, eps) = (sh.max_offset().y, px(ROUNDING_EPSILON_PX));
                 if pad_grew && dh.get().1 && cur_max > px(0.0) && sh.offset().y <= -cur_max + eps {
                     sh.scroll_to_bottom();
                 }
-                w.refresh();
+                if let Some(pane) = pane {
+                    let _ = pane.update(cx, |_, cx| cx.notify());
+                } else {
+                    w.refresh();
+                }
             });
         })
 }

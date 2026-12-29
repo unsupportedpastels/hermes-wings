@@ -63,6 +63,8 @@ pub mod model_switch;
 pub mod new_chat_model;
 #[cfg(test)]
 pub mod paging_tests;
+mod pane_revision;
+pub use pane_revision::PaneRevision;
 mod pending_stop;
 pub mod picker_usage;
 mod plain_reason;

@@ -20,13 +20,11 @@ fn intersect_values<'a>(
     }
     matched
 }
-
 impl Tab {
     pub(in crate::core) fn lookup_id(&self) -> &str {
         &self.lookup
     }
 }
-
 impl Client {
     pub(in crate::core) fn has_pending_mutation(&self, slot: u64, view: u64) -> bool {
         self.pending_for(slot).values().any(|p| {
@@ -370,6 +368,7 @@ impl Client {
                     .questions
                     .retain(|q| q.generation.is_some() || q.id != *cancel);
                 t.chat.cards.cancel(cancel);
+                t.invalidate_pane();
             }
             return;
         }
@@ -385,6 +384,7 @@ impl Client {
                     self.push_early(through, event);
                     return;
                 }
+                self.tabs[index].invalidate_pane();
                 self.with_tab(index, |c| match event {
                     Event::Request { id, method, params } => c.request(id, &method, params),
                     Event::Notification { params, .. } => c.notify(params),

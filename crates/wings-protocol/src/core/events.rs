@@ -130,6 +130,7 @@ impl Client {
                 continue;
             }
             accepted = true;
+            tab.invalidate_pane();
             tab.chat.title = title.to_owned();
             tab.chat.compaction.title = title.to_owned();
             tab.title_after = mark;
@@ -253,6 +254,7 @@ impl Client {
                     return;
                 }
                 if let Some(p) = self.pending.remove(&id) {
+                    self.note_pane_receipt(&p);
                     if matches!(p.action, Action::DefaultEffort) {
                         self.record_option_write_outcome(id, result.is_ok());
                     }

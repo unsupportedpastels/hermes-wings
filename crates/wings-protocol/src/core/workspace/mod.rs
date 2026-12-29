@@ -49,6 +49,7 @@ pub struct Decision {
 }
 #[derive(Default)]
 pub struct Tab {
+    pub(in crate::core) pane_revision: u64,
     pub(in crate::core) slot: u64,
     pub profile: String,
     // A picker may name the physical tip, while resume returns its canonical owner.

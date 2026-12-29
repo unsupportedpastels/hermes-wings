@@ -14,7 +14,7 @@ use std::collections::HashMap;
 #[path = "chat_groups.rs"]
 pub(crate) mod groups;
 use std::rc::Rc;
-use wings_protocol::core::{Client, Phase, Tab};
+use wings_protocol::core::{Client, PaneRevision};
 use wings_shell::model::{ShellAction, action_handler};
 use wings_shell::split_frame::{SeamHandler, SplitArea, SplitFocus, render_splits_with_focus};
 use wings_shell::split_layout::SplitLayout;
@@ -67,7 +67,7 @@ pub(crate) struct Host {
 struct Slot {
     chat: Entity<Ws>,
     owner: Owner,
-    drawn: Option<Stamp>,
+    drawn: Option<PaneRevision>,
 }
 impl Drop for Slot {
     fn drop(&mut self) {
@@ -82,34 +82,6 @@ impl Ws {
             owner.current(self.live.connection_generation, cx)
                 && super::draft_store::displayed_view_id(self) == Some(owner.view)
         })
-    }
-}
-
-#[derive(PartialEq, Eq)]
-struct Stamp {
-    phase: Phase,
-    binding: u64,
-    timeline: u64,
-    revision: u64,
-    busy: bool,
-    queued: usize,
-    waiting: usize,
-    draft: String,
-    error: String,
-}
-impl Stamp {
-    fn of(c: &Client, t: &Tab) -> Self {
-        Self {
-            phase: c.phase_for(t),
-            binding: t.binding,
-            timeline: t.chat.timeline_revision,
-            revision: t.chat.revision,
-            busy: t.chat.busy,
-            queued: t.queue.entries.len(),
-            waiting: t.chat.questions.len(),
-            draft: t.draft.clone(),
-            error: t.error.clone(),
-        }
     }
 }
 
@@ -140,7 +112,7 @@ impl Slot {
         let Some(tab) = c.index_of(view).and_then(|i| c.tabs.get(i)) else {
             return;
         };
-        let stamp = Stamp::of(c, tab);
+        let stamp = c.pane_revision(tab);
         if self.drawn.as_ref() == Some(&stamp) && self.chat.read(cx).theme == root.theme {
             return;
         }

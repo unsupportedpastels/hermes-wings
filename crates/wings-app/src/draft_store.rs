@@ -463,7 +463,7 @@ pub(crate) fn flush_live_draft(ws: &mut WingsWorkspace, immediate: bool, cx: &mu
             None => g.0.tabs.get_mut(g.0.selected)?,
         };
         if tab.draft != text_copy {
-            tab.draft.clone_from(&text_copy);
+            tab.set_pane_draft(&text_copy);
             tab.clear_held_enter();
         }
         let persist = tab
@@ -610,7 +610,7 @@ fn restore_live_draft(ws: &mut WingsWorkspace, cx: &mut C<'_>) {
             if !tab.draft.is_empty() {
                 return false;
             }
-            tab.draft.clone_from(&saved);
+            tab.set_pane_draft(&saved);
             true
         });
         if applied {

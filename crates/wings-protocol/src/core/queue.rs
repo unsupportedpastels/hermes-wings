@@ -644,6 +644,7 @@ impl Client {
             };
             (e.id, e.text, e.attachments, e.reply_to)
         };
+        self.invalidate_pane();
         self.queue.held.forget_question(&entry_id);
         let prior_draft = std::mem::take(&mut self.draft);
         let prior_files = self.replace_edit_files(files);
@@ -704,6 +705,7 @@ impl Client {
     }
 
     pub(super) fn restore_edit_draft(&mut self, edit: QueueEdit) {
+        self.invalidate_pane();
         self.draft = edit.prior_draft;
         self.replace_edit_files(edit.prior_files);
         let prior_reply = self.queue.prior_reply.take();
@@ -711,8 +713,8 @@ impl Client {
         self.reset_slash();
         self.promote_failed_submission();
     }
-
     pub fn delete_queued(&mut self, id: &str) {
+        self.invalidate_pane();
         self.queue.interrupt_targets.remove(id);
         if self.cancel_send(id) {
             self.queue.unconfirmed_steers.remove(id);
@@ -747,6 +749,7 @@ impl Client {
     }
 
     pub fn toggle_queued_expand(&mut self, id: &str) {
+        self.invalidate_pane();
         if let Some(entry) = self.queue.entries.iter_mut().find(|e| e.id == id) {
             entry.expanded = !entry.expanded;
         } else {

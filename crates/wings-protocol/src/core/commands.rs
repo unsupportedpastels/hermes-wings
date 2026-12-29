@@ -515,6 +515,9 @@ impl Client {
                 Action::Resume | Action::CompactResume(_) | Action::Replay => self.binding = id,
                 _ => {}
             }
+            if owner.is_some() {
+                self.invalidate_pane();
+            }
             self.pending.insert(id, Pending { owner, action });
             true
         } else {
@@ -638,6 +641,9 @@ impl Client {
         }
         let mut sent = false;
         self.with_tab(index, |c| sent = c.reply(decision, response, reason));
+        if sent {
+            self.tabs[index].invalidate_pane();
+        }
         sent
     }
     pub(super) fn reply(&mut self, dec: &Decision, resp: &str, why: Option<&str>) -> bool {

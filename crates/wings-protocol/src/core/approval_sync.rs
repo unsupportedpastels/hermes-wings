@@ -236,6 +236,7 @@ impl Client {
             }
         }
         if mutated {
+            self.invalidate_pane();
             note_approval_mutation(probe.view);
         }
         true

@@ -231,6 +231,124 @@ fn a_change_in_one_chat_leaves_three_other_panes_cached(cx: &mut TestAppContext)
     assert_eq!(&delta[..3], &[0, 0, 0]);
     assert!(delta[3] > 0);
     assert_eq!(after.chat_builds - before.chat_builds, delta[3]);
+    receive(cx, "session.title", json!({"title":"New heading"}));
+    rig.main
+        .read_with(cx, |root, cx| {
+            let host = root.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            let c = &cx.global::<Pcg>().0;
+            assert_eq!(c.tabs[3].chat.title, "New heading");
+            let pane = host.chat(c.tabs[3].view_id);
+            assert_eq!(
+                pane.read(cx).workspace.transcript.session_title,
+                "New heading"
+            );
+        })
+        .unwrap();
+    assert_eq!(&counts(cx)[..3], &drawn[..3]);
+    let pane = rig
+        .main
+        .read_with(cx, |root, cx| {
+            let host = root.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            host.chat(cx.global::<Pcg>().0.tabs[3].view_id)
+        })
+        .unwrap();
+    let generation = cx.read_global::<Pcg, _>(|g, _| g.0.tabs[3].chat.generation);
+    let update = |cx: &mut TestAppContext, kind: &str, body: serde_json::Value| {
+        let old = counts(cx);
+        receive(cx, kind, body);
+        let new = counts(cx);
+        assert_eq!(&new[..3], &old[..3], "unrelated redraw for {kind}");
+        assert!(new[3] > old[3], "missed update {kind}");
+    };
+    update(cx, "session.info", json!({"model":"model-b"}));
+    pane.read_with(cx, |ws, _| {
+        assert_eq!(ws.workspace.composer.model_id, "model-b")
+    });
+    update(cx, "session.info", json!({"reasoning_effort":"high"}));
+    pane.read_with(cx, |ws, _| {
+        assert_eq!(
+            ws.workspace
+                .composer
+                .model_picker
+                .p2
+                .active_effort_requested
+                .as_deref(),
+            Some("high")
+        )
+    });
+    update(
+        cx,
+        "session.usage",
+        json!({"last_prompt_tokens":123,"context_length":1024}),
+    );
+    pane.read_with(cx, |ws, _| {
+        assert_eq!(ws.shell.status_bar.context_used, Some(123))
+    });
+    update(
+        cx,
+        "background.updated",
+        json!({"processes":[{"process_id":"bg","command":"build","running":true}]}),
+    );
+    pane.read_with(cx, |ws, _| {
+        assert_eq!(ws.workspace.composer.background_task_count, 1)
+    });
+    for text in ["first", "other"] {
+        update(
+            cx,
+            "session.info",
+            json!({"pending":[{"admission_id":"pending","status":"queued","text":text,"sequence":1}]}),
+        );
+        pane.read_with(cx, |ws, _| {
+            assert_eq!(ws.workspace.composer.queued_messages[0].preview, text)
+        });
+    }
+    for text in ["first?", "other?"] {
+        update(
+            cx,
+            "clarify.request",
+            json!({"prompt_id":"ask","kind":"clarify","question":text,"execution_generation":generation}),
+        );
+        pane.read_with(cx, |ws, _| {
+            assert_eq!(
+                ws.workspace
+                    .transcript
+                    .messages
+                    .iter()
+                    .find_map(|m| m.clarify.as_ref())
+                    .unwrap()
+                    .prompt,
+                text
+            )
+        });
+    }
+    update(cx, "clarify.settled", json!({"prompt_id":"ask"}));
+    update(
+        cx,
+        "approval.request",
+        json!({"prompt_id":"allow","kind":"approval","command":"check","choices":["once"],"execution_generation":generation}),
+    );
+    pane.read_with(cx, |ws, _| {
+        assert!(
+            ws.workspace
+                .transcript
+                .messages
+                .iter()
+                .any(|m| m.approval.is_some())
+        )
+    });
+    update(cx, "approval.settled", json!({"prompt_id":"allow"}));
+    pane.read_with(cx, |ws, _| {
+        assert!(
+            ws.workspace
+                .transcript
+                .messages
+                .iter()
+                .all(|m| m.approval.is_none())
+        )
+    });
+    // Unlike a chat frame, access policy is shared by all views on this socket.
+    receive(cx, "session.info", json!({"approval_mode":"off"}));
+    pane.read_with(cx, |ws, _| assert!(ws.shell.status_bar.approvals_off));
 }
 
 #[gpui::test]

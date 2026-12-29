@@ -579,6 +579,7 @@ impl Client {
             c.files.retire_cancelled_read();
             let editor = c.queue.editing_id().map(str::to_owned);
             c.files.stage(editor, image_mb, files, wake);
+            c.invalidate_pane();
         });
     }
     /// Drain all views, including ones hidden while the file reader ran.
@@ -588,10 +589,12 @@ impl Client {
         for i in 0..len {
             self.with_tab(i, |c| {
                 if c.drain_http_uploads() {
+                    c.invalidate_pane();
                     changed = true;
                 }
             });
             if let Some(visible) = self.tabs[i].poll_read() {
+                self.tabs[i].invalidate_pane();
                 changed = true;
                 if visible {
                     self.with_tab(i, Self::preupload_pending);
@@ -610,9 +613,11 @@ impl Client {
     }
     pub fn remove_file(&mut self, index: usize) {
         self.remove_staged_file(index);
+        self.invalidate_pane();
     }
     pub fn cancel_file_read(&mut self) {
         self.files.cancel_read();
+        self.invalidate_pane();
         self.promote_failed_submission();
     }
     pub fn dismiss_file_error(&mut self) {

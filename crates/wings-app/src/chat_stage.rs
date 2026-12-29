@@ -72,7 +72,8 @@ impl WingsWorkspace {
             let foot = self.wrap_dock_foot_with_teammate_waits(foot, stage_bg, &theme, cx);
             let (p, s) = (self.transcript_pill.clone(), self.transcript_scroll.clone());
             let dh = self.transcript_follow.dock_height_cell();
-            let foot = workspace_scroll::track_dock_foot(foot, p, s, dh, surf_h);
+            let pane = self.chat_owner.as_ref().map(|_| cx.weak_entity());
+            let foot = workspace_scroll::track_dock_foot(foot, p, s, dh, surf_h, pane);
             let stage = workspace_panes::chat_stage(stage_bg, covered);
             let stage = stage
                 .with_dynamic_prepaint_order(|_, _| [1, 0, 2, 3].into_iter().collect())
