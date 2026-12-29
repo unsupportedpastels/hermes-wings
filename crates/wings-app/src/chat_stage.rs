@@ -34,6 +34,16 @@ impl WingsWorkspace {
         let (sb, ov) = (self.shell.shows(Side::Left), self.shell.overview_open);
         let fp = workspace_panes::VisiblePanes::for_native;
         let panes = fp(sb, ov, is_landing, can_center, show_connect);
+        if !show_connect
+            && !in_group
+            && let Some(center) = super::chat_host::render(self, cx)
+        {
+            return ChatStage {
+                center,
+                panes,
+                is_landing: false,
+            };
+        }
         let inp = Some(self.composer_input.clone().into_any_element());
         let cp_cb = workspace_panes::composer_callback(self, cx);
         let cp_view =

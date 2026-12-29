@@ -164,6 +164,9 @@ pub(crate) fn use_file(path: &std::path::Path, cx: &mut App) {
 /// Works out which tabs this window's strip leaves out. A tab that was just brought up here,
 /// from the sidebar or a notification, moves here.
 pub(crate) fn before_projection(ws: &mut Ws, cx: &mut Context<Ws>) {
+    if ws.chat_owner.is_some() {
+        return;
+    }
     let own = cx.entity_id();
     let Some(client) = cx.try_global::<Pcg>().map(|g| &g.0) else {
         return;
@@ -291,7 +294,7 @@ pub(crate) fn reattach_shared(tab_id: &str, cx: &mut Context<Ws>) -> Option<u64>
 /// `true` when a restore was scheduled.
 pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) -> bool {
     let own = cx.entity_id();
-    if global(cx).closed.contains(&own) {
+    if ws.chat_owner.is_some() || global(cx).closed.contains(&own) {
         return false;
     }
     let Some(client) = cx.try_global::<Pcg>().map(|g| &g.0) else {
@@ -418,7 +421,7 @@ pub(crate) fn show_apart(
 
 /// Keeps the file current after a change made here, once the saved tabs are open.
 pub(crate) fn keep(ws: &Ws, window: &Window, cx: &mut Context<Ws>) {
-    if current(cx) {
+    if ws.chat_owner.is_none() && current(cx) {
         record(ws, cx.entity_id(), window, cx);
     }
 }

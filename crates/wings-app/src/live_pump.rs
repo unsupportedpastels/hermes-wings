@@ -226,6 +226,9 @@ pub(crate) fn apply_drained(
     if !ws.is_live_mode() || !cx.has_global::<Pcg>() {
         return false;
     }
+    if had_events && ws.live.splits.is_some() {
+        crate::workspace::chat_host::sync(ws, cx);
+    }
     if multi {
         ws.live.multi_window_pinned = true;
     }

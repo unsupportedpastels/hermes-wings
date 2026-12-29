@@ -723,6 +723,7 @@ impl WingsWorkspace {
         let handoffs = cx.global::<Pcg>().0.handoffs.drain();
         self.start_handoffs(handoffs, cx);
         self.sync_live_turns(cx);
+        crate::workspace::chat_host::sync(self, cx);
         prompt_history_glue::on_phase_change(self, phase, cx);
         if phase == Phase::Online && prev_phase != Some(Phase::Online) {
             let nav = std::mem::take(&mut self.live.navigate_to_chats_on_online);

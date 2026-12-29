@@ -95,6 +95,8 @@ impl Render for Frame {
 }
 
 pub(crate) struct Pane {
+    #[cfg(test)]
+    pub(crate) draws: u64,
     ws: WeakEntity<Ws>,
     drawn: Drawn,
     /// It was told to draw again, so its last drawing is not used.
@@ -103,6 +105,10 @@ pub(crate) struct Pane {
 
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.draws += 1;
+        }
         self.due = false;
         if matches!(self.drawn, Drawn::StatusBar(_)) {
             let built = self.ws.update(cx, |ws, cx| {
@@ -172,6 +178,8 @@ impl CachedPanes {
         let pane = |cx: &mut Context<Ws>| {
             let ws = ws.clone();
             cx.new(|_| Pane {
+                #[cfg(test)]
+                draws: 0,
                 ws,
                 drawn: Drawn::Nothing,
                 due: false,

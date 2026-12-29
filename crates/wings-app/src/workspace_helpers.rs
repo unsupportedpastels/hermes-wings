@@ -18,7 +18,11 @@ pub(super) fn bind_cb<A: 'static>(
 ) -> impl Fn(A, &mut Window, &mut App) + 'static {
     let weak = cx.entity().downgrade();
     move |a, w, cx| {
-        let _ = weak.update(cx, |this, cx| f(this, a, w, cx));
+        let _ = weak.update(cx, |this, cx| {
+            if this.chat_current(cx) {
+                f(this, a, w, cx)
+            }
+        });
     }
 }
 

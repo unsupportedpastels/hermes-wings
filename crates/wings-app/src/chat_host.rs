@@ -1,0 +1,283 @@
+//! One cached GPUI view per displayed protocol view. The window remains the
+//! only owner of chrome, navigation, tab persistence and the live pump.
+use super::{
+    ConnectionMode, WingsWorkspace as Ws, bind_cb, cached_panes, find_glue, workspace_scroll,
+};
+use crate::LoadedWorkspace;
+use crate::globals::ProtocolClientGlobal as Pcg;
+use crate::live_client::helpers::{focus_view_guard, restore_view_guard};
+use gpui::{
+    AnyElement, App, AppContext, BorrowAppContext, Context, Entity, FocusHandle,
+    InteractiveElement, IntoElement, ParentElement, StyleRefinement, Styled, Window, div,
+};
+use std::collections::HashMap;
+use std::rc::Rc;
+use wings_protocol::core::{Client, Phase, Tab};
+use wings_shell::model::{ShellAction, action_handler};
+use wings_shell::split_frame::{SeamHandler, SplitArea, SplitFocus, render_splits_with_focus};
+use wings_shell::split_layout::SplitLayout;
+
+#[derive(Clone)]
+pub(crate) struct Owner {
+    retired: Rc<std::cell::Cell<bool>>,
+    generation: u64,
+    gateway: String,
+    agent: String,
+    view: u64,
+}
+impl Owner {
+    fn of(generation: u64, client: &Client, view: u64) -> Option<Self> {
+        let tab = client.tabs.get(client.index_of(view)?)?;
+        Some(Self {
+            retired: Default::default(),
+            generation,
+            gateway: client.gateway_url_for(tab)?.into(),
+            agent: tab.profile.clone(),
+            view,
+        })
+    }
+    fn current(&self, generation: u64, cx: &App) -> bool {
+        if self.retired.get() || generation != self.generation {
+            return false;
+        }
+        let Some(c) = cx.try_global::<Pcg>().map(|g| &g.0) else {
+            return false;
+        };
+        c.index_of(self.view)
+            .and_then(|i| c.tabs.get(i))
+            .is_some_and(|tab| {
+                tab.profile == self.agent && c.gateway_url_for(tab) == Some(&self.gateway)
+            })
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Host {
+    area: SplitArea,
+    slots: HashMap<u64, Slot>,
+    focus: Option<FocusHandle>,
+}
+struct Slot {
+    chat: Entity<Ws>,
+    owner: Owner,
+    drawn: Option<Stamp>,
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.owner.retired.set(true);
+    }
+}
+
+impl Ws {
+    /// A retired editor can still deliver a platform commit or mouse-up.
+    pub(super) fn chat_current(&self, cx: &App) -> bool {
+        self.chat_owner.as_ref().is_none_or(|owner| {
+            owner.current(self.live.connection_generation, cx)
+                && super::draft_store::displayed_view_id(self) == Some(owner.view)
+        })
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    phase: Phase,
+    binding: u64,
+    timeline: u64,
+    revision: u64,
+    busy: bool,
+    queued: usize,
+    waiting: usize,
+    draft: String,
+    error: String,
+}
+impl Stamp {
+    fn of(c: &Client, t: &Tab) -> Self {
+        Self {
+            phase: c.phase_for(t),
+            binding: t.binding,
+            timeline: t.chat.timeline_revision,
+            revision: t.chat.revision,
+            busy: t.chat.busy,
+            queued: t.queue.entries.len(),
+            waiting: t.chat.questions.len(),
+            draft: t.draft.clone(),
+            error: t.error.clone(),
+        }
+    }
+}
+
+impl Slot {
+    fn new(root: &Ws, owner: Owner, cx: &mut Context<Ws>) -> Self {
+        let chat = cx.new(|cx| {
+            let mut ws = Ws::from_loaded(
+                LoadedWorkspace::empty(None),
+                ConnectionMode::Connected,
+                root.options.clone(),
+                cx,
+            );
+            ws.live.multi_window_pinned = true;
+            ws.live.connection_generation = owner.generation;
+            ws.chat_owner = Some(Box::new(owner.clone()));
+            ws.theme = root.theme;
+            ws
+        });
+        Self {
+            chat,
+            owner,
+            drawn: None,
+        }
+    }
+    fn sync(&mut self, root: &Ws, cx: &mut Context<Ws>) {
+        let view = self.owner.view;
+        let c = &cx.global::<Pcg>().0;
+        let Some(tab) = c.index_of(view).and_then(|i| c.tabs.get(i)) else {
+            return;
+        };
+        let stamp = Stamp::of(c, tab);
+        if self.drawn.as_ref() == Some(&stamp) && self.chat.read(cx).theme == root.theme {
+            return;
+        }
+        let Some(prev) = cx.update_global::<Pcg, _>(|g, _| {
+            let client = &mut g.0;
+            let at = client.index_of(view)?;
+            if client.tabs[at].is_asleep() {
+                let old = client.tabs.get(client.selected)?.view_id;
+                client.select_silent(at).then_some(Some(old))
+            } else {
+                focus_view_guard(client, view).map(|(_, prev)| prev)
+            }
+        }) else {
+            return;
+        };
+        self.chat.update(cx, |ws, cx| {
+            ws.theme = root.theme;
+            ws.project_client_now(cx);
+            cx.notify();
+        });
+        cx.update_global::<Pcg, _>(|g, _| restore_view_guard(&mut g.0, prev));
+        self.drawn = Some(stamp);
+    }
+}
+
+impl Host {
+    #[cfg(test)]
+    pub(crate) fn chat(&self, view: u64) -> Entity<Ws> {
+        self.slots[&view].chat.clone()
+    }
+
+    fn sync(&mut self, root: &Ws, tree: &SplitLayout, cx: &mut Context<Ws>) {
+        let ids: Vec<_> = tree
+            .on_screen()
+            .into_iter()
+            .filter_map(|s| s.parse::<u64>().ok())
+            .collect();
+        self.slots
+            .retain(|v, s| ids.contains(v) && s.owner.current(root.live.connection_generation, cx));
+        for view in ids {
+            if !root.live.tab_view_ids.values().any(|id| *id == view) {
+                continue;
+            }
+            let Some(owner) =
+                Owner::of(root.live.connection_generation, &cx.global::<Pcg>().0, view)
+            else {
+                continue;
+            };
+            self.slots
+                .entry(view)
+                .or_insert_with(|| Slot::new(root, owner, cx))
+                .sync(root, cx);
+        }
+    }
+}
+
+pub(crate) fn sync(ws: &mut Ws, cx: &mut Context<Ws>) {
+    let Some(mut layout) = ws.live.splits.take() else {
+        return;
+    };
+    if let Some(host) = &mut layout.host {
+        host.sync(ws, &layout.tree, cx);
+    }
+    ws.live.splits = Some(layout);
+}
+
+pub(super) fn render(ws: &mut Ws, cx: &mut Context<Ws>) -> Option<AnyElement> {
+    let layout = ws.live.splits.as_mut()?;
+    let host = layout.host.as_mut()?;
+    let tree = &layout.tree;
+    let scope = host.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+    let weak = cx.weak_entity();
+    let resize: SeamHandler = Rc::new(move |drag, w, cx| {
+        let _ = weak.update(cx, |ws, cx| {
+            if let Some(layout) = &mut ws.live.splits
+                && drag.apply(&mut layout.tree)
+            {
+                crate::window_tabs::keep(ws, w, cx);
+                cx.notify();
+            }
+        });
+    });
+    let mut bodies = HashMap::new();
+    for pane in tree.panes() {
+        let view = tree.chat_of(pane.active())?.parse::<u64>().ok()?;
+        let slot = host.slots.get(&view)?;
+        let owner = slot.owner.clone();
+        let child = slot
+            .chat
+            .clone()
+            .cached(StyleRefinement::default().size_full());
+        let body = div()
+            .id(("chat-slot", view))
+            .size_full()
+            .debug_selector(move || format!("chat-slot-{view}"))
+            .capture_any_mouse_down(cx.listener(move |ws, _, w, cx| {
+                if !owner.current(ws.live.connection_generation, cx) {
+                    return;
+                }
+                if let Some((id, _)) = ws.live.tab_view_ids.iter().find(|(_, v)| **v == view)
+                    && !ws.shell.active_tab().is_some_and(|t| &t.id == id)
+                {
+                    ws.handle_shell_action(ShellAction::SelectTab(id.clone()), w, cx);
+                }
+            }))
+            .child(child);
+        bodies.insert(pane.id(), body.into_any_element());
+    }
+    let root = ws.focus.clone();
+    let focus = SplitFocus::new(&scope, move |w, cx| w.focus(&root, cx));
+    let frame = render_splits_with_focus(
+        Rc::new(tree.clone()),
+        bodies,
+        &host.area,
+        &ws.theme,
+        &resize,
+        Some(focus),
+    );
+    Some(
+        div()
+            .size_full()
+            .track_focus(&scope)
+            .child(frame)
+            .into_any_element(),
+    )
+}
+
+pub(super) fn render_leaf(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) -> AnyElement {
+    if !ws
+        .chat_owner
+        .as_ref()
+        .is_some_and(|o| o.current(ws.live.connection_generation, cx))
+    {
+        return div().into_any_element();
+    }
+    let _ = ws.sync_live_attachment_chips(cx);
+    ws.sync_live_draft(cx);
+    crate::clarify_input_glue::sync(ws, window, cx);
+    crate::prompt_glue::sync(ws, window, cx);
+    find_glue::sync_for_render(ws, window, cx);
+    workspace_scroll::sync(ws, window, cx);
+    let sh = action_handler(bind_cb(cx, Ws::handle_shell_action));
+    let stage = ws.chat_stage(false, &sh, window, cx);
+    let root = div().size_full().track_focus(&ws.focus).child(stage.center);
+    let root = find_glue::attach(ws, root, &ws.theme, window, cx);
+    cached_panes::frame(ws, root, cx)
+}

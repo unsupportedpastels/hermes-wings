@@ -35,6 +35,8 @@ use wings_transcript::{ChipBoundsMap, HoverController};
 use wings_ui::Theme;
 #[path = "cached_panes.rs"]
 pub(crate) mod cached_panes;
+#[path = "chat_host.rs"]
+pub(crate) mod chat_host;
 #[path = "chat_stage.rs"]
 mod chat_stage;
 #[cfg(test)]
@@ -79,6 +81,7 @@ pub enum ConnectionMode {
 /// Interactive root GPUI view composing all five Portal hot-path crates.
 pub struct WingsWorkspace {
     pub focus: FocusHandle,
+    pub(crate) chat_owner: Option<Box<chat_host::Owner>>,
     pub theme: Theme,
     pub skin: String,
     pub shell: ShellState,
@@ -151,6 +154,7 @@ pub struct WingsWorkspace {
 impl WingsWorkspace {
     fn subscribe_composer(input: &Entity<ComposerInput>, cx: &mut C<'_>) -> Subscription {
         cx.subscribe(input, |this, input, event, cx| match event {
+            _ if !this.chat_current(cx) => {}
             ComposerInputEvent::Changed(text) => {
                 input.read(cx).take_pending_change();
                 workspace_panes::on_composer_changed(this, text, cx);
@@ -285,11 +289,15 @@ impl WingsWorkspace {
             }
             input.set_on_paste_image(move |mime, bytes, cx| {
                 let _ = weak_paste.update(cx, |w, cx| {
-                    paste_image::stage_pasted_image(w, mime, bytes, cx);
+                    if w.chat_current(cx) {
+                        paste_image::stage_pasted_image(w, mime, bytes, cx);
+                    }
                 });
             });
             input.set_on_paste_text(move |text, cx| {
-                let taken = text_paste.update(cx, |w, cx| paste_image::text::take(w, text, cx));
+                let taken = text_paste.update(cx, |w, cx| {
+                    !w.chat_current(cx) || paste_image::text::take(w, text, cx)
+                });
                 taken.unwrap_or(false)
             });
             input
@@ -351,6 +359,7 @@ impl WingsWorkspace {
         let (bot, top) = (workspace.scroll_to_bottom, workspace.scroll_top);
         let mut view = Self {
             focus: cx.focus_handle(),
+            chat_owner: None,
             theme,
             skin,
             shell,
@@ -616,6 +625,9 @@ impl Focusable for WingsWorkspace {
 }
 impl Render for WingsWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.chat_owner.is_some() {
+            return chat_host::render_leaf(self, window, cx);
+        }
         wings_ui::work::count(|w| w.window_builds += 1);
         wings_ui::tour_marks::begin_frame(window);
         crate::theme_glue::before_paint(self, cx);

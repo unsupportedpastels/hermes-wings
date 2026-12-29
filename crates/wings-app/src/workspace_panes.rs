@@ -333,7 +333,7 @@ pub(super) fn composer_callback(
     let weak = cx.weak_entity();
     move |action, window, cx| {
         let _ = weak.update(cx, |ws, cx| {
-            if ws.composer_input.entity_id() == input {
+            if ws.composer_input.entity_id() == input && ws.chat_current(cx) {
                 on_composer_action(ws, action, window, cx);
             }
         });

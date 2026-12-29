@@ -9,7 +9,10 @@ use wings_shell::split_layout::{Place, SplitLayout, Tab};
 
 pub(crate) struct Layout {
     gateway: String,
-    tree: SplitLayout,
+    pub(crate) tree: SplitLayout,
+    // A saved layout is not itself permission to wake the other chats. The
+    // center slot remains single until the window explicitly mounts a host.
+    pub(crate) host: Option<crate::workspace::chat_host::Host>,
 }
 
 pub(super) struct Restored {
@@ -53,7 +56,11 @@ impl Layout {
         if let Some(view) = saved.front.and_then(|i| views.get(i).copied().flatten()) {
             tree.show(&view.to_string());
         }
-        tree.is_split().then_some(Self { gateway, tree })
+        tree.is_split().then_some(Self {
+            gateway,
+            tree,
+            host: None,
+        })
     }
 
     /// Save only the views that made it into the flat, version-one list.

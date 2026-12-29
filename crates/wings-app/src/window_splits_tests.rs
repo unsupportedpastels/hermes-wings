@@ -1,4 +1,180 @@
 use super::*;
+use crate::tabs_file::split_id;
+use wings_shell::split_layout::{Edge, Place, SplitLayout};
+#[gpui::test]
+fn a_change_in_one_chat_leaves_three_other_panes_cached(cx: &mut TestAppContext) {
+    let mut window = saved(&["a", "b", "c", "d"], 0, &[]);
+    let [a, b, c, d] = [0, 1, 2, 3].map(|i| split_id(&window.tabs[i]));
+    let mut layout = SplitLayout::new(Some(a.clone()));
+    layout.open(&b, None, Place::Edge(Edge::Right));
+    layout.open(&c, layout.pane_of(&a), Place::Edge(Edge::Bottom));
+    layout.open(&d, layout.pane_of(&b), Place::Edge(Edge::Bottom));
+    window.splits = Some(layout.save());
+    let mut rig = launch(cx, "four-chats", vec![window], true);
+    rig.main
+        .update(cx, |ws, _, cx| {
+            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
+            cx.notify();
+        })
+        .unwrap();
+    sync(cx, rig.main);
+    cx.update_global::<Pcg, _>(|g, _| {
+        let mut count = 0;
+        while let Ok(cmd) = rig.wire.try_recv() {
+            if let Command::Rpc {
+                id, method, params, ..
+            } = cmd
+                && method == "session.resume"
+            {
+                let chat = params["session_id"].as_str().unwrap();
+                g.0.event(Event::Result {
+                    id,
+                    result: Ok(json!({
+                        "session_id":format!("rt:{chat}"),"stored_session_id":chat,
+                        "messages":[{"role":"user","content":format!("Question {chat}")}],
+                        "running":false
+                    })),
+                });
+                count += 1;
+            }
+        }
+        assert_eq!(count, 4);
+    });
+    sync(cx, rig.main);
+    let receive = |cx: &mut TestAppContext, kind: &str, payload: serde_json::Value| {
+        rig.main
+            .update(cx, |ws, w, cx| {
+                cx.global_mut::<Pcg>().0.event(Event::Notification {
+                    method: "event".into(),
+                    params: json!({"type":kind,"session_id":"rt:d","payload":payload}),
+                });
+                crate::live_client::live_pump::apply_drained(ws, true, None, false, false, w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+    };
+    receive(cx, "message.start", json!({}));
+    receive(cx, "message.delta", json!({"text":"First"}));
+    let counts = |cx: &TestAppContext| {
+        rig.main
+            .read_with(cx, |root, cx| {
+                let host = root.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+                let mut result = [0; 4];
+                for (i, tab) in cx.global::<Pcg>().0.tabs.iter().enumerate() {
+                    result[i] = host.chat(tab.view_id).read(cx).panes.chat.read(cx).draws;
+                }
+                result
+            })
+            .unwrap()
+    };
+    let initial = counts(cx);
+    assert!(initial.iter().all(|count| *count > 0), "{initial:?}");
+    let before = wings_ui::work::so_far();
+    receive(cx, "message.delta", json!({"text":" and last"}));
+    let after = wings_ui::work::so_far();
+    rig.main
+        .read_with(cx, |root, cx| {
+            let host = root.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            let client = &cx.global::<Pcg>().0;
+            assert_eq!(client.chat.id, "rt:a");
+            for t in &client.tabs {
+                let guest = host.chat(t.view_id);
+                let rows = &guest.read(cx).workspace.transcript.messages;
+                let expected = if t.chat.stored == "d" {
+                    "First and last".to_owned()
+                } else {
+                    format!("Question {}", t.chat.stored)
+                };
+                assert_eq!(rows.last().unwrap().content, expected);
+            }
+        })
+        .unwrap();
+    let drawn = counts(cx);
+    let delta: [u64; 4] = std::array::from_fn(|i| drawn[i] - initial[i]);
+    eprintln!("chat draws by slot: {delta:?}");
+    assert_eq!(&delta[..3], &[0, 0, 0]);
+    assert!(delta[3] > 0);
+    assert_eq!(after.chat_builds - before.chat_builds, delta[3]);
+}
+
+#[gpui::test]
+fn every_visible_chat_has_its_own_editor_and_keeps_its_draft(cx: &mut TestAppContext) {
+    let first = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "split-host", vec![first], true);
+    assert_eq!(asked(&mut rig), ["b"], "ordinary launch stays flat");
+    rig.main
+        .update(cx, |ws, _, cx| {
+            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
+            cx.notify();
+        })
+        .unwrap();
+    sync(cx, rig.main);
+    assert_eq!(
+        asked(&mut rig),
+        ["a"],
+        "wake the other visible chat, not the stacked tab"
+    );
+    let tabs = cx.update(|cx| global(cx).windows.len());
+    assert_eq!(tabs, 1);
+    let mut vcx = gpui::VisualTestContext::from_window(rig.main.into(), cx);
+    let chats = rig
+        .main
+        .read_with(cx, |ws, cx| {
+            let layout = ws.live.splits.as_ref().unwrap();
+            let host = layout.host.as_ref().unwrap();
+            ["a", "b"].map(|name| {
+                let client = &cx.global::<Pcg>().0;
+                let view = client
+                    .tabs
+                    .iter()
+                    .find(|t| t.chat.stored == name)
+                    .unwrap()
+                    .view_id;
+                (view, host.chat(view))
+            })
+        })
+        .unwrap();
+    use gpui::{EntityInputHandler, Focusable};
+    for ((_, chat), text) in chats.iter().zip(["first", "second"]) {
+        vcx.update(|w, cx| {
+            chat.update(cx, |ws, cx| {
+                assert!(ws.composer_input.focus_handle(cx).is_rendered(w));
+                w.focus(&ws.composer_input.focus_handle(cx), cx);
+                ws.composer_input.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, text, w, cx)
+                });
+            })
+        });
+        vcx.run_until_parked();
+    }
+    sync(cx, rig.main);
+    for ((view, chat), text) in chats.iter().zip(["first", "second"]) {
+        chat.read_with(cx, |ws, cx| {
+            assert_eq!(ws.composer_input.read(cx).text(), text);
+            let client = &cx.global::<Pcg>().0;
+            assert_eq!(client.tabs[client.index_of(*view).unwrap()].draft, text);
+        });
+    }
+    assert!(asked(&mut rig).is_empty());
+    // A retained input must not write into a view that has changed owners.
+    let (view, chat) = &chats[0];
+    cx.update_global::<Pcg, _>(|g, _| {
+        let i = g.0.index_of(*view).unwrap();
+        g.0.tabs[i].profile = "other".into();
+        g.0.tabs[i].draft = "replacement".into();
+    });
+    vcx.update(|w, cx| {
+        chat.update(cx, |ws, cx| {
+            ws.composer_input.update(cx, |input, cx| {
+                input.replace_text_in_range(None, "late", w, cx)
+            })
+        })
+    });
+    vcx.run_until_parked();
+    cx.read_global::<Pcg, _>(|g, _| {
+        assert_eq!(g.0.tabs[g.0.index_of(*view).unwrap()].draft, "replacement")
+    });
+}
 
 #[test]
 fn optional_layout_cannot_make_a_flat_file_unreadable() {
@@ -29,9 +205,6 @@ fn rebinding_drops_closed_hints_and_rejects_ambiguous_owners() {
     assert!(!tree.save().contains("default"));
     assert!(tree.reopen().is_none());
 }
-
-use crate::tabs_file::split_id;
-use wings_shell::split_layout::{Edge, Place, SplitLayout};
 
 fn divided(mut window: SavedWindow, edge: Edge) -> SavedWindow {
     let mut layout = SplitLayout::new(Some(split_id(&window.tabs[0])));
