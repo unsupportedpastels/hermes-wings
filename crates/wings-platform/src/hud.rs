@@ -18,6 +18,12 @@ pub type Rect = [f32; 4];
 pub struct Panel(native::Host);
 
 impl Panel {
+    /// Probe only when an X11 client needs to offer or invoke the HUD.
+    #[cfg(target_os = "linux")]
+    pub fn x11_available() -> bool {
+        native::available()
+    }
+
     pub fn open(owner: &impl HasWindowHandle) -> Option<Self> {
         let raw = owner.window_handle().ok()?.as_raw();
         native::Host::open(raw).map(Self)

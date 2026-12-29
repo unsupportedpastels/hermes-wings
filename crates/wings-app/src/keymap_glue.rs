@@ -40,6 +40,8 @@ pub(crate) fn mount_browser_pane_native_view(
     theme: wings_ui::Theme,
     cx: &mut App,
 ) {
+    // This is the only hosted page that reserves chat-panel shortcuts.
+    prepare_hud(cx);
     crate::secondary::mount_native_view(nv, theme, cx);
     nv.reserve_action::<OpenInBrowser>();
 }
@@ -52,6 +54,7 @@ struct KeymapGlobal {
     /// Workspace whose settings page is recording a shortcut.
     recorder: Option<EntityId>,
     installed: bool,
+    x11_hud: Option<bool>,
 }
 
 impl Global for KeymapGlobal {}
@@ -68,12 +71,32 @@ pub(crate) fn with_keymap<R>(cx: &App, f: impl FnOnce(&Keymap) -> R) -> R {
     }
 }
 
+/// Startup publishes labels and bindings for every action. Keep that pass
+/// probe-free: only a matching key, the View menu or a browser reservation
+/// needs an answer. Publish new bindings once, and only on success.
+pub(crate) fn prepare_hud(cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    if !cfg!(test) && state(cx).is_none_or(|s| s.x11_hud.is_none()) {
+        let ready = cx.compositor_name() == "X11" && wings_platform::hud::Panel::x11_available();
+        cx.default_global::<KeymapGlobal>().x11_hud = Some(ready);
+        if ready {
+            refresh(cx);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = cx;
+}
+
 pub(crate) fn hook(id: &str, cx: &App) -> Option<Hook> {
     #[cfg(test)]
     if let Some(hook) = state(cx).and_then(|s| s.test_hooks.get(id)) {
         return Some(*hook);
     }
-    if id == "view.toggleHud" && crate::hud::available(cx) {
+    if id == "view.toggleHud"
+        && !cfg!(test)
+        && (cfg!(any(windows, target_os = "macos"))
+            || state(cx).is_some_and(|s| s.x11_hud == Some(true)))
+    {
         return Some(crate::hud::toggle);
     }
     HOOKS

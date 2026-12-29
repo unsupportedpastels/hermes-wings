@@ -50,22 +50,18 @@ pub(crate) fn is_hud(w: &Window) -> bool {
     w.window_handle().downcast::<Hud>().is_some()
 }
 
-pub(crate) fn available(cx: &App) -> bool {
-    // Headless tests have no OS registration. The mounted tests explicitly
-    // provide the same hook against GPUI's test window backend.
-    !cfg!(test)
-        && (cfg!(any(windows, target_os = "macos"))
-            || (cfg!(target_os = "linux") && cx.compositor_name() == "X11"))
-}
-
 fn eligible(ws: &Ws) -> bool {
     ws.shell.active_nav == NavDestination::Chats
         && !ws.show_connect()
         && !groups::has_active_room(ws)
 }
 
-pub(crate) fn offer(ws: &mut Ws, cx: &App) {
-    if eligible(ws) && crate::keymap_glue::is_available("view.toggleHud", cx) {
+pub(crate) fn offer(ws: &mut Ws, cx: &mut App) {
+    if !eligible(ws) {
+        return;
+    }
+    crate::keymap_glue::prepare_hud(cx);
+    if crate::keymap_glue::is_available("view.toggleHud", cx) {
         ws.shell
             .commands
             .push(CommandItem::new(CMD_VIEW_HUD, s::TITLEBAR_ENTER_HUD));

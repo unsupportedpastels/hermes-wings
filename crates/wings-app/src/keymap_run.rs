@@ -221,6 +221,9 @@ fn dispatch_key(
     let typing = is_typing(ws, window, cx);
     let asked = ws.live.secret_prompts.is_open();
     for id in with_keymap(cx, |map| map.actions_for(&combo)) {
+        if id == "view.toggleHud" {
+            crate::keymap_glue::prepare_hud(cx);
+        }
         if !is_available(&id, cx) {
             continue;
         }

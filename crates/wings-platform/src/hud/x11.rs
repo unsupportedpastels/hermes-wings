@@ -2,7 +2,7 @@
 //! passive grab has its own XCB connection; never drain GPUI's event queue.
 use super::*;
 use std::{
-    ffi::{c_char, c_int, c_long, c_ulong, c_void},
+    ffi::{CStr, c_char, c_int, c_long, c_ulong, c_void},
     io::PipeWriter,
     os::fd::AsRawFd,
     ptr, thread,
@@ -23,43 +23,107 @@ struct Message {
     padding: [c_long; 16],
 }
 
-#[link(name = "X11")]
-// SAFETY: Xlib ABI. This display is owned and used only by the UI thread.
+#[link(name = "dl")]
+// SAFETY: POSIX dlfcn.h declarations; no X11 link requirement on other desktops.
 unsafe extern "C" {
-    fn XOpenDisplay(name: *const c_char) -> Display;
-    fn XCloseDisplay(d: Display) -> c_int;
-    fn XDefaultRootWindow(d: Display) -> Xid;
-    fn XKeysymToKeycode(d: Display, symbol: Xid) -> u8;
-    fn XQueryPointer(
-        d: Display,
-        w: Xid,
-        root: *mut Xid,
-        child: *mut Xid,
-        x: *mut c_int,
-        y: *mut c_int,
-        wx: *mut c_int,
-        wy: *mut c_int,
-        mask: *mut u32,
-    ) -> c_int;
-    fn XMapRaised(d: Display, w: Xid) -> c_int;
-    fn XUnmapWindow(d: Display, w: Xid) -> c_int;
-    fn XMoveResizeWindow(d: Display, w: Xid, x: c_int, y: c_int, width: u32, height: u32) -> c_int;
-    fn XInternAtom(d: Display, name: *const c_char, only: c_int) -> Xid;
-    fn XSendEvent(d: Display, w: Xid, prop: c_int, mask: c_long, msg: *mut Message) -> c_int;
-    fn XChangeProperty(
-        d: Display,
-        w: Xid,
-        prop: Xid,
-        kind: Xid,
-        format: c_int,
-        mode: c_int,
-        data: *const u8,
-        count: c_int,
-    ) -> c_int;
-    fn XFlush(d: Display) -> c_int;
+    fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    fn dlclose(handle: *mut c_void) -> c_int;
+}
+
+struct Library(*mut c_void);
+impl Library {
+    fn open(name: &CStr) -> Option<Self> {
+        const RTLD_NOW: c_int = 2; // Local scope, fail before publishing a partial API.
+        // SAFETY: name is NUL-terminated; a successful call owns one reference.
+        let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
+        (!handle.is_null()).then(|| Self(handle))
+    }
+    fn symbol(&self, name: &CStr) -> Option<*mut c_void> {
+        // SAFETY: live handle and a NUL-terminated name. Never call a null address.
+        let ptr = unsafe { dlsym(self.0, name.as_ptr()) };
+        (!ptr.is_null()).then_some(ptr)
+    }
+}
+impl Drop for Library {
+    fn drop(&mut self) {
+        // SAFETY: only incomplete loads release their owned handles; no pointers escaped.
+        unsafe { dlclose(self.0) };
+    }
+}
+
+// Keep each ABI declaration next to its symbol name. No X connection or worker
+// until Host::open, even when the menu needs to know whether to offer the action.
+macro_rules! x_api {
+    ($($lib:ident: $soname:literal { $($field:ident: $symbol:literal($($arg:ty),*) $(-> $ret:ty)?;)+ })+) => {
+        struct Api {
+            $($(
+                // SAFETY: signatures match the Xlib, XCB and Shape headers below.
+                $field: unsafe extern "C" fn($($arg),*) $(-> $ret)?,
+            )+)+
+        }
+        impl Api {
+            fn load() -> Option<Self> {
+                $(let $lib = Library::open($soname)?;)+
+                let api = Self {
+                    $($($field: {
+                        // SAFETY: same C signature as the corresponding field.
+                        type F = unsafe extern "C" fn($($arg),*) $(-> $ret)?;
+                        let address = $lib.symbol($symbol)?;
+                        // SAFETY: POSIX dlsym for this exact function, retained below.
+                        unsafe { std::mem::transmute::<*mut c_void, F>(address) }
+                    },)+)+
+                };
+                // The shared table lives until process exit, including on the grab thread.
+                $(std::mem::forget($lib);)+
+                Some(api)
+            }
+        }
+    };
+}
+
+x_api! {
+    x11: c"libX11.so.6" {
+        open_display: c"XOpenDisplay"(*const c_char) -> Display;
+        close_display: c"XCloseDisplay"(Display) -> c_int;
+        default_root_window: c"XDefaultRootWindow"(Display) -> Xid;
+        keysym_to_keycode: c"XKeysymToKeycode"(Display, Xid) -> u8;
+        query_pointer: c"XQueryPointer"(Display, Xid, *mut Xid, *mut Xid, *mut c_int, *mut c_int, *mut c_int, *mut c_int, *mut u32) -> c_int;
+        map_raised: c"XMapRaised"(Display, Xid) -> c_int;
+        unmap_window: c"XUnmapWindow"(Display, Xid) -> c_int;
+        move_resize_window: c"XMoveResizeWindow"(Display, Xid, c_int, c_int, u32, u32) -> c_int;
+        intern_atom: c"XInternAtom"(Display, *const c_char, c_int) -> Xid;
+        send_event: c"XSendEvent"(Display, Xid, c_int, c_long, *mut Message) -> c_int;
+        change_property: c"XChangeProperty"(Display, Xid, Xid, Xid, c_int, c_int, *const u8, c_int) -> c_int;
+        flush: c"XFlush"(Display) -> c_int;
+    }
+    xcb: c"libxcb.so.1" {
+        xcb_connect: c"xcb_connect"(*const c_char, *mut c_int) -> Display;
+        xcb_connection_has_error: c"xcb_connection_has_error"(Display) -> c_int;
+        xcb_get_file_descriptor: c"xcb_get_file_descriptor"(Display) -> c_int;
+        xcb_grab_key_checked: c"xcb_grab_key_checked"(Display, u8, u32, u16, u8, u8, u8) -> Cookie;
+        xcb_request_check: c"xcb_request_check"(Display, Cookie) -> *mut c_void;
+        xcb_poll_for_event: c"xcb_poll_for_event"(Display) -> *mut u8;
+        xcb_disconnect: c"xcb_disconnect"(Display);
+    }
+    xext: c"libXext.so.6" {
+        shape_query_extension: c"XShapeQueryExtension"(Display, *mut c_int, *mut c_int) -> c_int;
+        shape_combine_rectangles: c"XShapeCombineRectangles"(Display, Xid, c_int, c_int, c_int, *mut Rectangle, c_int, c_int, c_int);
+        shape_combine_mask: c"XShapeCombineMask"(Display, Xid, c_int, c_int, c_int, Xid, c_int);
+    }
+}
+
+fn api() -> Option<&'static Api> {
+    static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
+    API.get_or_init(Api::load).as_ref()
+}
+
+pub(super) fn available() -> bool {
+    api().is_some()
 }
 
 pub(super) struct Host {
+    api: &'static Api,
     d: Display,
     root: Xid,
     listener: Option<(PipeWriter, thread::JoinHandle<()>)>,
@@ -70,12 +134,14 @@ impl Host {
         if !matches!(owner, RawWindowHandle::Xcb(_)) {
             return None;
         }
+        let api = api()?;
         // SAFETY: null selects the same DISPLAY as the native window.
         unsafe {
-            let d = XOpenDisplay(ptr::null());
+            let d = (api.open_display)(ptr::null());
             (!d.is_null()).then(|| Self {
+                api,
                 d,
-                root: XDefaultRootWindow(d),
+                root: (api.default_root_window)(d),
                 listener: None,
             })
         }
@@ -84,7 +150,7 @@ impl Host {
         let (mut root, mut child, mut x, mut y, mut wx, mut wy, mut mask) = (0, 0, 0, 0, 0, 0, 0);
         // SAFETY: each output is a separate local of the corresponding Xlib type.
         let ok = unsafe {
-            XQueryPointer(
+            (self.api.query_pointer)(
                 self.d, self.root, &mut root, &mut child, &mut x, &mut y, &mut wx, &mut wy,
                 &mut mask,
             )
@@ -98,28 +164,28 @@ impl Host {
         // SAFETY: the borrowed handle is live until this request is flushed.
         unsafe {
             if visible {
-                XMapRaised(self.d, h.window.get().into());
+                (self.api.map_raised)(self.d, h.window.get().into());
             } else {
-                XUnmapWindow(self.d, h.window.get().into());
+                (self.api.unmap_window)(self.d, h.window.get().into());
             }
-            XFlush(self.d);
+            (self.api.flush)(self.d);
         }
     }
     fn promote(&self, window: Xid) {
         let d = self.d;
         // SAFETY: NUL-terminated atom names. Format 32 in Xlib uses native longs.
         unsafe {
-            let state = XInternAtom(d, c"_NET_WM_STATE".as_ptr(), 0);
-            let desktop = XInternAtom(d, c"_NET_WM_DESKTOP".as_ptr(), 0);
+            let state = (self.api.intern_atom)(d, c"_NET_WM_STATE".as_ptr(), 0);
+            let desktop = (self.api.intern_atom)(d, c"_NET_WM_DESKTOP".as_ptr(), 0);
             let hints = [
                 c"_NET_WM_STATE_ABOVE",
                 c"_NET_WM_STATE_STICKY",
                 c"_NET_WM_STATE_SKIP_TASKBAR",
             ]
-            .map(|n| XInternAtom(d, n.as_ptr(), 0));
+            .map(|n| (self.api.intern_atom)(d, n.as_ptr(), 0));
             let all = c_ulong::from(u32::MAX);
-            XChangeProperty(d, window, state, 4, 32, 0, hints.as_ptr().cast(), 3);
-            XChangeProperty(d, window, desktop, 6, 32, 0, (&raw const all).cast(), 1);
+            (self.api.change_property)(d, window, state, 4, 32, 0, hints.as_ptr().cast(), 3);
+            (self.api.change_property)(d, window, desktop, 6, 32, 0, (&raw const all).cast(), 1);
             for (atom, data) in [
                 (state, [1, hints[0] as c_long, hints[1] as c_long, 1, 0]),
                 (state, [1, hints[2] as c_long, 0, 1, 0]),
@@ -136,7 +202,7 @@ impl Host {
                     data,
                     padding: [0; 16],
                 };
-                XSendEvent(d, self.root, 0, (1 << 19) | (1 << 20), &mut event);
+                (self.api.send_event)(d, self.root, 0, (1 << 19) | (1 << 20), &mut event);
             }
         }
     }
@@ -151,8 +217,15 @@ impl Host {
         let [x, y, width, height] = rect.map(|v| (v * scale).round() as i32);
         // SAFETY: live XID, positive dimensions; does not activate the window.
         unsafe {
-            XMoveResizeWindow(self.d, w, x, y, width.max(1) as u32, height.max(1) as u32);
-            XFlush(self.d);
+            (self.api.move_resize_window)(
+                self.d,
+                w,
+                x,
+                y,
+                width.max(1) as u32,
+                height.max(1) as u32,
+            );
+            (self.api.flush)(self.d);
         }
     }
     pub(super) fn register(&mut self, fire: Fire) -> bool {
@@ -163,16 +236,17 @@ impl Host {
             return false;
         };
         // SAFETY: this UI-owned display is still open. XK_g is ASCII g.
-        let key = unsafe { XKeysymToKeycode(self.d, b'g'.into()) };
+        let key = unsafe { (self.api.keysym_to_keycode)(self.d, b'g'.into()) };
         if key == 0 {
             return false;
         }
+        let api = self.api;
         let root = self.root as u32;
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let Ok(worker) = thread::Builder::new()
             .name("hud-snap".into())
             .spawn(move || {
-                let Some(conn) = Grab::new(root, key) else {
+                let Some(conn) = Grab::new(api, root, key) else {
                     return;
                 };
                 let _ = tx.send(());
@@ -197,7 +271,7 @@ impl Drop for Host {
         }
         // SAFETY: unique owner, UI thread, no further uses.
         unsafe {
-            XCloseDisplay(self.d);
+            (self.api.close_display)(self.d);
         }
     }
 }
@@ -211,44 +285,31 @@ struct PollFd {
 struct Cookie {
     sequence: u32,
 }
-#[link(name = "xcb")]
-// SAFETY: libxcb and POSIX declarations; checked grabs do not install a global error handler.
+// SAFETY: POSIX declarations; poll borrows the live quit and connection descriptors.
 unsafe extern "C" {
-    fn xcb_connect(name: *const c_char, screen: *mut c_int) -> Display;
-    fn xcb_connection_has_error(d: Display) -> c_int;
-    fn xcb_get_file_descriptor(d: Display) -> c_int;
-    fn xcb_grab_key_checked(
-        d: Display,
-        owner: u8,
-        root: u32,
-        mods: u16,
-        key: u8,
-        pointer: u8,
-        keyboard: u8,
-    ) -> Cookie;
-    fn xcb_request_check(d: Display, cookie: Cookie) -> *mut c_void;
-    fn xcb_poll_for_event(d: Display) -> *mut u8;
-    fn xcb_disconnect(d: Display);
     fn free(p: *mut c_void);
     fn poll(fds: *mut PollFd, n: c_ulong, timeout: c_int) -> c_int;
 }
-struct Grab(Display);
+struct Grab {
+    api: &'static Api,
+    d: Display,
+}
 impl Grab {
-    fn new(root: u32, key: u8) -> Option<Self> {
+    fn new(api: &'static Api, root: u32, key: u8) -> Option<Self> {
         // SAFETY: private thread-owned connection, no shared event queue. Each
         // checked request returns either null or one caller-owned XCB error.
         unsafe {
-            let d = xcb_connect(ptr::null(), ptr::null_mut());
+            let d = (api.xcb_connect)(ptr::null(), ptr::null_mut());
             if d.is_null() {
                 return None;
             }
-            let conn = Self(d);
-            if xcb_connection_has_error(d) != 0 {
+            let conn = Self { api, d };
+            if (api.xcb_connection_has_error)(d) != 0 {
                 return None;
             }
             for lock in [0, 2, 16, 18] {
-                let cookie = xcb_grab_key_checked(d, 0, root, 5 | lock, key, 1, 1);
-                let err = xcb_request_check(d, cookie);
+                let cookie = (api.xcb_grab_key_checked)(d, 0, root, 5 | lock, key, 1, 1);
+                let err = (api.xcb_request_check)(d, cookie);
                 if !err.is_null() {
                     free(err);
                     return None;
@@ -261,14 +322,14 @@ impl Grab {
         // SAFETY: both descriptors outlive poll. XCB events start with a
         // response type byte and must be freed by the caller exactly once.
         unsafe {
-            let mut fds = [quit, xcb_get_file_descriptor(self.0)].map(|fd| PollFd {
+            let mut fds = [quit, (self.api.xcb_get_file_descriptor)(self.d)].map(|fd| PollFd {
                 fd,
                 events: 1,
                 revents: 0,
             });
             loop {
                 loop {
-                    let ev = xcb_poll_for_event(self.0);
+                    let ev = (self.api.xcb_poll_for_event)(self.d);
                     if ev.is_null() {
                         break;
                     }
@@ -278,7 +339,7 @@ impl Grab {
                         fire();
                     }
                 }
-                if xcb_connection_has_error(self.0) != 0 {
+                if (self.api.xcb_connection_has_error)(self.d) != 0 {
                     return;
                 }
                 if poll(fds.as_mut_ptr(), 2, -1) < 0 {
@@ -298,7 +359,7 @@ impl Drop for Grab {
     fn drop(&mut self) {
         // SAFETY: this worker owns the connection; closing releases all grabs.
         unsafe {
-            xcb_disconnect(self.0);
+            (self.api.xcb_disconnect)(self.d);
         }
     }
 }
@@ -309,23 +370,7 @@ struct Rectangle {
     width: u16,
     height: u16,
 }
-#[link(name = "Xext")]
-// SAFETY: X Shape extension ABI. The server copies the short-lived rectangle.
-unsafe extern "C" {
-    fn XShapeQueryExtension(d: Display, event: *mut c_int, error: *mut c_int) -> c_int;
-    fn XShapeCombineRectangles(
-        d: Display,
-        w: Xid,
-        kind: c_int,
-        x: c_int,
-        y: c_int,
-        rect: *mut Rectangle,
-        count: c_int,
-        op: c_int,
-        ordering: c_int,
-    );
-    fn XShapeCombineMask(d: Display, w: Xid, kind: c_int, x: c_int, y: c_int, mask: Xid, op: c_int);
-}
+
 impl Host {
     pub(super) fn clip(&self, raw: RawWindowHandle, height: Option<u16>) {
         let RawWindowHandle::Xcb(h) = raw else { return };
@@ -334,7 +379,7 @@ impl Host {
         // SAFETY: valid target XID, live output locals. None restores the implicit
         // bounding region so future user resizes are not constrained to the old size.
         unsafe {
-            if XShapeQueryExtension(self.d, &mut event, &mut err) == 0 {
+            if (self.api.shape_query_extension)(self.d, &mut event, &mut err) == 0 {
                 return;
             }
             if let Some(height) = height {
@@ -344,11 +389,28 @@ impl Host {
                     width: i16::MAX as u16,
                     height,
                 };
-                XShapeCombineRectangles(self.d, w, 0, 0, 0, &mut r, 1, 0, 0);
+                (self.api.shape_combine_rectangles)(self.d, w, 0, 0, 0, &mut r, 1, 0, 0);
             } else {
-                XShapeCombineMask(self.d, w, 0, 0, 0, 0, 0);
+                (self.api.shape_combine_mask)(self.d, w, 0, 0, 0, 0, 0);
             }
-            XFlush(self.d);
+            (self.api.flush)(self.d);
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hud_missing_library_or_symbol_is_unavailable() {
+        assert!(Library::open(c"libwings-hud-not-installed.so.0").is_none());
+        // SAFETY: a null name asks for the main program, even without any X libraries.
+        let handle = unsafe { dlopen(ptr::null(), 2) };
+        assert!(!handle.is_null());
+        assert!(
+            Library(handle)
+                .symbol(c"wings_hud_missing_symbol")
+                .is_none()
+        );
     }
 }
