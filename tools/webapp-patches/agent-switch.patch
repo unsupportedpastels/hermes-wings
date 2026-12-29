@@ -1,0 +1,31 @@
+Agent switch: a request is never sent for the wrong agent.
+
+For Hermes Agent commit 584faaea58acf567bf1df268a33c3773f515804f; applies with and without
+`inbox-all-agents.patch`. A switch to another agent opened the page's socket for the new agent while
+the page still took it for the previous agent's. A request for the previous agent, sent in that gap,
+went out without a name: the new agent answered, and the Inbox listed its results under the wrong
+name. Now the socket's agent is noted before it opens.
+Drop this file once the pinned commit has the change.
+
+diff --git a/apps/desktop/src/app/gateway/hooks/use-gateway-boot.ts b/apps/desktop/src/app/gateway/hooks/use-gateway-boot.ts
+index 0272438..b3f0e79 100644
+--- a/apps/desktop/src/app/gateway/hooks/use-gateway-boot.ts
++++ b/apps/desktop/src/app/gateway/hooks/use-gateway-boot.ts
+@@ -1011,6 +1011,9 @@ export function useGatewayBoot({
+         restoreSameBackendTranscript(primaryConnection, conn, resolvedProfile === previousProfile, openChat)
+         publish(conn)
+         recordPrimaryConnection(conn, primaryProfile)
++        // The new socket opens before the profile is adopted below. A request for the previous
++        // profile must not take it for its own and go out without a name.
++        setPrimaryGateway(gateway, primaryProfile)
+ 
+         // Bounded for the same reason as attemptReconnect() (#93454): a wedged
+         // ticket mint would otherwise hang the gateway switch forever.
+@@ -1706,6 +1709,7 @@ export function useGatewayBoot({
+         }
+ 
+         recordPrimaryConnection(conn, primaryProfile)
++        setPrimaryGateway(gateway, primaryProfile) // before the socket opens, as in softSwitch
+ 
+         // Config + session list are REST reads scoped by the profile, not the socket: overlap them
+         // with the mint + handshake. Sessions are never boot-fatal; a failed dial drops both.

@@ -1,6 +1,9 @@
 use std::process::{Command, Stdio};
 
-use super::super::{script_lean::LEAN_JS, script_quiet::QUIET_PAGE_JS, script_roster::ROSTER_JS};
+use super::super::{
+    script_agent::AGENT_JS, script_lean::LEAN_JS, script_quiet::QUIET_PAGE_JS,
+    script_roster::ROSTER_JS,
+};
 use super::INBOX_JS;
 
 const HARNESS: &str = r###"
@@ -17,7 +20,8 @@ var state = { visible: true, connectionId: "local", profile: "front" }, lastRout
 function splitRoute(r) { const q = r.indexOf("?"); return { path: q < 0 ? r : r.slice(0, q), search: q < 0 ? "" : r.slice(q) }; }
 function addListener() {}
 async function bridgeCall() { return null; }
-var nativeListeners = Object.create(null);
+var nativeListeners = Object.create(null), connListeners = [];
+function emitListeners() {}
 const sent = [];
 function sendEvt(type, payload) { sent.push([type, payload]); }
 const timers = [];
@@ -85,8 +89,9 @@ const CHECKS: &str = r###"
 
 #[test]
 fn a_result_opens_for_its_own_agent_and_is_read_once_its_chat_is_there() {
-    let source =
-        format!("{HARNESS}\n{ROSTER_JS}\n{LEAN_JS}\n{QUIET_PAGE_JS}\n{INBOX_JS}\n{CHECKS}");
+    let source = format!(
+        "{HARNESS}\n{ROSTER_JS}\n{LEAN_JS}\n{QUIET_PAGE_JS}\n{INBOX_JS}\n{AGENT_JS}\n{CHECKS}"
+    );
     let Ok(out) = Command::new("node")
         .arg("-e")
         .arg(source)

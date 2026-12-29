@@ -9,7 +9,13 @@
 
 /// JavaScript spliced into the document-start script after `script_native.rs`.
 pub(super) const INBOX_JS: &str = r###"var CHAT_OPEN_WAIT_MS = 60000, CHAT_FAILED_KEEP_MS = 5000;
-var askedChats = Object.create(null), askedCount = 0;
+var READ_ANSWER_WAIT_MS = 5000;
+var askedChats = Object.create(null), askedCount = 0, readsOut = 0;
+
+// From the click until the chat is there or failed, and its read mark is answered.
+function chatIsOpening() {
+  return readsOut > 0 || Object.keys(askedChats).some(function (key) { return !askedChats[key].failed; });
+}
 
 function chatKey(profile, id) { return String(profile || "") + "\u0000" + String(id || ""); }
 
@@ -74,10 +80,31 @@ function chatOpened(chat) {
     asked.failed = true;
     asked.timer = setTimeout(function () { delete askedChats[key]; }, CHAT_FAILED_KEEP_MS);
   }
-  held.forEach(function (read) {
-    if (!chat.ok) { refuseRead(read); return; }
-    try { NativeSocket.prototype.send.call(read.socket, read.data); } catch (_) {}
-  });
+  held.forEach(function (read) { if (chat.ok) { sendRead(read); } else { refuseRead(read); } });
+  if (!chatIsOpening()) { openingEnded(); }
+}
+
+function sendRead(read) {
+  var over = false;
+  var done = function () {
+    if (over) { return; }
+    over = true;
+    clearTimeout(timer);
+    read.socket.removeEventListener("message", answered);
+    read.socket.removeEventListener("close", done);
+    readsOut -= 1;
+    if (!chatIsOpening()) { openingEnded(); }
+  };
+  var answered = function (ev) {
+    var msg = null;
+    try { msg = JSON.parse(ev.data); } catch (_) {}
+    if (msg && msg.id === read.id) { Promise.resolve().then(done); }
+  };
+  var timer = setTimeout(done, READ_ANSWER_WAIT_MS);
+  readsOut += 1;
+  read.socket.addEventListener("message", answered);
+  read.socket.addEventListener("close", done);
+  try { NativeSocket.prototype.send.call(read.socket, read.data); } catch (_) { done(); }
 }
 nativeListeners["wings.chatOpened"] = [chatOpened];"###;
 

@@ -14,6 +14,7 @@ pub mod plugin_host;
 pub mod plugin_source;
 pub(crate) mod scope;
 pub mod script;
+mod script_agent;
 mod script_escape;
 mod script_find;
 mod script_inbox;

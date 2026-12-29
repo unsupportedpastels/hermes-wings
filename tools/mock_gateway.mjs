@@ -4084,14 +4084,22 @@ async function main() {
         return
       }
 
-      // ── File, or fail to read, Inbox results of one agent ──
+      // ── A dropped network: every socket goes away without a close frame ──
+      if (method === 'POST' && pathname === '/__wings__/drop' && verified) {
+        for (const conn of [...activeWs]) conn.socket.destroy()
+        sendJson(res, 200, { ok: true })
+        return
+      }
+
+      // ── File, fail to read or answer late, Inbox results of one agent ──
       if (method === 'POST' && pathname === '/__wings__/inbox') {
         if (!verified) {
           sendJson(res, 401, { detail: 'Unauthorized' })
           return
         }
-        const { items = [], faults } = await readJsonBody(req)
+        const { items = [], faults, delays } = await readJsonBody(req)
         if (faults) store.inboxFaults = faults
+        if (delays) store.inboxDelays = delays
         for (const { profile, id, job_name, preview = '', delivered_at, unread = true, running = false } of items) {
           const row = {
             id, profile, title: job_name, preview, source: 'cron', started_at: delivered_at - 10,
@@ -5757,7 +5765,10 @@ async function main() {
             const projProfile = frame.params?.profile ?? boundProfile
             afterSend.push(() => emitProjectsChanged(projProfile))
           }
-          if (hasId) {
+          const lag = frame.method === 'inbox.list' && store.inboxDelays?.[store.resolveProfile(frame.params?.profile || boundProfile)]
+          if (lag) {
+            setTimeout(() => conn.sendJson({ jsonrpc: '2.0', id: frame.id, result }), lag)
+          } else if (hasId) {
             const sent = conn.sendJson({ jsonrpc: '2.0', id: frame.id, result })
             if (sent && bench.traffic) {
               bench.traffic.reply(conn, frame, result, store.resolveProfile(frame.params?.profile ?? boundProfile))

@@ -206,7 +206,7 @@ pub(crate) fn sync_workspace_scope(ws: &WingsWorkspace, cx: &mut App) {
     let gw = ws.gateway_url.as_deref().unwrap_or("");
     let _ = ws.secondary.sync_scope(
         &ws.workspace.connection_id,
-        &ws.workspace.active_profile,
+        crate::remote_tabs::home_profile(ws),
         ws.workspace.active_session_id.as_deref(),
         gw,
         cx,

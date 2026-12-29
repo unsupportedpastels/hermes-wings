@@ -142,6 +142,7 @@ function setPageVisible(visible) {
   var held = heldNews;
   heldNews = Object.create(null);
   Object.keys(held).forEach(function (key) { deliverLocally(held[key].socket, held[key].data); });
+  if (typeof followAgent === "function") { followAgent(); }
 }
 
 (function followHostVisibility() {

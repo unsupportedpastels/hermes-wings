@@ -195,7 +195,7 @@ function buildHermesDesktop() {
     getConnection: function (profile, opts) {
       var p = (profile === undefined) ? null : profile;
       var o = (opts && typeof opts === "object") ? opts : {};
-      return bridgeCall("getConnection", [p, o]);
+      return bridgeCall("getConnection", [p, o]).then(function (r) { return noteMainConnection(p, r); });
     },
     getConnectionConfig: function (profile) {
       var p = (profile === undefined) ? null : profile;

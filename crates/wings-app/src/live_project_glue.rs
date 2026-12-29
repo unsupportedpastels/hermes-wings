@@ -68,10 +68,11 @@ pub(crate) fn open_gateway_settings_connect(
     ws.ensure_bridge_pump(win, cx);
     ws.sync_secondary_context();
     let webapp_dir = resolve_webapp_dir(ws.options.webapp_dir.as_deref());
+    let home = crate::remote_tabs::home_profile(ws).to_owned();
     let req = SecondaryRouteRequest {
         destination: NavDestination::Settings,
         theme: ws.theme,
-        profile: &ws.workspace.active_profile,
+        profile: &home,
         session_id: ws.workspace.active_session_id.as_deref(),
         webapp_dir: webapp_dir.as_deref(),
         gateway_display_url: ws.gateway_url.as_deref(),

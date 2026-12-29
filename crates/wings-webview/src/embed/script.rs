@@ -80,7 +80,7 @@ pub fn build_at_document_start_script(config: &PortalEmbedConfig) -> Result<Stri
     };
     let bootstrap_json = escape_js_json(&payload)?;
     Ok(format!(
-        "(function(B){{\n\"use strict\";\n{BODY}\n{LEAVE_PAGE_JS}\n{ROSTER_JS}\n{LEAN}\n{LIB}\n{QUIET_PAGE_JS}\n{NATIVE_JS}\n{INBOX}\n{SETUP}\n{FIND_JS}\n{PBOOT}\n{SETTINGS}\n{STUBS}\n{PSTUBS}\n{TAIL}\n{KEYS}\n}})({bootstrap_json});\n",
+        "(function(B){{\n\"use strict\";\n{BODY}\n{LEAVE_PAGE_JS}\n{ROSTER_JS}\n{LEAN}\n{LIB}\n{QUIET_PAGE_JS}\n{NATIVE_JS}\n{INBOX}\n{AGENT}\n{SETUP}\n{FIND_JS}\n{PBOOT}\n{SETTINGS}\n{STUBS}\n{PSTUBS}\n{TAIL}\n{KEYS}\n}})({bootstrap_json});\n",
         BODY = BOOTSTRAP_JS_BODY,
         SETUP = setup_js(config.setup),
         PBOOT = PLUGIN_BOOTSTRAP_JS,
@@ -89,6 +89,7 @@ pub fn build_at_document_start_script(config: &PortalEmbedConfig) -> Result<Stri
         PSTUBS = PLUGIN_STUBS_JS,
         TAIL = BOOTSTRAP_JS_TAIL,
         INBOX = super::script_inbox::INBOX_JS,
+        AGENT = super::script_agent::AGENT_JS,
         LEAN = super::script_lean::LEAN_JS,
         LIB = super::script_library::LIBRARY_JS,
         KEYS = super::script_keys::RECORDER_JS
@@ -633,15 +634,11 @@ function receiveFromHost(raw) {
       emitListeners(uiPrefListeners, snapshot);
       break;
     case "host.scopeChanged":
-      if (p.connectionId) { state.connectionId = p.connectionId; }
-      if (p.profile) { state.profile = p.profile; }
-      state.sessionId = p.activeSessionId || null;
-      if (typeof p.gatewayDisplayUrl === "string") { state.gatewayDisplayUrl = p.gatewayDisplayUrl; }
-      emitListeners(connListeners, p);
+      scopeChanged(p);
       break;
     case "host.authRotated": case "host.connectionChanged":
     case "host.connectionsChanged":
-      emitListeners(connListeners, p);
+      connectionChanged(p);
       break;
     case "host.nativeEvent": emitListeners(nativeListeners[p.name] || [], p.detail); break;
     case "host.defaultProfileChanged": emitListeners(defaultProfileListeners, p.route || null, p.change); break;

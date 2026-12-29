@@ -587,10 +587,11 @@ impl WingsWorkspace {
         self.ensure_bridge_pump(window, cx);
         self.sync_secondary_context();
         let webapp_dir = resolve_webapp_dir(self.options.webapp_dir.as_deref());
+        let home = crate::remote_tabs::home_profile(self).to_owned();
         let req = SecondaryRouteRequest {
             destination,
             theme: self.theme,
-            profile: &self.workspace.active_profile,
+            profile: &home,
             session_id: self.workspace.active_session_id.as_deref(),
             webapp_dir: webapp_dir.as_deref(),
             gateway_display_url: self.gateway_url.as_deref(),

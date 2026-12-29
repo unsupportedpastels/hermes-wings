@@ -305,10 +305,12 @@ function createWsTicketStore() {
     }
   }
   return {
-    register(token, socket) {
+    /** The agent of each socket that was opened, in order. */
+    dialed: [],
+    register(token, socket, agent) {
       const now = Date.now()
       prune(now)
-      entries.set(digest(token), { socket, expiresAt: now + WS_TICKET_TTL_MS })
+      entries.set(digest(token), { socket, agent, expiresAt: now + WS_TICKET_TTL_MS })
     },
     consume(token, expectedSocket) {
       if (typeof token !== 'string' || !token) return false
@@ -318,6 +320,7 @@ function createWsTicketStore() {
       if (!entry) return false
       entries.delete(key)
       if (entry.expiresAt <= now) return false
+      this.dialed.push(entry.agent)
       return entry.socket === expectedSocket
     }
   }
@@ -656,6 +659,8 @@ function nonEmpty(val) {
 }
 
 function createBridgeDispatcher({ origin, gateway, profile, theme, skin, wsTickets }) {
+  // As `sync_secondary_context`: the bridge answers for the agent the window shows now.
+  const follow = next => { profile = next }
   const connectionId = 'local'
   const mode = 'local'
   const resolvedSkin = nonEmpty(skin) && skin.toLowerCase() !== 'default' ? skin.trim() : 'portal'
@@ -940,7 +945,7 @@ function createBridgeDispatcher({ origin, gateway, profile, theme, skin, wsTicke
     if (reqPlugin) mintParams.set('plugin', reqPlugin)
     state.wsCalls.push({ socket, profile: reqProfile, ...(reqPlugin ? { plugin: reqPlugin } : {}) })
     const formatMinted = ticket => {
-      wsTickets.register(ticket, socket)
+      wsTickets.register(ticket, socket, reqProfile)
       const protocols = [publicProtocolForSocket(socket), `${ticketPrefixForSocket(socket)}${ticket}`]
       const wsUrl = `${wsOrigin}/__wings_ws/${encodeURIComponent(socket)}?native_dial=1&ticket=${encodeURIComponent(ticket)}`
       return {
@@ -1034,7 +1039,7 @@ function createBridgeDispatcher({ origin, gateway, profile, theme, skin, wsTicke
     }
   }
 
-  return { dispatch }
+  return { dispatch, follow }
 }
 
 const byteLen = value => Buffer.byteLength(typeof value === 'string' ? value : String(value ?? ''), 'utf8')

@@ -157,8 +157,8 @@ impl WingsWorkspace {
     /// Synchronizes active workspace scope into [`SecondarySurfaceHost`].
     pub(crate) fn sync_secondary_context(&mut self) {
         let origin = self.gateway_url.as_deref().unwrap_or("");
-        let w = &self.workspace;
-        let (prof, cid) = (w.active_profile.clone(), w.connection_id.clone());
+        let prof = crate::remote_tabs::home_profile(self).to_owned();
+        let cid = self.workspace.connection_id.clone();
         let mode = gateway_bridge_mode(self.gateway_url.as_deref());
         self.secondary.upstream().set_own_connection_id(&cid);
         self.secondary.set_bridge_context(origin, prof, cid, mode);
