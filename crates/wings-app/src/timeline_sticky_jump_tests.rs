@@ -83,6 +83,19 @@ pub(super) fn open_live_with_tail(
     c.event(Event::Connected);
     c.list_settled = true;
     c.resume_last_session = Some(false);
+    for (id, method, _) in drain_rpcs(&mut rx) {
+        if method == "profiles.list" {
+            let agent = |name: &str, first: bool| {
+                json!({"name":name,"is_default":first,"last_session":null,
+                    "canonical_session":null,"worker_session":null})
+            };
+            let agents = json!({"profiles":[agent(PROFILE, true), agent("second-agent", false)]});
+            c.event(Event::Result {
+                id,
+                result: Ok(agents),
+            });
+        }
+    }
     drain_rpcs(&mut rx);
     c.open_session_in_place(SID);
     let (id, _, _) = drain_rpcs(&mut rx)

@@ -148,6 +148,16 @@ fn rebuild(ws: &mut Ws, owner: &Owner, cx: &App) {
             .filter(|r| local_ids.contains(&r.key))
             .filter_map(|r| r.durable_id)
             .collect();
+        // After a rewrite the loaded rows still have their old numbers. They are the end of the
+        // chat without a gap, so a prompt sent since the first of them is one of them.
+        let since = tab
+            .rows()
+            .iter()
+            .find(|r| local_ids.contains(&r.key))
+            .filter(|r| r.durable_id.is_some())
+            .and_then(|r| r.created_at_ms);
+        let ms = |mark: &Mark| mark.sent.map(|t| (t * 1000.0) as i64);
+        let alone = nav.marks.iter().filter(|m| ms(m) == since).count() == 1;
         let shown: HashMap<_, _> = selected
             .into_iter()
             .flat_map(|p| &p.page.rows)
@@ -155,7 +165,10 @@ fn rebuild(ws: &mut Ws, owner: &Owner, cx: &App) {
             .filter_map(|r| Some((r.durable_id?, format!("row-{}", r.key))))
             .collect();
         for mark in &nav.marks {
-            if loaded.contains(&mark.row) {
+            let sent = ms(mark).zip(since);
+            if loaded.contains(&mark.row)
+                || sent.is_some_and(|(t, first)| t > first || (t == first && alone))
+            {
                 continue;
             }
             if let Some(id) = shown.get(&mark.row) {

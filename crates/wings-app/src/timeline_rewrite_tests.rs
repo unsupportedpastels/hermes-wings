@@ -54,6 +54,27 @@ fn ten_equal_prompts_are_told_apart_after_a_compaction(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_new_index_does_not_list_the_loaded_prompts_twice(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx, turns(16, 6));
+    let before = rig.ticks();
+    assert_eq!(before.0 + before.1, 16);
+    rig.script(|s| s.rewritten = Some(compacted(turns(16, 6), 0)));
+    rig.click(5, 16);
+    rig.at("compaction", 5);
+    rig.win
+        .update(&mut rig.v, |ws, _, cx| {
+            super::super::super::super::super::hold::scroll_to_bottom(ws);
+            cx.notify();
+        })
+        .unwrap();
+    rig.idle(20);
+    assert_eq!(rig.ticks(), before);
+    rig.click(9, 16);
+    rig.at("the next tick", 9);
+    rig.close();
+}
+
+#[gpui::test]
 fn an_undone_prompt_among_equal_ones_gives_the_notice(cx: &mut TestAppContext) {
     let chat = same_text(turns(24, 1), 2..12);
     let mut rig = Rig::new(cx, chat.clone());

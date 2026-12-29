@@ -57,6 +57,8 @@ struct Script {
     refuse: Option<u16>,
     /// Holds pages of the prompt index back this long.
     slow_index: Duration,
+    /// Chat id, agent and rows of a second chat on this machine.
+    peer: Option<(String, String, Vec<Value>)>,
     /// The chat as a rewrite left it.
     rewritten: Option<Vec<Value>>,
 }
@@ -90,9 +92,12 @@ fn serve(listener: TcpListener, chat: Vec<Value>, answers: Answers) {
                         script.slow_index,
                     )
                 };
-                let chat = rewritten.unwrap_or(chat);
+                let session = first.split('/').nth(3).unwrap().to_owned();
+                let peer = answers.0.lock().unwrap().peer.clone();
+                let peer = peer.filter(|p| p.0 == session && Some(&p.1) == arg("profile").as_ref());
+                let chat = peer.map(|p| p.2).or(rewritten).unwrap_or(chat);
                 let limit = num("limit").unwrap_or(500);
-                let mut body = json!({"session_id":SID,"profile":PROFILE});
+                let mut body = json!({"session_id":session,"profile":arg("profile")});
                 if first.contains("/timeline?") {
                     std::thread::sleep(slow_index);
                     let mut entries: Vec<_> = chat
@@ -163,6 +168,7 @@ struct Rig {
     v: VisualTestContext,
     rx: Commands,
     seq: u64,
+    kept: Vec<Commands>,
 }
 
 impl Rig {
@@ -182,6 +188,7 @@ impl Rig {
             v,
             rx,
             seq: 1,
+            kept: vec![],
         };
         rig.idle(idle);
         rig
@@ -643,5 +650,7 @@ fn click_works_from_an_older_page_to_every_other_place(cx: &mut TestAppContext) 
 
 #[path = "timeline_keyboard_tests.rs"]
 mod keyboard;
+#[path = "timeline_owner_tests.rs"]
+mod owners;
 #[path = "timeline_rewrite_tests.rs"]
 mod rewrite;
