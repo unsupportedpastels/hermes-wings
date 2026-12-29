@@ -5,6 +5,7 @@
 
 mod adapter;
 mod dialogs;
+mod display;
 mod env;
 mod ffi;
 mod handlers;
@@ -35,6 +36,7 @@ use ffi::{
 use scripts::EvalDone;
 
 pub use dialogs::run_save_panel;
+pub use display::prefer_xwayland;
 pub use env::{backend_available, webkit_present};
 pub use ffi::{Error, probe_library};
 

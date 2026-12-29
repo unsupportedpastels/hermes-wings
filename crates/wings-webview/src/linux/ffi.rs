@@ -484,6 +484,8 @@ define_api! {
         soup::soup_message_headers_append(OpaquePtr, *const c_char, *const c_char);
         soup::soup_message_headers_get_one(OpaquePtr, *const c_char) -> *const c_char;
 
+        x11::x_open_display = "XOpenDisplay"(*const c_char) -> OpaquePtr;
+        x11::x_close_display = "XCloseDisplay"(OpaquePtr) -> c_int;
         x11::x_reparent_window = "XReparentWindow"(OpaquePtr, c_ulong, c_ulong, c_int, c_int) -> c_int;
         x11::x_move_resize_window = "XMoveResizeWindow"(OpaquePtr, c_ulong, c_int, c_int, c_uint, c_uint) -> c_int;
         x11::x_flush = "XFlush"(OpaquePtr) -> c_int;

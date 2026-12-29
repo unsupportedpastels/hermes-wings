@@ -377,7 +377,15 @@ fn main() -> ExitCode {
 
     start_marks::mark("fonts read");
     wings_platform::font_smoothing::disable_default_smoothing();
-    let app = gpui_platform::application().with_assets(assets);
+    #[cfg(target_os = "linux")]
+    let app = if wings_webview::linux::prefer_xwayland() {
+        gpui_platform::linux(gpui::WindowingModes::X11)
+    } else {
+        gpui_platform::application()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let app = gpui_platform::application();
+    let app = app.with_assets(assets);
     app.on_open_urls(move |urls| {
         for url in urls.into_iter().take(MAX_DEEP_LINK_BATCH) {
             let _ = url_tx.try_send(url);

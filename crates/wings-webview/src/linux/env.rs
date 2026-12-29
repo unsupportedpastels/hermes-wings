@@ -14,10 +14,7 @@ use super::ffi::{
 };
 use crate::policy;
 
-/// Checks whether X11 embedding is eligible given `DISPLAY` and `WAYLAND_DISPLAY`.
-///
-/// Phase 2A embeds `WebKitGTK` inside an X11/XWayland child window and therefore
-/// requires a non-empty `DISPLAY` with no active `WAYLAND_DISPLAY`.
+/// Whether GPUI would use X11 without an explicit mode override.
 pub(super) fn display_available_with(
     display: Option<&OsStr>,
     wayland_display: Option<&OsStr>,
@@ -35,10 +32,15 @@ pub fn webkit_present() -> bool {
 
 /// Returns `true` when `WebKitGTK` 4.1 resolves and the X11/XWayland display is active.
 pub fn backend_available() -> bool {
-    display_available_with(
-        std::env::var_os("DISPLAY").as_deref(),
-        std::env::var_os("WAYLAND_DISPLAY").as_deref(),
-    ) && webkit_present_or_warn()
+    x11_selected() && webkit_present_or_warn()
+}
+
+fn x11_selected() -> bool {
+    super::prefer_xwayland()
+        || display_available_with(
+            std::env::var_os("DISPLAY").as_deref(),
+            std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+        )
 }
 
 fn webkit_present_or_warn() -> bool {
@@ -195,7 +197,7 @@ pub(super) fn parent_xid_from_window(window: &gpui::Window) -> Result<c_ulong, E
         RawWindowHandle::Xcb(h) => Ok(c_ulong::from(h.window.get())),
         RawWindowHandle::Xlib(h) if h.window != 0 => Ok(h.window as c_ulong),
         RawWindowHandle::Wayland(_) => Err(Error::Unavailable(
-            "Embedded Linux webview requires X11/XWayland; unset WAYLAND_DISPLAY when DISPLAY is available.".to_owned(),
+            "Embedded pages need an X11 or XWayland window.".to_owned(),
         )),
         _ => Err(Error::Unavailable(
             "expected X11 window handle for Linux WebKitGTK".to_owned(),
@@ -203,17 +205,12 @@ pub(super) fn parent_xid_from_window(window: &gpui::Window) -> Result<c_ulong, E
     }
 }
 
-/// Initializes GTK 3 once on the X11 backend when `DISPLAY` is available and `WAYLAND_DISPLAY` is unset.
+/// Initialize GTK on the same display backend as the GPUI parent.
 pub(super) fn init_gtk_x11(api: &'static WebKitApi) -> Result<(), Error> {
-    let display = std::env::var_os("DISPLAY");
-    let wayland = std::env::var_os("WAYLAND_DISPLAY");
-    if !display_available_with(display.as_deref(), wayland.as_deref()) {
-        let msg = if wayland.is_some_and(|v| !v.is_empty()) {
-            "Embedded Linux webview requires X11/XWayland; unset WAYLAND_DISPLAY when DISPLAY is available."
-        } else {
-            "DISPLAY is not set"
-        };
-        return Err(Error::Unavailable(msg.to_owned()));
+    if !x11_selected() {
+        return Err(Error::Unavailable(
+            "An X11 or XWayland window is required.".to_owned(),
+        ));
     }
     static GTK_INIT: OnceLock<Result<(), Error>> = OnceLock::new();
     match GTK_INIT.get_or_init(|| {
