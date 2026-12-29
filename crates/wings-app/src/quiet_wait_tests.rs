@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use wings_protocol::api::{Command, Event};
 use wings_protocol::core::subagents::{SubagentProgress, SubagentStatus};
-use wings_protocol::core::{Chat, Phase};
+use wings_protocol::core::{Attachment, Chat, Phase};
 use wings_shell::model::NavDestination;
 use wings_transcript::WaitPhaseKind;
 use wings_transcript::model::TranscriptAction;
@@ -119,6 +119,28 @@ impl Harness {
             now.window_builds - before.window_builds,
             now.chat_builds - before.chat_builds,
         ]
+    }
+
+    /// The requests of this kind since the last look.
+    fn asked(&mut self, name: &str) -> Vec<u64> {
+        let mut asked = Vec::new();
+        while let Ok(command) = self.wire.try_recv() {
+            if let Command::Rpc { id, method, .. } = command
+                && method == name
+            {
+                asked.push(id);
+            }
+        }
+        asked
+    }
+
+    /// Asks which branches the subagents work on, and drops the drawings so far.
+    fn ask_branches(&mut self, cx: &mut TestAppContext) -> u64 {
+        cx.update(|cx| {
+            let client = &mut cx.global_mut::<Pcg>().0;
+            assert!(client.refresh_session_worktrees(client.view_id, Instant::now()));
+        });
+        self.asked("session.worktrees")[0]
     }
 
     fn hold(&self, cx: &mut TestAppContext) {
@@ -561,14 +583,7 @@ fn the_same_branches_again_draw_nothing_and_new_ones_draw_once(cx: &mut TestAppC
             .update(cx, |ws, _, c| tick_polls_at(ws, true, now, 5_000, c))
             .unwrap();
         cx.run_until_parked();
-        let mut asked = Vec::new();
-        while let Ok(command) = h.wire.try_recv() {
-            if let Command::Rpc { id, method, .. } = command
-                && method == "session.worktrees"
-            {
-                asked.push(id);
-            }
-        }
+        let asked = h.asked("session.worktrees");
         assert_eq!(asked.len(), 1, "round {round}");
         let row = json!({"path": "/w", "repo": "/w", "subagent_id": "sa-1", "branch": branch});
         let result = Ok(json!({"worktrees": [row]}));
@@ -597,4 +612,81 @@ fn the_same_branches_again_draw_nothing_and_new_ones_draw_once(cx: &mut TestAppC
         );
     }
     assert_eq!(drawn[1..], [0, 0, 1], "chat drawings per answer");
+}
+
+/// An answer about branches that changes nothing.
+fn same_branches(id: u64) -> Event {
+    Event::Result {
+        id,
+        result: Ok(json!({"worktrees": []})),
+    }
+}
+
+/// Drains `batch` once and says whether a window has to draw.
+fn news(h: &Harness, cx: &mut TestAppContext, batch: impl IntoIterator<Item = Event>) -> bool {
+    for event in batch {
+        h.events.send(event).unwrap();
+    }
+    let drained = cx.update(crate::live_client::live_pump::drain_into_client);
+    drained.expect("a client").0
+}
+
+#[gpui::test]
+fn an_idle_answer_hides_no_other_event(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, 1, 25.0);
+    let delta = || ev("message.delta", json!({"text": "Wind"}));
+    let id = h.ask_branches(cx);
+    assert!(!news(&h, cx, [same_branches(id)]), "nothing changed");
+
+    // Counted between two drains.
+    cx.update(|cx| cx.global_mut::<Pcg>().0.binding += 1);
+    let id = h.ask_branches(cx);
+    cx.update(|cx| cx.global_mut::<Pcg>().0.event(same_branches(id)));
+    assert!(news(&h, cx, [delta()]), "the reply grew");
+
+    // In one batch with it.
+    cx.update(|cx| cx.global_mut::<Pcg>().0.binding += 1);
+    let id = h.ask_branches(cx);
+    assert!(news(&h, cx, [same_branches(id), delta()]));
+
+    // A lost connection ends the open request too.
+    cx.update(|cx| cx.global_mut::<Pcg>().0.binding += 1);
+    h.ask_branches(cx);
+    assert!(news(&h, cx, [Event::Disconnected("gone".into())]));
+}
+
+#[gpui::test]
+fn a_message_that_leaves_beside_an_idle_answer_draws(cx: &mut TestAppContext) {
+    use wings_protocol::core::send_gate::{Answer, Passed, SendGate};
+    let mut h = Harness::open(cx, 1, 25.0);
+    let id = h.ask_branches(cx);
+    h.events.send(same_branches(id)).unwrap();
+    // In one update, before the app looks at the files itself.
+    let (before, drained, after) = cx.update(|cx| {
+        let client = &mut cx.global_mut::<Pcg>().0;
+        client.chat.busy = false;
+        client.set_send_gate(SendGate::Ask);
+        client.draft = "hello".into();
+        assert!(client.send_checked());
+        let seq = client.take_asks()[0].seq;
+        // The plugins are done while a file is still being read; then the person stops that.
+        let file = Attachment::Bytes {
+            name: "a.txt".into(),
+            data: vec![b'a'],
+        };
+        client.stage_files(client.view_id, vec![file], || {});
+        let text = "hello".into();
+        let passed = Passed {
+            text,
+            ..Passed::default()
+        };
+        client.answer_ask(seq, Answer::Send(passed));
+        client.cancel_file_read();
+        let before = client.unsent_rev();
+        let drained = crate::live_client::live_pump::drain_into_client(cx);
+        (before, drained, cx.global::<Pcg>().0.unsent_rev())
+    });
+    assert_eq!(h.asked("prompt.submit").len(), 1);
+    assert_ne!(before, after, "it left during the drain");
+    assert!(drained.expect("a client").0, "the message left");
 }

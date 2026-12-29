@@ -374,7 +374,8 @@ impl Client {
                         self.tabs[index].return_held(send);
                     }
                 }
-                return self.advance_sends();
+                self.advance_sends();
+                return;
             }
             if held.asking.as_ref().is_some_and(|a| a.seq == Some(seq)) {
                 return self.with_tab(index, |c| c.answer_entry(answer));
@@ -636,7 +637,9 @@ impl Client {
     }
 
     /// Sends passed messages whose chat can take them. Order within a chat is kept.
-    pub fn advance_sends(&mut self) {
+    /// Returns whether one was sent or came back.
+    pub fn advance_sends(&mut self) -> bool {
+        let mut moved = false;
         let views: Vec<u64> = self.tabs.iter().map(|t| t.view_id).collect();
         for view in views {
             while let Some(index) = self.index_of(view) {
@@ -656,11 +659,13 @@ impl Client {
                 let left = self
                     .index_of(view)
                     .map(|i| self.tabs[i].queue.held.sends.len());
+                moved |= left != Some(before);
                 if left.is_none_or(|left| left >= before) {
                     break;
                 }
             }
         }
+        moved
     }
 
     fn release_held(&mut self) {

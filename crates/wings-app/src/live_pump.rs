@@ -1,6 +1,7 @@
 //! Single app-owned runtime wake pump fanning drained protocol events to every live workspace.
 use async_channel::Receiver;
 use gpui::{App, BorrowAppContext, Context, Global, Window, WindowHandle};
+use wings_protocol::api::Event;
 use wings_protocol::core::Phase;
 
 use crate::agent_requests;
@@ -107,9 +108,16 @@ pub(crate) fn ensure_started(cx: &mut App) {
     .detach();
 }
 
+fn is_answer(event: &Event) -> bool {
+    match event {
+        Event::Agent { event, .. } => is_answer(event),
+        _ => matches!(event, Event::Result { .. }),
+    }
+}
+
 /// Drains queued events from [`RuntimeGlobal`] once into [`Pcg`].
 ///
-/// Returns `Some((had_events, collapsed_left_phase, has_runtime))` when both
+/// Returns `Some((news, collapsed_left_phase, has_runtime))` when both
 /// [`RuntimeGlobal`] and [`Pcg`] are registered.
 pub(crate) fn drain_into_client(cx: &mut App) -> Option<(bool, Option<Phase>, bool)> {
     if !cx.has_global::<RuntimeGlobal>() || !cx.has_global::<Pcg>() {
@@ -123,8 +131,7 @@ pub(crate) fn drain_into_client(cx: &mut App) -> Option<(bool, Option<Phase>, bo
         false
     };
     // Preserve collapsed non-Online -> Online transitions, including Setup/Lost teardown.
-    let events = drained.len();
-    let had_events = events > 0;
+    let had_events = !drained.is_empty();
     let batch = stream_gate::Batch::of(&drained);
     let plain = batch == stream_gate::Batch::Text && stream_gate::only_prose(&drained, cx);
     let sampled = stream_gate::sampled_prose(&drained, cx);
@@ -133,15 +140,22 @@ pub(crate) fn drain_into_client(cx: &mut App) -> Option<(bool, Option<Phase>, bo
     #[cfg(test)]
     hidden_stream_tests::record_drain(drained.len());
     crate::plugin_host::forward_events(&drained, cx);
+    let mut news = false;
     let left = had_events
         .then(|| {
             cx.update_global::<Pcg, _>(|g, _| {
                 let mut left = merge_left_phase(None, g.0.phase);
+                let before = (g.0.phase, g.0.unsent_rev());
                 for e in drained {
+                    // Only an answer that says itself that it changed nothing is no news. Any
+                    // other event can end such a request on its way.
+                    let answer = is_answer(&e);
+                    g.0.take_idle_replies();
                     g.0.event(e);
+                    news |= !answer || g.0.take_idle_replies() == 0;
                     left = merge_left_phase(left, g.0.phase);
                 }
-                g.0.advance_sends();
+                news |= g.0.advance_sends() || before != (g.0.phase, g.0.unsent_rev());
                 crate::upstream::library_index::set_reply_running(
                     g.0.tabs.iter().any(|t| t.chat.busy) || g.0.has_remote_busy_session(),
                 );
@@ -149,7 +163,6 @@ pub(crate) fn drain_into_client(cx: &mut App) -> Option<(bool, Option<Phase>, bo
             })
         })
         .flatten();
-    let news = cx.update_global::<Pcg, _>(|g, _| g.0.take_idle_replies()) < events;
     if had_events && !news {
         let pump = cx.global_mut::<LivePumpGlobal>();
         (pump.batch, pump.plain, pump.sampled) = Default::default();
