@@ -244,5 +244,7 @@ fn quote(cx: &mut TestAppContext, during: During) {
     assert!(listener.accept().is_err());
 }
 
+#[path = "timeline_rail_click_tests.rs"]
+mod rail_click;
 #[path = "timeline_sticky_jump_tests.rs"]
 mod sticky_jump;

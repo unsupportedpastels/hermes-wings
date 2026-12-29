@@ -113,6 +113,9 @@ pub struct Reader {
     session: String,
 }
 
+/// The answer to [`Read::Around`] for a row that is no longer shown.
+pub const NOT_FOUND: &str = http::NOT_FOUND;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Read {
     Index(Option<u64>),

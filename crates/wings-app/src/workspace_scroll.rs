@@ -298,6 +298,7 @@ fn run_post_layout_check(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorkspac
     }
     sync_gates(ws, cx);
     let quote_moved = quote::after_layout(ws, cx);
+    timeline_glue::navigation::wanted::settle(ws, cx);
     let offset_y = design(ws.transcript_scroll.offset().y);
     let max_y = design(ws.transcript_scroll.max_offset().y);
     let held = ws.transcript_follow.reading.take_held();

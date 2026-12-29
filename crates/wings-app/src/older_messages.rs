@@ -151,10 +151,14 @@ pub(super) fn after_layout(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorksp
     if screen > 0.0 && cx.has_global::<Pcg>() {
         cx.global_mut::<Pcg>().0.set_view_height(screen);
     }
-    if let Some((_, AfterWhole::JumpToReply(_, owner))) = &ws.transcript_follow.after_whole
+    if let Some((chat, AfterWhole::JumpToReply(_, owner))) = &ws.transcript_follow.after_whole
         && ReplyOwner::capture(ws, cx).as_ref() != Some(owner.as_ref())
     {
+        let here = *chat == ws.workspace.active_session_id;
         ws.transcript_follow.after_whole = None;
+        if here {
+            super::timeline_glue::navigation::wanted::gone(ws, cx);
+        }
     }
     let has_older = ws.workspace.transcript.has_older;
     if !has_older {
@@ -165,9 +169,7 @@ pub(super) fn after_layout(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorksp
         }
         return;
     }
-    if super::timeline_glue::navigation::after_layout(ws, cx)
-        || super::timeline_glue::at_landing(ws)
-    {
+    if super::timeline_glue::navigation::after_layout(ws) || super::timeline_glue::at_landing(ws) {
         return;
     }
     let above = -design(ws.transcript_scroll.offset().y);

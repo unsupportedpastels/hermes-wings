@@ -632,8 +632,10 @@ pub(crate) fn jump_to_reply(ws: &mut WingsWorkspace, target_id: &str, cx: &mut C
         let resolved_id = ws.workspace.transcript.messages[idx].id.clone();
         let _ = selection_glue::pulse_reply_target(ws, &resolved_id, cx);
         cx.notify();
-    } else {
+    } else if ws.workspace.transcript.has_older {
         workspace_scroll::older::load_reply(ws, target_id, cx);
+    } else {
+        workspace_scroll::timeline_glue::navigation::wanted::gone(ws, cx);
     }
 }
 

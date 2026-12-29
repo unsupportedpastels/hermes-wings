@@ -172,6 +172,8 @@ pub(crate) struct TimelineController {
     scope: Option<TimelineScope>,
     landing: Option<Pixels>,
     navigation: navigation::Navigation,
+    wanted: Option<navigation::wanted::Wanted>,
+    landing_on: Option<navigation::wanted::Landing>,
 }
 
 impl TimelineController {
@@ -581,11 +583,7 @@ fn bind_transcript_cb_weak(
     wrap_transcript_action(
         move |id, _window, cx| {
             let _ = weak_jump.update(cx, |ws, cx| {
-                if let Some(owner) = &owner {
-                    navigation::click(ws, owner, &id, cx);
-                } else if jump_to_message(ws, &id, cx) {
-                    ws.timeline.landing = Some(ws.transcript_scroll.offset().y);
-                }
+                navigation::click(ws, owner.as_ref(), &id, cx);
             });
         },
         move |action, window, cx| {
@@ -664,6 +662,7 @@ pub(crate) fn build_viewport(
     let tr = &ws.workspace.transcript;
     let hide = tr.hide_timeline;
     tr.timeline.set_hide_timeline(hide);
+    tr.timeline.set_loading(navigation::wanted::loading(ws));
     let transcript = workspace_panes::build_transcript(ws, theme, cx);
     let rail = if hide {
         None

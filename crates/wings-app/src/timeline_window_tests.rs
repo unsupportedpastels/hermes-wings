@@ -688,6 +688,8 @@ fn detached_reactions_use_the_picker_and_chips_without_loading_history(cx: &mut 
     draw(&mut v);
     assert!(drain_rpcs(&mut rx).is_empty());
     assert!(v.debug_bounds("aui_msg-reactions").is_none());
+    // Only the page the reader is on is read again, over the new binding.
+    drop(take(&listener, "around?row_id=8&"));
     assert!(listener.accept().is_err());
 }
 

@@ -19,13 +19,12 @@ use gpui::{
 use wings_tokens::generated::{font_size, radius, spacing};
 use wings_ui::{Theme, z_order};
 
-use crate::model::{ActionHandler, TranscriptAction, TranscriptState, on_click_action};
+use crate::model::{ActionHandler, TranscriptAction, TranscriptState};
 use crate::scrollbar::{ScrollbarState, render_overlay_scrollbar};
 use crate::timeline_data::{
-    MessageTops, TIMELINE_BAR_BASE_WIDTH_PX, TIMELINE_BAR_HEIGHT_PX, TIMELINE_RAIL_INSET_PX,
-    TIMELINE_RAIL_WIDTH_PX, TIMELINE_TICK_PITCH_PX, TimelineEntry, TimelineTicks,
-    derive_timeline_entries, should_show_timeline, timeline_bar_width_px,
-    timeline_tooltip_max_width, visible_ticks,
+    MessageTops, TIMELINE_BAR_BASE_WIDTH_PX, TIMELINE_BAR_HEIGHT_PX, TIMELINE_RAIL_WIDTH_PX,
+    TIMELINE_TICK_PITCH_PX, TimelineEntry, TimelineTicks, derive_timeline_entries,
+    should_show_timeline, timeline_bar_width_px, timeline_tooltip_max_width, visible_ticks,
 };
 use crate::view::sticky_prompt::{
     StickyPromptOverlay, StickySamples, StickyUserEntry, is_valid_viewport,
@@ -72,6 +71,9 @@ struct TimelineStateInner {
     rail_scroll: ScrollHandle,
     /// Height of the pane the rail is about to be laid out in.
     pane_height: Option<f32>,
+    /// Tick under the last press, and where that was.
+    pressed: Option<(String, Point<Pixels>)>,
+    loading: Option<String>,
 }
 
 /// Shared interior-mutable hover, active, reveal, and preference state for [`render_timeline_rail`].
@@ -122,7 +124,8 @@ impl TimelineState {
     /// Returns `true` when the rail should paint at full opacity (`1.0`).
     pub fn is_visible(&self) -> bool {
         let s = self.0.borrow();
-        !s.hide_timeline && (s.rail_hovered || s.hovered_index.is_some() || s.revealed)
+        !s.hide_timeline
+            && (s.rail_hovered || s.hovered_index.is_some() || s.revealed || s.loading.is_some())
     }
 
     /// Sets the hovered tick index; returns `true` when the value changed.
@@ -199,6 +202,8 @@ impl TimelineState {
         let mut s = self.0.borrow_mut();
         s.hovered_index = None;
         s.active_index = 0;
+        s.pressed = None;
+        s.loading = None;
         s.rail_hovered = false;
         s.revealed = false;
     }
@@ -452,35 +457,8 @@ pub(crate) fn build_timeline_strip(
         .children(spacer(shown.start));
     for idx in shown.clone() {
         let entry = entries.get(idx).expect("visible tick");
-        let tick_state = state.clone();
-        let bar = build_timeline_bar(idx, active, hover_f, expanded, theme);
-        let tick = div()
-            .id(SharedString::from(format!(
-                "portal-timeline-tick-{}",
-                entry.id
-            )))
-            .w_full()
-            .h(px(TIMELINE_TICK_PITCH_PX))
-            .pr(px(TIMELINE_RAIL_INSET_PX))
-            .flex()
-            .items_center()
-            .justify_end()
-            .cursor_pointer()
-            .on_hover(move |hovered, window, _| {
-                let changed = if *hovered {
-                    tick_state.set_hovered_index(Some(idx))
-                } else {
-                    tick_state.clear_hovered_index(idx)
-                };
-                if changed {
-                    window.refresh();
-                }
-            })
-            .on_click(on_click_action(
-                handler,
-                TranscriptAction::JumpToMessage(entry.id.clone()),
-            ))
-            .child(bar);
+        let look = (active, hover_f, expanded);
+        let tick = tick::build(idx, entry, look, state, theme, handler);
         track = track.child(tick);
     }
     track = track.children(spacer(entries.len() - shown.end));
@@ -500,6 +478,8 @@ pub(crate) fn build_timeline_strip(
         .opacity(opacity)
         .hover(|s| s.opacity(1.0))
         .on_mouse_down(gpui::MouseButton::Left, crate::model::stop_selection_press)
+        .on_mouse_up(gpui::MouseButton::Left, tick::on_release(state, handler))
+        .on_mouse_up_out(gpui::MouseButton::Left, tick::on_release(state, handler))
         .on_hover(move |hovered, window, _| {
             if rail_state.set_hovered(*hovered) {
                 window.refresh();
@@ -794,6 +774,9 @@ pub(crate) fn mount_transcript_body(
             .child(render_overlay_scrollbar(handle, &scrollbar_state, theme)),
     )
 }
+
+#[path = "timeline_tick.rs"]
+mod tick;
 
 #[cfg(test)]
 #[path = "timeline_tests.rs"]
