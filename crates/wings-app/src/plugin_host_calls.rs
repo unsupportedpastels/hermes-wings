@@ -127,23 +127,24 @@ pub(super) fn handle(
             Ok(json!({ "ok": true }))
         }
         "openExternal" => {
-            let url = text(p, "url").to_owned();
+            let url = text(p, "url");
+            if let Err(err) = validate_external_url(url) {
+                return with(cx, |h| h.reply(host, &id, Err(err.to_string())));
+            }
+            let url = url.to_owned();
             let upstream = ws.secondary.upstream_arc();
-            let rx = crate::open_failed::launch(move || {
-                validate_external_url(&url).map_err(|e| e.to_string())?;
-                upstream.open_external(&url).map_err(|e| e.to_string())?;
-                Ok(json!({ "ok": true }))
-            });
-            return reply_later(
-                host,
-                id,
-                async move {
-                    rx.recv()
-                        .await
-                        .unwrap_or_else(|_| Err("Request failed".to_owned()))
-                },
-                window,
+            return crate::open_failed::launch_in(
+                ws,
                 cx,
+                move || upstream.open_external(&url),
+                move |_, result, cx| {
+                    let answer = match result {
+                        Some(Ok(())) => Ok(json!({ "ok": true })),
+                        Some(Err(err)) => Err(err.to_string()),
+                        None => Err("Request failed".to_owned()),
+                    };
+                    with(cx, |h| h.reply(host, &id, answer));
+                },
             );
         }
         "rpc" => return rpc(host, id, p, window, cx),
