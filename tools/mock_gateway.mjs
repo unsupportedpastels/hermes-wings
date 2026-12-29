@@ -4101,6 +4101,7 @@ async function main() {
         }
         const { items = [], faults, delays } = await readJsonBody(req)
         if (faults) store.inboxFaults = faults
+        if (faults?.dropFirstRead) store.dropFirstRead = true
         if (delays) store.inboxDelays = delays
         for (const { profile, id, job_name, preview = '', delivered_at, unread = true, running = false } of items) {
           const row = {
@@ -5716,6 +5717,18 @@ async function main() {
     if (deflate) respHeaders.push(DEFLATE_REPLY)
     socket.write(`${respHeaders.join('\r\n')}\r\n\r\n`)
 
+    // Whole-app Inbox test: correlate the native resume and write by actual socket. Never log
+    // headers, tickets, message content or unrelated RPC parameters.
+    const log = process.env.WINGS_MOCK_INBOX_LOG
+    const port = socket.remotePort
+    let native = false
+    function record(method, params, result) {
+      if (!log) return
+      const row = { time: Date.now(), port, native, method, profile: params?.profile || boundProfile,
+        id: params?.session_id, unread: result?.unread, read: params?.read }
+      fs.appendFileSync(log, JSON.stringify(row) + '\n')
+    }
+    if (log) socket.on('close', () => record('closed'))
     const conn = new SimpleWsConnection(socket, {
       onText(raw) {
         let frame
@@ -5736,6 +5749,15 @@ async function main() {
         const hasId = Object.prototype.hasOwnProperty.call(frame, 'id')
         const afterSend = []
         conn.lastMethod = frame.method
+        if (log) {
+          if (frame.id === 'native.hello' || frame.id === 'native.capabilities') native = true
+          if (frame.method === 'session.resume' || frame.method === 'inbox.read') record(frame.method, frame.params)
+          if (frame.method === 'inbox.read' && store.dropFirstRead) {
+            store.dropFirstRead = false
+            socket.destroy()
+            return
+          }
+        }
         if (bench.traffic) bench.traffic.frame('in', frame.method, raw.length, raw.length, conn)
         try {
           const prevSessionSeq = frame.method === 'session.create' ? store.nextSessionSeq : 0
@@ -5767,6 +5789,7 @@ async function main() {
             const projProfile = frame.params?.profile ?? boundProfile
             afterSend.push(() => emitProjectsChanged(projProfile))
           }
+          if (log && frame.method === 'inbox.read') record('marked', frame.params, result)
           const lag = frame.method === 'inbox.list' && store.inboxDelays?.[store.resolveProfile(frame.params?.profile || boundProfile)]
           if (lag) {
             setTimeout(() => conn.sendJson({ jsonrpc: '2.0', id: frame.id, result }), lag)

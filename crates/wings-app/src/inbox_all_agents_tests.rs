@@ -489,3 +489,108 @@ fn a_result_opens_at_its_own_agent_and_the_page_hears_how_it_went(cx: &mut TestA
     assert_eq!(told(&rec).last(), Some(&("ops".to_owned(), true)));
     assert_eq!(on(cx, |c| c.profile().to_owned()), "ops");
 }
+
+#[gpui::test]
+fn an_inbox_open_writes_on_the_owner_socket_even_without_the_page(cx: &mut TestAppContext) {
+    use crate::workspace_actions::session_actions::session_move_fallback::wire::Wire;
+    let mut wire = Wire::open(
+        cx,
+        json!({
+            "profiles.list": roster(&["default", "ops"]),
+            "session.resume": {"session_id":"rt:run","stored_session_id":"run","messages":[]},
+            "inbox.read": {"session_id":"run","unread":false}
+        }),
+    );
+    wire.cx
+        .update(|_, cx| cx.global_mut::<Pcg>().0.refresh_agents());
+    wire.wait(|s| {
+        s.cx.update(|_, cx| cx.global::<Pcg>().0.agent_available("ops"))
+    });
+    wire.win
+        .update(&mut wire.cx, |ws, w, cx| {
+            let id = w.window_handle().window_id();
+            ws.secondary.window_id = Some(id);
+            ws.workspace.connection_id = "local".into();
+            let host = &mut cx
+                .global_mut::<WebViewHostGlobal>()
+                .slot_for_window_mut(id)
+                .host;
+            let browser = BrowserHost::recording(Default::default(), Default::default(), None);
+            let view = RecordingWebView::new(&WebViewConfig::default(), browser);
+            host.ensure_surface_with(SecondarySurface::Inbox, || Ok((Box::new(view), None)))
+                .unwrap();
+            host.mark_ready();
+            ws.shell.select_nav(NavDestination::Inbox);
+            let msg = json!({
+                "type": "guest.navigateToChatSession",
+                "payload": {"sessionId":"run","profile":"ops","connectionId":"local","inboxRead":"click"}
+            });
+            ws.process_bridge_message(PORTAL_BRIDGE_HANDLER, &msg.to_string(), w, cx)
+                .unwrap();
+            cx.global_mut::<WebViewHostGlobal>()
+                .slot_for_window_mut(id)
+                .host = wings_webview::WebViewHost::new();
+        })
+        .unwrap();
+    wire.wait(|s| {
+        s.win
+            .update(&mut s.cx, |ws, w, cx| {
+                ws.sync_from_client(w, cx);
+                !ws.secondary.push_state.waits_for_chats()
+            })
+            .unwrap()
+    });
+    assert_eq!(wire.peer.calls("session.resume")[0]["profile"], "ops");
+    assert_eq!(
+        wire.peer.calls("inbox.read"),
+        [json!({"profile":"ops","session_id":"run","read":true})]
+    );
+}
+
+#[gpui::test]
+fn inbox_click_checks_machine_and_waits_for_chat_then_reports_refusal(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    rig.agents(cx, &["default"]);
+    let rec = mount(&rig, cx);
+    let click = |cx: &mut TestAppContext, machine: &str| {
+        let request = json!({
+            "type": "guest.navigateToChatSession",
+            "payload": { "sessionId": "run", "profile": "default", "connectionId": machine, "inboxRead": "test" }
+        });
+        rig.views[0]
+            .update(cx, |ws, w, cx| {
+                ws.workspace.connection_id = "here".into();
+                ws.process_bridge_message(PORTAL_BRIDGE_HANDLER, &request.to_string(), w, cx)
+                    .unwrap();
+            })
+            .unwrap();
+    };
+    click(cx, "away");
+    assert_eq!(told(&rec), [("default".into(), false)]);
+    assert!(
+        drain_rpcs(&mut rig.rx)
+            .iter()
+            .all(|r| !matches!(r.1.as_str(), "session.resume" | "inbox.read"))
+    );
+    click(cx, "here");
+    let asks = drain_rpcs(&mut rig.rx);
+    assert!(!asks.iter().any(|r| r.1 == "inbox.read"));
+    let id = asks.iter().find(|r| r.1 == "session.resume").unwrap().0;
+    rig.answer(
+        cx,
+        id,
+        Ok(json!({"session_id":"live","stored_session_id":"run","messages":[]})),
+    );
+    rig.sync(cx);
+    let writes = drain_rpcs(&mut rig.rx);
+    let read = writes.iter().find(|r| r.1 == "inbox.read").unwrap();
+    assert_eq!(told(&rec).len(), 1);
+    rig.answer(cx, read.0, Err("storage_unavailable".into()));
+    rig.sync(cx);
+    rig.sync(cx);
+    assert_eq!(told(&rec).len(), 2);
+    assert!(rec.calls().iter().any(|s| s.contains("wings.chatOpened")
+        && s.contains(r#""read":false"#)
+        && s.contains(r#""ok":true"#)));
+    assert!(!drain_rpcs(&mut rig.rx).iter().any(|r| r.1 == "inbox.read"));
+}

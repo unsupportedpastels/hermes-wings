@@ -331,8 +331,8 @@ fn secondary_surface_wires_portal_options_routes_and_bridge(cx: &mut gpui::TestA
             let bad = ws.process_bridge_message("untrustedHandler", &api_payload, window, cx);
             assert!(bad.is_none());
 
-            // NavigateToChat returns to Chats and restores tab bar.
             let nav_msg = PortalBridgeFromWeb::NavigateToChat {
+                inbox_read: None,
                 session_id: None,
                 connection_id: None,
                 profile: None,

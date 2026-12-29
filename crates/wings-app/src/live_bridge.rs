@@ -283,10 +283,10 @@ impl WingsWorkspace {
                     let _ = (self.cancel_voice(), self.flush_live_draft(cx));
                 }
                 let live = self.is_live_mode() && cx.has_global::<ProtocolClientGlobal>();
-                let sid = session_id.as_deref();
-                match (prof, sid, live) {
+                match (prof, session_id.as_deref(), live) {
                     (Some(p), Some(id), true) => {
-                        if !crate::secondary::bridge_push_glue::open_page_chat(self, p, id, cx) {
+                        use crate::secondary::bridge_push_glue::open_page_chat;
+                        if !open_page_chat(self, p, id, &parsed, cx) {
                             return Some(parsed);
                         }
                         self.sync_live_after(window, cx);
@@ -297,7 +297,7 @@ impl WingsWorkspace {
                     }
                     (Some(p), _, false) => {
                         self.workspace.select_agent(p, Some(&mut self.shell));
-                        if let Some(id) = sid {
+                        if let Some(id) = session_id.as_deref() {
                             self.workspace
                                 .select_session(Some(id), Some(&mut self.shell));
                         }

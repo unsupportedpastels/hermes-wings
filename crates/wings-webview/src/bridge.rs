@@ -2,15 +2,13 @@
 //!
 //! No secrets may cross this bridge, only opaque identifiers, display URLs and proxied payloads.
 
-use std::fmt;
-
 use serde::de;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
+use std::fmt;
 
 /// Current JSON bridge envelope version.
 pub const BRIDGE_VERSION: u32 = 1;
-
 /// Persistent partition of the Portal bundle, apart from untrusted `persist:hermes-preview*`.
 pub const PORTAL_PARTITION: &str = "persist:wings-portal";
 
@@ -431,6 +429,8 @@ pub enum PortalBridgeFromWeb {
         connection_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inbox_read: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         watch: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

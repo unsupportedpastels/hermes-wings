@@ -41,8 +41,8 @@ pub(crate) struct BridgePushState {
     last_scope: RefCell<Option<ScopeTuple>>,
     last_slot_gen: Cell<Option<u64>>,
     auth_generation: Cell<u64>,
-    /// Chats the page asked for, until each opened or failed: view, agent, chat.
-    openings: RefCell<Vec<(u64, String, String)>>,
+    /// Kept across page eviction and document changes.
+    openings: RefCell<Vec<inbox_open::Opening>>,
 }
 
 impl BridgePushState {
@@ -153,56 +153,13 @@ pub(super) fn sync_scope_on_open(
     let _ = sync_scope_on_host(state, host, scope, reloaded);
 }
 
-/// Opens the chat `sid` of `profile` for a page, in this window. The page hears
-/// `wings.chatOpened` once the chat is there or failed. When it cannot even be tried, this says so
-/// and returns `false`: the page then stays in front.
-pub(crate) fn open_page_chat(
-    ws: &mut WingsWorkspace,
-    profile: &str,
-    sid: &str,
-    cx: &mut Context<WingsWorkspace>,
-) -> bool {
-    let view = cx.update_global::<ProtocolClientGlobal, _>(|g, _| {
-        let opened = g.0.open_agent_session_in_place(profile, sid);
-        opened.then(|| g.0.tabs.get(g.0.selected).map(|t| t.view_id))
-    });
-    match view.flatten() {
-        Some(view) => {
-            let asked = (view, profile.to_owned(), sid.to_owned());
-            ws.secondary.push_state.openings.borrow_mut().push(asked);
-            true
-        }
-        None => {
-            tell_chat_opened(&ws.secondary, profile, sid, false, cx);
-            ws.push_toast(WINDOW_FAILED, None, ToastTone::Danger);
-            cx.notify();
-            false
-        }
-    }
-}
-
-fn tell_chat_opened(sec: &SecondarySurfaceHost, profile: &str, sid: &str, ok: bool, cx: &mut App) {
-    let detail = json!({ "profile": profile, "sessionId": sid, "ok": ok });
-    sec.post_if_mounted(cx, || crate::native_glue::event("wings.chatOpened", detail));
-}
-
-fn settle_openings(ws: &WingsWorkspace, cx: &mut App) {
-    let openings = &ws.secondary.push_state.openings;
-    if openings.borrow().is_empty() || !cx.has_global::<ProtocolClientGlobal>() {
-        return;
-    }
-    let asked = std::mem::take(&mut *openings.borrow_mut());
-    for (view, profile, sid) in asked {
-        match cx.global::<ProtocolClientGlobal>().0.view_opened(view) {
-            Some(ok) => tell_chat_opened(&ws.secondary, &profile, &sid, ok, cx),
-            None => openings.borrow_mut().push((view, profile, sid)),
-        }
-    }
-}
+#[path = "inbox_open.rs"]
+mod inbox_open;
+pub(crate) use inbox_open::open_page_chat;
 
 /// Pushes `host.scopeChanged` to `ws.secondary` when its active scope tuple changes.
-pub(crate) fn sync_workspace_scope(ws: &WingsWorkspace, cx: &mut App) {
-    settle_openings(ws, cx);
+pub(crate) fn sync_workspace_scope(ws: &mut WingsWorkspace, cx: &mut App) {
+    inbox_open::settle_openings(ws, cx);
     let gw = ws.gateway_url.as_deref().unwrap_or("");
     let _ = ws.secondary.sync_scope(
         &ws.workspace.connection_id,

@@ -16,6 +16,7 @@ class FakeSocket extends EventTarget {
 window.WebSocket = FakeSocket;
 globalThis.Document = class extends EventTarget { get visibilityState() { return "visible"; } };
 globalThis.document = new Document();
+var reqTag = "test", reqSeq = 0;
 var state = { visible: true, connectionId: "local", profile: "front" }, lastRoute = "/inbox";
 function splitRoute(r) { const q = r.indexOf("?"); return { path: q < 0 ? r : r.slice(0, q), search: q < 0 ? "" : r.slice(q) }; }
 function addListener() {}
@@ -83,7 +84,18 @@ const CHECKS: &str = r###"
   click("/run?profile=d"); read(6, "d", false); read(7, "e", true);
   lastRoute = "/cron"; click("/run?profile=f"); read(8, "f", true); await tick();
   assert.deepEqual(ws.sent.slice(-3).map(m => m.id), [6, 7, 8]);
-  // The current page holds the intent, not the old socket. A duplicate acknowledgement is inert.
+  // The native click carries both operations; only its matching reply may settle it.
+  const beforeClick = ws.sent.length;
+  const native = window.__wingsOpenInboxResult("local", "ops", "run");
+  const [type, clickData] = sent.pop();
+  assert.equal(type, "guest.navigateToChatSession");
+  assert.deepEqual(clickData, {connectionId:"local",profile:"ops",sessionId:"run",inboxRead:"test-1"});
+  const reply = extra => nativeListeners["wings.chatOpened"][0]({...clickData,ok:true,read:false,...extra});
+  reply({connectionId:"wrong"}); reply({profile:"other"}); reply({sessionId:"other"}); reply({inboxRead:"older"});
+  reply({read:true}); reply({}); await native;
+  assert.equal(ws.sent.length, beforeClick);
+  await assert.rejects(window.__wingsOpenInboxResult("elsewhere", "ops", "run"));
+  // Older bundles hold the intent, not the old socket. A duplicate acknowledgement is inert.
   lastRoute = "/inbox";
   click("/run?connection=local&profile=ops");
   let writes = 0;

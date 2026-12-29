@@ -9,6 +9,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { confirmInbox } from './inbox_host.mjs'
 
 import {
   createBridgeDispatcher, createWsTicketStore, detectBrowserExe, killProcessByPid, loadPlaywright,
@@ -184,7 +185,7 @@ try {
     check(`${agent}: and marks nothing as read`, inboxCalls().slice(from).filter(c => c.method === 'inbox.read').length, 0)
     await visible(false)
     await scope(agent, TWIN)
-    await send({ type: 'host.nativeEvent', payload: { name: 'wings.chatOpened', detail: { profile: agent, sessionId: TWIN, ok } } })
+    await confirmInbox(gateway, state, send, calls, agent, TWIN, ok)
     await wait(2500)
     await visible(true)
     await wait(1500)
@@ -194,7 +195,7 @@ try {
   }
   await shot('after-open')
 
-  // The agent of the page's own socket is asked without a name. Its result waits as well.
+  // Even when the owner is the active agent, the host waits for success and names it explicitly.
   await scope(AGENTS[0], null)
   await wait(2500)
   for (const [n, ok] of [[2, false], [3, true]]) {
@@ -204,11 +205,13 @@ try {
     await page.locator('.inbox-body li button', { hasText: name }).first().click({ timeout: 3000 }).catch(() => {})
     await wait(700)
     check(`own socket: not marked as read before the chat opened (${ok})`, reads(), [])
-    await send({ type: 'host.nativeEvent', payload: { name: 'wings.chatOpened', detail: { profile: AGENTS[0], sessionId, ok } } })
+    await confirmInbox(gateway, state, send, calls, AGENTS[0], sessionId, ok)
     await wait(1500)
-    check(`own socket: ${ok ? 'an opened' : 'a failed'} chat ${ok ? 'is' : 'is not'} marked as read`, reads(), ok ? [['', sessionId]] : [])
+    check(`own socket: ${ok ? 'an opened' : 'a failed'} chat ${ok ? 'is' : 'is not'} marked as read`, reads(), ok ? [[AGENTS[0], sessionId]] : [])
     check(`own socket: the row says so (${ok})`, (await rows()).find(r => r.name === name)?.unread, !ok)
   }
+
+  check('no read leaves over a page socket', calls.filter(c => c.method === 'inbox.read' && !c.native), [])
 
   // One agent fails: its last page stays, the others go on.
   await post('inbox', { faults: { [AGENTS[1]]: 'down' } })

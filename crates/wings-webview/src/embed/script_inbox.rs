@@ -3,9 +3,8 @@
 //! Main's chat routes name the owner of the chat (`/<id>?profile=`, or `?connection=&profile=` for
 //! another machine), so the app never has to guess it from the chat it has in front.
 //!
-//! The page asks to mark a result as read when it asks for its chat. That action waits here
-//! until the app says whether the chat opened (`wings.chatOpened`); after a failure the page is told
-//! the write failed, and shows the result as unread again.
+//! Unread Inbox clicks hand both actions to the app together. Only the optimistic UI needs the
+//! reply. Older bundles still issue their own RPC, gated below until the chat opens.
 
 /// JavaScript spliced into the document-start script after `script_native.rs`.
 pub(super) const INBOX_JS: &str = r###"var CHAT_OPEN_WAIT_MS = 60000, CHAT_FAILED_KEEP_MS = 5000;
@@ -53,8 +52,28 @@ function askForChat(parts) {
   sendEvt("guest.navigateToChatSession", chat);
 }
 
-// The page owns the RPC and its optimistic update. Hold the action, not an RPC id on a socket
-// that an agent change or reconnect can retire. Keep the page on its current agent until reply.
+// A click has one owner and one native request, even when the page loses every socket or is
+// discarded before the answer. The document tag prevents replies settling a newer page's click.
+var inboxOpens = new Map();
+Object.defineProperty(window, "__wingsOpenInboxResult", { value: function (connection, profile, sessionId) {
+  return new Promise(function (resolve, reject) {
+    var connectionId = connection || state.connectionId;
+    if (!profile || !sessionId || !connectionId || state.connectionId !== connectionId) {
+      reject(new Error("The result is no longer on this machine"));
+      return;
+    }
+    var inboxRead = reqTag + "-" + (++reqSeq);
+    inboxOpens.set(inboxRead, function (reply) {
+      if (reply.connectionId !== connectionId || reply.profile !== profile || reply.sessionId !== sessionId) { return; }
+      inboxOpens.delete(inboxRead);
+      if (reply.ok && reply.read) { resolve(); }
+      else { reject(new Error(reply.ok ? "Open the result again to retry." : "The chat did not open")); }
+    });
+    sendEvt("guest.navigateToChatSession", { connectionId: connectionId, profile: profile, sessionId: sessionId, inboxRead: inboxRead });
+  });
+} });
+
+// Compatibility with bundles that own the RPC and ask the host only to open the chat.
 Object.defineProperty(window, "__wingsAfterInboxOpen", { configurable: true, value: function (connection, profile, id, send) {
   var asked = askedChats[chatKey(profile, id)];
   if (!asked || asked.failed || (connection && connection !== asked.connection)) {
@@ -101,6 +120,11 @@ function holdsRead(socket, data) {
 }
 
 function chatOpened(chat) {
+  if (chat && chat.inboxRead) {
+    var reply = inboxOpens.get(chat.inboxRead);
+    if (reply) { reply(chat); }
+    return;
+  }
   var key = chatKey(chat && chat.profile, chat && chat.sessionId), asked = askedChats[key];
   if (!asked) { return; }
   clearTimeout(asked.timer);

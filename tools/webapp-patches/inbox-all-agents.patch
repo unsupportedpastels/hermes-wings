@@ -9,11 +9,11 @@ tests, of https://github.com/NousResearch/hermes-agent/pull/170051:
 - 0d855daa9cbf96f6844115dff62702933ce40e4a: one slow or failed agent does not hide the others.
 Not taken: ee57d0defee518f7f678eb6fb699d818b49e8a6d (Back in Desktop's own chat pane, which Wings
 does not show), and the change filter, the 5 s cap and the refresh on focus of newer main.
-Wings also waits for the chat to open before sending the read over a ready socket.
-Keep that gate when updating the pinned pages.
+In Wings an unread click hands the chat and read to the host in one message.
+Explicit read controls do not depend on navigation.
 
 diff --git a/apps/desktop/src/app/inbox/index.tsx b/apps/desktop/src/app/inbox/index.tsx
-index d5b40f1fceb7342edef0972c7a2480c1691d17a7..110d085b8c9248786639311d690c3b51c93c781e 100644
+index d5b40f1fceb7342edef0972c7a2480c1691d17a7..84d3bd49a7278c8893314ffca9b5d9b4ac1f259a 100644
 --- a/apps/desktop/src/app/inbox/index.tsx
 +++ b/apps/desktop/src/app/inbox/index.tsx
 @@ -20,13 +20,15 @@ import {
@@ -71,7 +71,7 @@ index d5b40f1fceb7342edef0972c7a2480c1691d17a7..110d085b8c9248786639311d690c3b51
    const now = useMinuteClock()
    const [refreshing, setRefreshing] = useState(false)
  
-@@ -95,17 +101,30 @@ export function InboxView(props: InboxViewProps) {
+@@ -95,17 +101,42 @@ export function InboxView(props: InboxViewProps) {
      void refreshInbox()
    }, [])
  
@@ -95,6 +95,18 @@ index d5b40f1fceb7342edef0972c7a2480c1691d17a7..110d085b8c9248786639311d690c3b51
 +      return
 +    }
 +
++    // One message owns both the open and its read. The webview may be gone before the chat loads.
++    const openResult = (window as Window & {
++      __wingsOpenInboxResult?: (connection: string | null, profile: string, id: string) => Promise<void>
++    }).__wingsOpenInboxResult
++    if (item.unread && openResult) {
++      openCronRun(run, id => {
++        markInboxItemRead(item, true, () => openResult(item.connectionId, item.profile, id))
++          .catch(error => notifyError(error, copy.markReadFailed))
++      })
++      return
++    }
++
 +    openCronRun(run, id => {
 +      if (!ownerRoute) {
 +        forgetSessionOwnerHintsForSession(id)
@@ -110,7 +122,7 @@ index d5b40f1fceb7342edef0972c7a2480c1691d17a7..110d085b8c9248786639311d690c3b51
      }
    }
  
-@@ -127,7 +146,7 @@ export function InboxView(props: InboxViewProps) {
+@@ -127,7 +158,7 @@ export function InboxView(props: InboxViewProps) {
    )
  
    const body =
@@ -119,7 +131,7 @@ index d5b40f1fceb7342edef0972c7a2480c1691d17a7..110d085b8c9248786639311d690c3b51
        <div className="grid h-full place-items-center px-6">
          <ErrorState title={copy.loadFailed}>
            <Button disabled={refreshing} onClick={() => void refresh()} size="sm" variant="outline">
-@@ -154,7 +173,7 @@ export function InboxView(props: InboxViewProps) {
+@@ -154,7 +185,7 @@ export function InboxView(props: InboxViewProps) {
        <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
          <ul className="mx-auto flex max-w-3xl flex-col gap-2 px-3 pt-1 pb-3">
            {items.map(item => (
@@ -128,7 +140,7 @@ index d5b40f1fceb7342edef0972c7a2480c1691d17a7..110d085b8c9248786639311d690c3b51
                <RowButton
                  className="flex w-full items-start gap-2.5 rounded-(--portal-radius-settings-card,var(--radius-xl)) bg-(--ui-bg-card) px-4 py-3 text-left hover:bg-[image:linear-gradient(var(--portal-surface-row-hover,var(--chrome-action-hover)),var(--portal-surface-row-hover,var(--chrome-action-hover)))] focus-visible:bg-[image:linear-gradient(var(--portal-surface-row-hover,var(--chrome-action-hover)),var(--portal-surface-row-hover,var(--chrome-action-hover)))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40"
                  onClick={() => open(item)}
-@@ -177,6 +196,9 @@ export function InboxView(props: InboxViewProps) {
+@@ -177,6 +208,9 @@ export function InboxView(props: InboxViewProps) {
                      >
                        {item.job_name}
                      </span>
@@ -138,7 +150,7 @@ index d5b40f1fceb7342edef0972c7a2480c1691d17a7..110d085b8c9248786639311d690c3b51
                      {item.running && (
                        <Badge size="xs" variant="warn">
                          {copy.running}
-@@ -219,7 +241,7 @@ export function InboxView(props: InboxViewProps) {
+@@ -219,7 +253,7 @@ export function InboxView(props: InboxViewProps) {
        {...props}
        searchHidden={items.length === 0}
        searchTrailingAction={refreshControl}
@@ -421,6 +433,7 @@ index 40338b8026463b2e302ffe6c4f7ccd41dfe4be6c..cacc4f3f2db73210338ab767874b3ecd
    unread: '未读',
    noPreview: '已完成，但没有回复。',
 diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
+index 597d2c4b6a6f8b7d4bacf33aefb20086173eed7f..5eb99a791ce39f73e18129bbbf9fc69f8e935482 100644
 --- a/apps/desktop/src/store/inbox.ts
 +++ b/apps/desktop/src/store/inbox.ts
 @@ -1,8 +1,7 @@
@@ -433,12 +446,11 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
   *
   * Read state is the backend session-unread watermark, so opening the run
   * anywhere (sidebar, another surface) clears it too; the next refresh shows
-@@ -14,12 +13,18 @@
+@@ -14,12 +13,14 @@
   * in a scope (the baseline): a run first seen while still running notifies
   * when it completes; nothing replays on launch, reconnect or profile switch.
   */
 -import { atom } from 'nanostores'
-+import { GatewayTransportError } from '@hermes/shared'
 +import { atom, batch } from 'nanostores'
  
  import { INBOX_ROUTE } from '@/app/routes'
@@ -448,12 +460,9 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
  import { $activeConnectionId } from '@/store/connections'
 +import { $fleetRoster } from '@/store/fleet-roster'
  import { requestGatewayForAgent } from '@/store/gateway'
-+import { $primaryGatewayRoute } from '@/store/gateway-primary-route'
-+import { gatewayState } from '@/store/gateway-registry-state'
-+import { $gatewaySocketStates } from '@/store/gateway-socket-states'
  import { recordIaAction } from '@/store/ia-metrics'
  import {
-@@ -30,8 +35,9 @@ import {
+@@ -30,8 +31,9 @@ import {
  } from '@/store/live-sync'
  import { dispatchNativeNotification } from '@/store/native-notifications'
  import { notify } from '@/store/notifications'
@@ -464,7 +473,7 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
  
  export interface InboxItem {
    session_id: string
-@@ -44,6 +50,12 @@ export interface InboxItem {
+@@ -44,6 +46,12 @@ export interface InboxItem {
    running: boolean
  }
  
@@ -477,7 +486,7 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
  interface InboxListResponse {
    items: InboxItem[]
    unread_count: number
-@@ -61,66 +73,160 @@ const INBOX_LIST_LIMIT = 200
+@@ -61,66 +69,166 @@ const INBOX_LIST_LIMIT = 200
  // A cron run's finish moves state.db several times in a row; one list read
  // after the burst settles is enough.
  const TICK_COALESCE_MS = 1_500
@@ -578,6 +587,12 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
 -  const connectionId = $activeConnectionId.get() ?? null
 -  const profile = $activeGatewayProfile.get()
 +  const connectionId = $activeConnectionId.get()
++  // A transient socket loss empties the roster. Do not move the next agent's result under a
++  // pending click. A machine change, sign-out or explicit filter still invalidates the list.
++  if (connectionId && scope?.connectionId === connectionId && $gatewayState.get() !== 'open' &&
++    $sessionListProfileScope.get() === ALL_PROFILES && !isProfilePinnedWindow() && !secondaryWindowOwnerRoute()) {
++    return scope
++  }
 +  const profiles = visibleProfiles(connectionId)
  
 -  return { connectionId, profile, scope: `${connectionId ?? ''}\u0000${profile}` }
@@ -675,7 +690,7 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
    if (!announces || !fresh.length) {
      return
    }
-@@ -138,155 +244,261 @@ function announce(fresh: InboxItem[]): void {
+@@ -138,155 +246,218 @@ function announce(fresh: InboxItem[]): void {
      body,
      global: true,
      kind: 'inbox',
@@ -928,50 +943,8 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
 - *  the backend refuses. No-op when the row is unknown or already in that state. */
 -export async function markInboxItemRead(sessionId: string, read = true): Promise<void> {
 -  const { connectionId, profile, scope } = currentScope()
-+// In Wings the page uses one primary socket for the agents of this machine. A switch may have
-+// already closed it when the chat opens. Wait for the matching socket, not the next foreground
-+// agent. Only a local pre-send refusal is safe to repeat: never replay a write with a lost reply.
-+function readOpenedResult({ connectionId, profile, session_id }: InboxRow): Promise<InboxReadResponse> {
-+  return new Promise((resolve, reject) => {
-+    let sending = false
-+    const stop = () => {
-+      off()
-+      clearTimeout(timer)
-+    }
-+    const send = () => {
-+      const { primaryGateway: gateway, primaryProfile } = gatewayState()
-+      if (sending || !gateway || gateway.connectionState !== 'open' ||
-+        $primaryGatewayRoute.get().connectionId !== connectionId) return
-+
-+      sending = true
-+      const params = { session_id, read: true, ...(profile === primaryProfile ? {} : { profile }) }
-+      gateway.request<InboxReadResponse>('inbox.read', params).then(result => {
-+        stop()
-+        resolve(result)
-+      }, error => {
-+        if (error instanceof GatewayTransportError && error.kind === 'not_connected') {
-+          sending = false
-+          return
-+        }
-+        stop()
-+        reject(error)
-+      })
-+    }
-+    const off = $gatewaySocketStates.listen(send)
-+    const timer = setTimeout(() => {
-+      stop()
-+      reject(new Error('Could not reach the agent. Reconnect and open the result again.'))
-+    }, 30_000)
-+    send()
-+  })
-+}
-+
-+type InboxHost = Window & {
-+  __wingsAfterInboxOpen?: (connection: string | null, profile: string, id: string, send: () => Promise<InboxReadResponse>) => Promise<InboxReadResponse>
-+}
-+
 +/** Mark only the clicked owner's run. An old failure cannot undo a newer write. */
-+export async function markInboxItemRead(item: InboxRow, read = true): Promise<void> {
++export async function markInboxItemRead(item: InboxRow, read = true, open?: () => Promise<void>): Promise<void> {
 +  const { connectionId, profile, key } = item
 +  const page = pages.get(profile)
  
@@ -985,9 +958,8 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
 +  page.pendingWrites.set(key, write)
  
    try {
-+    const afterOpen = (window as InboxHost).__wingsAfterInboxOpen
-+    if (read && afterOpen) {
-+      await afterOpen(connectionId, profile, item.session_id, () => readOpenedResult(item))
++    if (read && open) {
++      await open()
 +      return
 +    }
 +
@@ -1022,7 +994,7 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
  export function watchInbox({ announce: raiseAlerts = true }: { announce?: boolean } = {}): () => void {
    announces = raiseAlerts
    let tickTimer: null | ReturnType<typeof setTimeout> = null
-@@ -306,39 +518,59 @@ export function watchInbox({ announce: raiseAlerts = true }: { announce?: boolea
+@@ -306,39 +477,59 @@ export function watchInbox({ announce: raiseAlerts = true }: { announce?: boolea
        pollTimer = null
      }
  
@@ -1093,7 +1065,7 @@ diff --git a/apps/desktop/src/store/inbox.ts b/apps/desktop/src/store/inbox.ts
      $changeEventsAvailable.listen(syncPoll),
      $sessionsChangeTick.listen(onTick)
    ]
-@@ -360,13 +592,12 @@ export function watchInbox({ announce: raiseAlerts = true }: { announce?: boolea
+@@ -360,13 +551,12 @@ export function watchInbox({ announce: raiseAlerts = true }: { announce?: boolea
  
  /** @internal Tests: forget scope, baseline and in-flight bookkeeping. */
  export function _resetInboxForTests(): void {

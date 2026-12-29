@@ -10,6 +10,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { confirmInbox } from './inbox_host.mjs'
 
 import {
   createBridgeDispatcher, createWsTicketStore, detectBrowserExe, killProcessByPid, loadPlaywright,
@@ -104,9 +105,11 @@ async function openWindow(browser, gateway, agent, route = '/inbox') {
   await context.addInitScript({ content: script })
   // A socket is served for the agent its ticket was made for (`wsTickets.dialed`).
   let socketCount = 0, closed = 0
+  const liveSockets = new Set()
   page.on('websocket', ws => {
     const nr = socketCount++
-    ws.on('close', () => { closed++ })
+    ws.on('framereceived', () => liveSockets.add(nr))
+    ws.on('close', () => { liveSockets.delete(nr); closed++ })
     ws.on('framesent', frame => {
       let msg = null
       try { msg = JSON.parse(String(frame.payload)) } catch { return }
@@ -131,7 +134,7 @@ async function openWindow(browser, gateway, agent, route = '/inbox') {
       await send({ type: 'host.connectionsChanged', payload: { connectionId: 'local', reason: 'updated' } })
     }
   }
-  const confirm = (owner, sid, ok = true) => send({ type: 'host.nativeEvent', payload: { name: 'wings.chatOpened', detail: { profile: owner, sessionId: sid, ok } } })
+  const confirm = (owner, sid, ok = true) => confirmInbox(gateway, state, send, calls, owner, sid, ok)
   const chat = async (owner, sid, { ok = true, fromPage = false } = {}) => {
     await switchTo(owner, sid)
     await wait(150)
@@ -152,7 +155,7 @@ async function openWindow(browser, gateway, agent, route = '/inbox') {
   await wait(4000)
   return {
     server, state, page, calls, dialed: wsTickets.dialed, wait, visible, chat, show, rows, scope,
-    front: () => front, closed: () => closed, switchTo, confirm,
+    front: () => front, closed: () => closed, connected: () => liveSockets.size > 0, switchTo, confirm,
     opened: () => state.events.filter(e => e.type === 'guest.navigateToChatSession').map(e => [e.payload.profile, e.payload.sessionId]),
     click: async (owner, i) => {
       await page.locator('.inbox-body li button', { hasText: `Report ${i} of ${owner}` }).first().click({ timeout: 3000 }).catch(() => {})
@@ -221,6 +224,8 @@ const cases = {
         .map(c => [c.named || win.dialed[c.socket], c.session_id, c.read])
       const drop = async at => {
         if (at !== step) return
+        // Switching agents can already have retired the old page socket. Drop a live one.
+        for (let n = 0; n < 150 && !win.connected(); n++) await win.wait(40)
         const closed = win.closed()
         await post('drop')
         for (let n = 0; n < 50 && closed === win.closed(); n++) await win.wait(40)
@@ -238,7 +243,7 @@ const cases = {
       check(`${step}: no write before success`, writes(), [])
       await win.confirm(owner, sid)
       for (let n = 0; n < 80 && !writes().length; n++) await win.wait(100)
-      check(`${step}: the hidden page sends the read`, writes(), [[owner, sid, true]])
+      check(`${step}: the host sends the read while hidden`, writes(), [[owner, sid, true]])
       await win.wait(300)
       await drop('after reply')
       await win.show('/inbox')
@@ -261,6 +266,7 @@ const cases = {
       await win.show('/inbox')
       check(`the list after result ${i} of ${NAMES[owner]}`, faults(await win.rows(), read), [])
     }
+    check('no read leaves over a page socket', win.calls.filter(c => c.method === 'inbox.read' && !c.native), [])
     await win.shot('one-after-the-other')
     check('no page error', win.state.pageErrors, [])
   },
