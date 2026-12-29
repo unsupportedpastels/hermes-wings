@@ -335,11 +335,11 @@ class InstallTests(unittest.TestCase):
         # An update that brings patches does not reuse the pages built without them.
         patches = self.clone / "tools" / "webapp-patches"
         patches.mkdir()
-        for name in ("b.patch", "a.patch", "B.patch", "README.md"):
+        for name in ("b.patch", "a.patch", "C.patch", "README.md"):
             (patches / name).write_text(name, encoding="utf-8")
         self.calls.write_text("", encoding="utf-8")
         self.assertEqual(self.install("--keep-build").returncode, 0)
-        expected = "".join(f" --patch {patches / name}" for name in ("B.patch", "a.patch", "b.patch"))
+        expected = "".join(f" --patch {patches / name}" for name in ("C.patch", "a.patch", "b.patch"))
         self.assertIn(f"/web/pages{expected}\n", self.calls.read_text(encoding="utf-8"))
         self.assertEqual(len(list(self.build.glob("pages-*"))), 1)
 
