@@ -215,6 +215,8 @@ class InstallWindowsTests(unittest.TestCase):
         self.assertEqual((self.app / "version.txt").read_text(encoding="utf-8"), which)
 
     def test_stage_does_not_replace_an_existing_destination(self) -> None:
+        self.dest = self.root / "fresh staging folder"
+        self.app = self.dest / APP
         res = self.install("-StageOnly")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assert_app("new")
