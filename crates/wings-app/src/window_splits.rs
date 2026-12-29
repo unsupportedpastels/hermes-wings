@@ -88,6 +88,41 @@ impl Layout {
         tree.is_split().then(|| tree.save())
     }
 
+    /// Adopt a sidebar replacement before projection removes the previous
+    /// view: removing a lone tab first would collapse its whole pane.
+    pub(crate) fn select_session(&mut self, c: &mut Client, profile: &str, sid: &str) {
+        let tree = &mut self.tree;
+        let Some(old) = tree
+            .chat_of(tree.focused_tab())
+            .and_then(|id| id.parse().ok())
+        else {
+            return;
+        };
+        let Some((_, prev)) = focus_view_guard(c, old) else {
+            return;
+        };
+        if c.profile() == profile {
+            c.open_session_in_place(sid);
+        } else if !c.open_agent_session_in_place(profile, sid) {
+            restore_view_guard(c, prev);
+            return;
+        }
+        let Some(tab) = c
+            .tabs
+            .get(c.selected)
+            .filter(|t| t.profile == profile && t.owns_session(sid))
+        else {
+            return;
+        };
+        let id = tab.view_id.to_string();
+        let kept = c.index_of(old).is_some();
+        if kept && tree.focused_tab() == &Tab::Main && tree.tab_of(&id).is_none() {
+            tree.open(&id, None, Place::END);
+        } else {
+            tree.show_in_place(&id, kept);
+        }
+    }
+
     fn reconcile(&mut self, client: &Client, ids: &HashMap<String, u64>) -> bool {
         if client.gateway_url() != Some(self.gateway.as_str()) {
             return false;

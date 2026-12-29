@@ -448,7 +448,11 @@ impl WingsWorkspace {
                     let p = crate::chat_search::owner_of(self, &id);
                     let here = self.workspace.active_profile == p;
                     cx.update_global::<Pcg, _>(|g, _| {
-                        if g.0.profile() == p || (!g.0.open_agent_session_in_place(&p, &id) && here)
+                        if let Some(layout) = self.live.splits.as_mut().filter(|l| l.host.is_some())
+                        {
+                            layout.select_session(&mut g.0, &p, &id);
+                        } else if g.0.profile() == p
+                            || (!g.0.open_agent_session_in_place(&p, &id) && here)
                         {
                             g.0.open_session_in_place(&id);
                         }

@@ -657,3 +657,88 @@ fn inbox_reveals_an_open_chat_or_spends_main_not_the_selected_tile(cx: &mut Test
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn sidebar_spends_the_focused_tile_without_collapsing_its_group(cx: &mut TestAppContext) {
+    use wings_sidebar::model::SidebarAction;
+    let rig = connected(cx, "split-spend");
+    let (a, b, pane) = rig
+        .main
+        .read_with(cx, |ws, _| {
+            let tree = &ws.live.splits.as_ref().unwrap().tree;
+            (
+                ws.live.tab_view_ids["a"],
+                ws.live.tab_view_ids["b"],
+                tree.focused_pane(),
+            )
+        })
+        .unwrap();
+    rig.main
+        .update(cx, |ws, w, cx| {
+            ws.handle_sidebar_or_hover(SidebarAction::SelectSession("run".into()), w, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, cx| {
+            let c = &cx.global::<Pcg>().0;
+            let new = c
+                .tabs
+                .iter()
+                .find(|t| t.owns_session("run"))
+                .expect("opened run")
+                .view_id;
+            assert!(c.index_of(b).is_none());
+            let tree = &ws.live.splits.as_ref().expect("kept both groups").tree;
+            assert_eq!(tree.focused_pane(), pane);
+            assert_eq!(tree.on_screen(), [a.to_string(), new.to_string()]);
+            assert_eq!(ws.front_chat(), Some(new));
+            assert!(ws.front_pane(cx).is_some());
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn sidebar_keeps_a_draft_and_leaves_the_other_tile_alone(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler;
+    use wings_sidebar::model::SidebarAction;
+    let rig = connected(cx, "split-spend-draft");
+    let [a, b] = rig
+        .main
+        .read_with(cx, |ws, _| ["a", "b"].map(|n| ws.live.tab_view_ids[n]))
+        .unwrap();
+    rig.main
+        .update(cx, |ws, w, cx| {
+            ws.front_pane(cx)
+                .unwrap()
+                .read(cx)
+                .composer_input
+                .clone()
+                .update(cx, |i, cx| i.replace_text_in_range(None, "keep me", w, cx));
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_global::<Pcg, _>(|g, _| g.0.select(g.0.index_of(a).unwrap()));
+    rig.main
+        .update(cx, |ws, w, cx| {
+            ws.handle_sidebar_or_hover(SidebarAction::SelectSession("next".into()), w, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, cx| {
+            let c = &cx.global::<Pcg>().0;
+            assert_eq!(c.tabs[c.index_of(b).unwrap()].draft, "keep me");
+            let new = c
+                .tabs
+                .iter()
+                .find(|t| t.owns_session("next"))
+                .unwrap()
+                .view_id;
+            let tree = &ws.live.splits.as_ref().unwrap().tree;
+            assert_eq!(tree.on_screen(), [a.to_string(), new.to_string()]);
+            assert_eq!(tree.pane_of(&b.to_string()), tree.pane_of(&new.to_string()));
+            assert_eq!(ws.front_chat(), Some(new));
+        })
+        .unwrap();
+}
