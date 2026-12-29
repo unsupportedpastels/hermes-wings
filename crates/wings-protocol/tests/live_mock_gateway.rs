@@ -68,6 +68,10 @@ impl Drop for MockGatewayGuard {
 
 impl MockGatewayGuard {
     fn spawn() -> Option<Self> {
+        Self::spawn_with(&[])
+    }
+
+    fn spawn_with(args: &[&std::ffi::OsStr]) -> Option<Self> {
         let node = match find_node() {
             Some(bin) => bin,
             None => {
@@ -85,6 +89,7 @@ impl MockGatewayGuard {
         let mut child = Command::new(node)
             .arg(&script)
             .args(["--port", "0"])
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -579,4 +584,49 @@ fn live_http_proxy_and_link_previews_round_trip() {
         assert_eq!(issue.state_type, LinearIssueStateType::Started);
         assert!(!issue.title.trim().is_empty());
     });
+}
+
+/// Reads the branches over the socket the app uses, for the chat on screen and its agent only.
+#[test]
+fn live_session_worktrees_name_the_branch_of_each_subagent() {
+    const GOAL: &str = "You are a read-only worker.\nscanId: scan_1\nattemptId: att_1";
+    deny_os_keychain();
+    let golden = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/golden-state.json"
+    );
+    let mut state: Value =
+        serde_json::from_str(&std::fs::read_to_string(golden).expect("fixture")).expect("json");
+    let task = |id: &str, branch: Option<&str>| json!({ "subagent_id": id, "goal": GOAL, "status": "running", "branch": branch });
+    state["live_work_roster"] = json!([
+        { "session_id": "chat-rich", "profile": PRIMARY_PROFILE, "subagents": 2, "background": 0,
+          "tasks": [task("sub-1", Some("main")), task("sub-2", None)] },
+        { "session_id": "chat-pin-1", "profile": PRIMARY_PROFILE, "subagents": 1, "background": 0,
+          "tasks": [task("sub-3", Some("other-chat"))] },
+    ]);
+    let file = std::env::temp_dir().join(format!("worktrees-{}.json", std::process::id()));
+    std::fs::write(&file, state.to_string()).expect("write fixture");
+    let gw = MockGatewayGuard::spawn_with(&["--fixture".as_ref(), file.as_os_str()]);
+    let _ = std::fs::remove_file(&file);
+    let Some(gw) = gw else {
+        return;
+    };
+    let (tx, rx) = transport::start(|| {});
+    let mut client = Client::new(tx);
+    client.connect(gw.connection());
+    let ready = |c: &Client| c.phase == Phase::Online && c.sessions_settled();
+    pump_until(&mut client, &rx, PUMP_TIMEOUT, "online", |_, _| {}, ready);
+    client.open_session("chat-rich");
+    let opened = |c: &Client| !c.opening() && !c.chat.id.is_empty();
+    pump_until(&mut client, &rx, PUMP_TIMEOUT, "chat", |_, _| {}, opened);
+
+    let (view, now) = (client.view_id, Instant::now());
+    assert!(client.refresh_session_worktrees(view, now));
+    assert!(!client.refresh_session_worktrees(view, now));
+    let known = |c: &Client| !c.chat.subagent_controls.branches.by_id().is_empty();
+    pump_until(&mut client, &rx, PUMP_TIMEOUT, "branches", |_, _| {}, known);
+    let branches = client.chat.subagent_controls.branches.by_id();
+    assert_eq!(branches.len(), 1);
+    assert_eq!(branches["sub-1"], "main");
+    client.disconnect();
 }
