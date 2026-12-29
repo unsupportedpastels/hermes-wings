@@ -177,6 +177,7 @@ impl WingsWorkspace {
             self.shell.notifications_open = false;
             return cx.notify();
         }
+        self.live.tray.closed();
         self.shell.notifications_open = true;
         self.sync_notifications(p);
         cx.notify();
@@ -194,7 +195,13 @@ impl WingsWorkspace {
         let Some(rest) = cmd_id.strip_prefix(NOTIF_CMD_PREFIX) else {
             return false;
         };
+        if rest == "activate:free-tier-notice" {
+            self.open_tray_notice(window, cx);
+            cx.notify();
+            return true;
+        }
         if rest == "close" {
+            self.live.tray.closed();
             self.shell.notifications_open = false;
             cx.notify();
             return true;
@@ -724,3 +731,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+#[cfg(test)]
+#[path = "tray_account_tests.rs"]
+mod tray_account_tests;

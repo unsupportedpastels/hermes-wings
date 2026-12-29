@@ -164,15 +164,18 @@ fn free_tier_card(
     } else {
         Emphasis::Tertiary
     };
-    let cta = card
-        .filter(|c| opt_str(&c.cta_url).is_some_and(|u| validate_portal_cta_url(u).is_some()))
-        .map(|c| {
-            let label = opt_str(&c.cta_label).unwrap_or(strings::COMMON_CONTINUE);
-            TrayCta {
-                external: true,
-                ..TrayCta::activate(idx, id, label.to_owned(), emphasis)
-            }
-        });
+    let cta = card.and_then(|c| {
+        let external = opt_str(&c.cta_url).is_some_and(|u| validate_portal_cta_url(u).is_some());
+        // A live row without an external destination asks the host to open sign-in.
+        if !external && row.and_then(|r| opt_str(&r.action_label)).is_none() {
+            return None;
+        }
+        let label = opt_str(&c.cta_label).unwrap_or(strings::COMMON_CONTINUE);
+        Some(TrayCta {
+            external,
+            ..TrayCta::activate(idx, id, label.to_owned(), emphasis)
+        })
+    });
     TrayCardData {
         id: id.to_owned(),
         headline: title.unwrap_or_default().to_owned(),

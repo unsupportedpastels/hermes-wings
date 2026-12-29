@@ -663,7 +663,7 @@ impl Render for WingsWorkspace {
         self.sync_profile_switch_indicator(window, cx);
         crate::narrow_glue::sync(self, window, cx);
         crate::usage_offer::place(self);
-        self.sync_notifications(None);
+        self.sync_account_notifications(cx);
         crate::status_menu::sync(self, cx);
         crate::menu_gate::sync_focus(self, window, cx);
         crate::page_focus::sync(self, window, cx);

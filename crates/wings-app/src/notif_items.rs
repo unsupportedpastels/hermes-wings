@@ -34,6 +34,9 @@ pub(crate) const MEET_HERMES_ID: &str = TrayItemId::FirstTimeSplash.slug();
 pub(crate) const CHECK_IN_ID: &str = TrayItemId::CheckIn.slug();
 /// Starts the row of an agent that waits for the user.
 const WAITING: &str = "waiting-";
+#[path = "tray_account.rs"]
+pub(crate) mod account;
+
 pub(crate) const MOBILE_APP_ID: &str = TrayItemId::MobileApp.slug();
 
 /// One listed item and the token of what it announces now.
@@ -290,6 +293,18 @@ impl WingsWorkspace {
             online,
             now,
         ));
+        if let Some(item) = self.live.tray.item(&self.shell.tray_ledger.dismissed) {
+            let at = items
+                .iter()
+                .position(|i| {
+                    matches!(
+                        i.row.id.as_str(),
+                        MEET_HERMES_ID | CHECK_IN_ID | MOBILE_APP_ID
+                    )
+                })
+                .unwrap_or(items.len());
+            items.insert(at, item);
+        }
         items
     }
 
@@ -316,9 +331,10 @@ impl WingsWorkspace {
         self.shell.tray_ledger.seen.retain(current);
         self.shell.tray_ledger.dismissed.retain(current);
         let ledger = &self.shell.tray_ledger;
+        self.shell.free_tier_notice = self.live.tray.card(&ledger.dismissed, &ledger.seen);
         let rows: Vec<NotificationTrayRow> = items
             .into_iter()
-            .filter(|item| !ledger.dismissed.contains(&item.token))
+            .filter(|item| item.row.id == account::FREE || !ledger.dismissed.contains(&item.token))
             .map(|item| NotificationTrayRow {
                 unseen: !ledger.seen.contains(&item.token),
                 ..item.row
@@ -329,7 +345,7 @@ impl WingsWorkspace {
                 .find(|row| row.id == MOBILE_APP_ID)
                 .map(|row| MobileAppNoticeCard {
                     cta_url: Some(HERMES_MOBILE_URL.to_owned()),
-                    offer_cloud: false,
+                    offer_cloud: self.live.tray.paid,
                     unseen: row.unseen,
                 });
         // Reference captures pin the bell's count while the tray is closed.
@@ -371,7 +387,27 @@ impl WingsWorkspace {
         self.sync_notifications(prefs);
         let mut items = self.notification_items().into_iter();
         if let Some(item) = items.find(|item| item.row.id == id.trim()) {
-            remember(&mut self.shell.tray_ledger.dismissed, item.token);
+            if item.row.id == account::FREE {
+                if self
+                    .shell
+                    .free_tier_notice
+                    .as_ref()
+                    .is_some_and(|n| n.dismissible == Some(false))
+                {
+                    return;
+                }
+                let list = &mut self.shell.tray_ledger.dismissed;
+                list.retain(|s| s != &item.token);
+                let is_notice = |s: &&String| s.starts_with("free-tier-notice@");
+                if list.iter().filter(is_notice).count() >= 50
+                    && let Some(at) = list.iter().position(|s| is_notice(&s))
+                {
+                    list.remove(at);
+                }
+                list.push(item.token);
+            } else {
+                remember(&mut self.shell.tray_ledger.dismissed, item.token);
+            }
             self.save_tray_ledger(prefs);
         }
         self.sync_notifications(prefs);

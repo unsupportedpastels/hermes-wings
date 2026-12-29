@@ -198,7 +198,11 @@ async fn look(owner: &Owner, cx: &mut gpui::AsyncApp) -> Verdict {
         return Verdict::Unknown;
     };
     if has_one {
+        let scope = cx.update(|cx| crate::notif_items::account::owner(&owner.1, cx));
         let free = call(owner, "free_tier.status", cx).await;
+        if let Some(key) = scope {
+            cx.update(|cx| crate::notif_items::account::publish(key, free.as_ref(), cx));
+        }
         let due = free.is_some_and(|f| f["notice_pending"] == true && f["available"] == true);
         if !due {
             return Verdict::Ready;
@@ -211,6 +215,9 @@ async fn look(owner: &Owner, cx: &mut gpui::AsyncApp) -> Verdict {
             Verdict::Unknown
         };
     };
+    if let Some(free) = check["free_tier_route"].as_bool() {
+        cx.update(|cx| crate::notif_items::account::setup_checked(&owner.1, free, cx));
+    }
     match check["ok"].as_bool() {
         _ if has_one && check["free_tier_route"] == true => Verdict::Welcome,
         // A provider that does not work right now is no reason to start over.
@@ -233,13 +240,19 @@ fn ask(owner: Owner, cx: &mut App) {
         done: false,
     };
     setup.looks.insert(owner.clone(), asked);
+    let route = crate::notif_items::account::setup_started(&owner.1, cx);
     cx.spawn(async move |cx| {
         let mut verdict = look(&owner, cx).await;
         if had && verdict == Verdict::Missing {
             cx.background_executor().timer(SECOND_LOOK).await;
             verdict = look(&owner, cx).await;
         }
-        cx.update(|cx| settle_everywhere(&owner, verdict, cx));
+        cx.update(|cx| {
+            if let Some(key) = route {
+                crate::notif_items::account::setup_finished(key, cx);
+            }
+            settle_everywhere(&owner, verdict, cx);
+        });
     })
     .detach();
 }

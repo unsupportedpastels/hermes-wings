@@ -62,6 +62,7 @@ pub(crate) const CONNECTING_TOAST_ID: &str = "gw-connecting";
 /// Per-window live gateway caches and connection-flow state.
 #[derive(Default)]
 pub struct LiveState {
+    pub(crate) tray: crate::notif_items::account::Tray,
     pub cached_projects: HashMap<String, Vec<PortalProject>>,
     pub cached_project_sessions: HashMap<(String, String), Vec<SidebarSession>>,
     pub fetched_project_sessions: HashSet<(String, String)>,
