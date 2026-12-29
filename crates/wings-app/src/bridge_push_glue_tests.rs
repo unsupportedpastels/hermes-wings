@@ -342,3 +342,29 @@ fn sidebar_filter_persistence_round_trips_and_skips_state_preset(cx: &mut TestAp
     .expect("sidebar filter persistence");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A page belongs to this machine: a chat of another machine in front must not become its agent.
+#[gpui::test]
+fn a_chat_of_another_machine_leaves_the_page_with_its_agent(cx: &mut TestAppContext) {
+    install_test_guards();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    cx.update(|cx| {
+        register_globals(cx, RuntimeOptions::default(), None);
+        cx.set_global(ProtocolClientGlobal(Client::new(tx)));
+    });
+    let win = cx.add_window(|w, cx| WingsWorkspace::new_for_options(Default::default(), w, cx));
+    win.update(cx, |ws, _, cx| {
+        let rec = mount_ready(cx);
+        ws.workspace.active_profile = "ops".into();
+        let far = wings_protocol::remote_owner::encode("far-machine", "default");
+        crate::remote_tabs::enter(&mut ws.workspace, &mut ws.live, &far, "Far".into());
+        assert_eq!(ws.workspace.active_profile, far);
+
+        sync_workspace_scope(ws, cx);
+        ws.sync_secondary_context();
+        let told = msgs_of(&rec, "host.scopeChanged").pop().expect("told");
+        assert_eq!(told["payload"]["profile"], "ops");
+        assert_eq!(ws.secondary.bridge_context(None).profile, "ops");
+    })
+    .unwrap();
+}
