@@ -83,7 +83,7 @@ impl Places {
 }
 
 mod zone;
-pub use zone::{GroupDrop, Zones, preview};
+pub use zone::{GroupDrop, Zones, preview, radial};
 use zone::{Origin, WeakZones};
 
 type FlatSource = Rc<dyn Fn(&[String], &App) -> Option<GroupDrop>>;

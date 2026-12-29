@@ -60,3 +60,58 @@ fn restore_mounts_both_windows_without_waking_stacked_chats(cx: &mut TestAppCont
     resumed.sort();
     assert_eq!(resumed, ["a", "b", "d", "e"]);
 }
+
+#[gpui::test]
+fn sidebar_chat_to_left_edge_opens_beside_the_current_chat(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
+    use wings_sidebar::model::ChatRowModel;
+    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
+    let mut rig = launch(cx, "split-sidebar", vec![saved(&["a", "b"], 0, &[])], true);
+    let _ = asked(&mut rig);
+    rig.main
+        .update(cx, |ws, _, cx| {
+            ws.workspace.sidebar.pinned = vec![ChatRowModel {
+                id: "b".into(),
+                title: "Second chat".into(),
+                profile: Some("default".into()),
+                pinned: true,
+                ..Default::default()
+            }];
+            crate::workspace::cached_panes::redraw_sidebar(ws, cx);
+            cx.notify();
+        })
+        .unwrap();
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    v.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    v.run_until_parked();
+    let from = v
+        .debug_bounds("sidebar-chat-row-b")
+        .expect("sidebar row")
+        .center();
+    let stage = rig
+        .main
+        .read_with(cx, |ws, _| ws.transcript_scroll.bounds())
+        .unwrap();
+    let to = point(stage.left() + px(8.), stage.center().y);
+    let none = Modifiers::none();
+    v.simulate_mouse_move(from, None, none);
+    v.simulate_mouse_down(from, MouseButton::Left, none);
+    v.simulate_mouse_move(from + point(px(20.), px(0.)), MouseButton::Left, none);
+    v.simulate_mouse_move(to, MouseButton::Left, none);
+    v.run_until_parked();
+    assert!(
+        v.debug_bounds("split-drop-Left").is_some(),
+        "left drop target"
+    );
+    v.simulate_mouse_up(to, MouseButton::Left, none);
+    v.run_until_parked();
+    let back = cx.update(saved_now);
+    assert_eq!(
+        arrangement(&back[GATEWAY][0]).on_screen(),
+        ["default/b", "default/a"]
+    );
+    assert_eq!(asked(&mut rig), ["b"]);
+}

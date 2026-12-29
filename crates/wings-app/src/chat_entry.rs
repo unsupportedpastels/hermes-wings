@@ -52,6 +52,9 @@ fn capture(ws: &Ws, ids: &[String], cx: &App) -> Option<GroupDrop> {
     })
 }
 
+#[path = "chat_side_drop.rs"]
+pub(crate) mod sidebar;
+
 fn flat(ws: &Ws, front: u64) -> Option<SplitLayout> {
     let mut ids = ws
         .shell

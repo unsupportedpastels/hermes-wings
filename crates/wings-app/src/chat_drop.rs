@@ -13,6 +13,7 @@ use wings_tokens::generated::{font_size, radius};
 use wings_ui::Theme;
 use wings_ui::scale::px;
 
+use crate::window_tabs::splits::entry::{SplitChats, sidebar};
 use crate::workspace::WingsWorkspace;
 use crate::workspace_mutations::group_chat_glue::has_active_room;
 
@@ -104,7 +105,10 @@ pub(crate) fn attach(
     let edge = ws
         .front_chat()
         .and_then(|view| tab_drag::preview(window.window_handle().window_id(), view, cx));
-    if has_active_room(ws) || (ws.workspace.composer.send_disabled && edge.is_none()) {
+    let split = cx.has_global::<SplitChats>() && ws.is_live_mode();
+    let side = split.then(|| sidebar::preview(cx)).flatten();
+    let edge = edge.or(side);
+    if has_active_room(ws) || (ws.workspace.composer.send_disabled && edge.is_none() && !split) {
         return center;
     }
     let over = tab_drag::over_chat(window.window_handle().window_id(), cx);
@@ -113,8 +117,11 @@ pub(crate) fn attach(
         .size_full()
         .group(STAGE)
         .debug_selector(|| STAGE.to_owned())
+        .when(split, |stage| {
+            stage.on_drag_move::<ScopedSessionDrag>(cx.listener(sidebar::moving))
+        })
         .on_drop(cx.listener(|ws, paths: &ExternalPaths, _, cx| {
-            if has_active_room(ws) {
+            if has_active_room(ws) || ws.workspace.composer.send_disabled {
                 return;
             }
             let files = paths.paths().to_vec();
@@ -123,6 +130,9 @@ pub(crate) fn attach(
             }
         }))
         .on_drop(cx.listener(|ws, drag: &ScopedSessionDrag, window, cx| {
+            if sidebar::dropped(ws, drag, window, cx) || ws.workspace.composer.send_disabled {
+                return;
+            }
             let agent = drag.profile.as_deref().unwrap_or("default");
             link(
                 ws,
@@ -146,7 +156,9 @@ pub(crate) fn attach(
                 }),
         )
         .child(sheet(true, false, theme))
-        .child(sheet(false, over, theme))
+        .when(side.is_none(), |stage| {
+            stage.child(sheet(false, over, theme))
+        })
         .into_any_element()
 }
 

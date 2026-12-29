@@ -54,7 +54,7 @@ impl Zones {
     }
 }
 
-pub(super) fn radial(rect: Bounds<Pixels>, at: Point<Pixels>) -> Option<Edge> {
+pub fn radial(rect: Bounds<Pixels>, at: Point<Pixels>) -> Option<Edge> {
     let dx = 2. * design(at.x - rect.left()) / design(rect.size.width).max(1.) - 1.;
     let dy = 2. * design(at.y - rect.top()) / design(rect.size.height).max(1.) - 1.;
     if dx.hypot(dy) < 0.62 {
