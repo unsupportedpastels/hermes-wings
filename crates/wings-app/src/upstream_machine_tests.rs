@@ -175,3 +175,36 @@ fn an_agent_of_another_machine_is_changed_there() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A chat of another machine is in front: a page of this one still saves for its own agent here.
+#[gpui::test]
+fn a_page_beside_a_chat_of_another_machine_saves_for_its_own_agent(cx: &mut gpui::TestAppContext) {
+    crate::install_test_guards();
+    let (base, memory) = gateway();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    cx.update(|cx| {
+        crate::globals::register_globals(cx, Default::default(), None);
+        let client = wings_protocol::core::Client::new(tx);
+        cx.set_global(crate::globals::ProtocolClientGlobal(client));
+    });
+    let win = cx.add_window(|w, cx| {
+        crate::workspace::WingsWorkspace::new_for_options(Default::default(), w, cx)
+    });
+    win.update(cx, |ws, _, _| {
+        ws.secondary.upstream().set_connection(Some(Connection {
+            url: base,
+            token: "synthetic".into(),
+            ..Default::default()
+        }));
+        ws.workspace.active_profile = "ops".into();
+        let far = wings_protocol::remote_owner::encode("far-machine", LAUNCH);
+        crate::remote_tabs::enter(&mut ws.workspace, &mut ws.live, &far, "Far".into());
+        ws.sync_secondary_context();
+        let page = ws.secondary.bridge_context(None);
+        let sent = scope(&page.profile, Some(&page.connection_id));
+        assert_eq!(switch_off(&ws.secondary.upstream(), &sent).unwrap(), 200);
+    })
+    .unwrap();
+    let kept = memory.lock().unwrap();
+    assert_eq!([kept[LAUNCH], kept["ops"]], [true, false]);
+}

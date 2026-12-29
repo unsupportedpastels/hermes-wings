@@ -658,6 +658,18 @@ function nonEmpty(val) {
   return t.length > 0 ? t : null
 }
 
+// The gateway reads the agent from the address: `http_proxy/scope.rs`.
+const PROFILE_LISTS = {
+  active: ['GET', 'POST'], import: ['POST'], 'projects/tree': ['GET'], sessions: ['GET'],
+  'sessions/pull-requests': ['POST'], 'sessions/sidebar': ['GET']
+}
+function withAgent(method, apiPath, query, agent) {
+  const rest = apiPath.replace(/\/+$/, '').match(/^\/api\/profiles\/(.+)$/)?.[1]
+  const pathNamesAgent = rest && !PROFILE_LISTS[rest]?.includes(method)
+  if (pathNamesAgent || new URLSearchParams(query).has('profile')) return query
+  return `${query}${query ? '&' : ''}profile=${encodeURIComponent(agent)}`
+}
+
 function createBridgeDispatcher({ origin, gateway, profile, theme, skin, wsTickets }) {
   // As `sync_secondary_context`: the bridge answers for the agent the window shows now.
   const follow = next => { profile = next }
@@ -854,7 +866,7 @@ function createBridgeDispatcher({ origin, gateway, profile, theme, skin, wsTicke
         }
       }
     }
-    const query = nonEmpty(req.query) || (inlineQuery || '')
+    let query = nonEmpty(req.query) || (inlineQuery || '')
     const headers = { 'x-hermes-session-token': gateway.token }
     if (req.headers && typeof req.headers === 'object') {
       for (const [k, v] of Object.entries(req.headers)) {
@@ -867,6 +879,7 @@ function createBridgeDispatcher({ origin, gateway, profile, theme, skin, wsTicke
     const reqProfile = nonEmpty(req.profile)
     if (reqProfile && !/[\r\n\0]/.test(reqProfile)) {
       headers['X-Hermes-Profile'] = reqProfile
+      query = withAgent(method, apiPath, query, reqProfile)
     }
     const reqConnId = nonEmpty(req.connectionId)
     if (reqConnId && !/[\r\n\0]/.test(reqConnId)) {
