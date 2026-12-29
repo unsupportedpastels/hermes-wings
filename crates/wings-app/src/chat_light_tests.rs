@@ -510,3 +510,29 @@ fn the_front_chat_asks_before_restoring_an_earlier_prompt(cx: &mut TestAppContex
     press(cx, rig.main, "escape");
     assert!(v.debug_bounds("confirm-dialog").is_none());
 }
+
+#[gpui::test]
+fn review_from_a_pane_opens_the_window_panel_not_a_hidden_copy(cx: &mut TestAppContext) {
+    use wings_composer::model::{ComposerAction, StatusAction};
+    let rig = connected(cx, "split-review");
+    let chat = rig
+        .main
+        .read_with(cx, |ws, cx| ws.front_pane(cx).unwrap())
+        .unwrap();
+    let mut v = gpui::VisualTestContext::from_window(rig.main.into(), cx);
+    v.update(|w, cx| {
+        chat.update(cx, |ws, cx| {
+            ws.handle_composer_action_in(ComposerAction::Status(StatusAction::OpenReview), w, cx)
+        })
+    });
+    v.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, _| {
+            assert_eq!(
+                ws.browser_pane.tools.front(),
+                Some(crate::right_panel::Tool::Review)
+            )
+        })
+        .unwrap();
+    chat.read_with(cx, |ws, _| assert_eq!(ws.browser_pane.tools.front(), None));
+}

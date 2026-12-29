@@ -3,6 +3,7 @@
 use super::*;
 use crate::live_client::helpers::{focus_view_guard, restore_view_guard};
 use wings_composer::attach_menu::AttachAction;
+use wings_composer::model::StatusAction;
 use wings_transcript::model::ApprovalUiAction;
 
 impl WingsWorkspace {
@@ -137,18 +138,34 @@ impl WingsWorkspace {
     }
     pub(crate) fn handle_composer_action_in(&mut self, a: Ca, w: &mut Window, cx: &mut C<'_>) {
         if self.chat_owner.is_some()
-            && matches!(
-                &a,
-                Ca::Attach(
-                    AttachAction::OpenUrl | AttachAction::OpenSnippets | AttachAction::Folder
-                ) | Ca::OpenVoiceSettings
-                    | Ca::OpenModelSettings
-                    | Ca::OpenApprovalSettings
-                    | Ca::ToggleVoice
-                    | Ca::Voice(_)
-                    | Ca::ToggleSpeakReplies
-                    | Ca::ToggleWakeWord
-            )
+            && (a.decode_encoded_payload(Ca::STATUS_OPEN_BG).is_some()
+                || matches!(
+                    &a,
+                    Ca::Status(
+                        StatusAction::Confirm(_)
+                            | StatusAction::EditGoal
+                            | StatusAction::AddCriterion
+                            | StatusAction::ShowGoalDetails
+                            | StatusAction::NewWorktree { .. }
+                            | StatusAction::ConvertBranch
+                            | StatusAction::OpenPreview { .. }
+                            | StatusAction::OpenWorktree(_)
+                            | StatusAction::OpenReview
+                    ) | Ca::RetryConnection
+                        | Ca::PreviewAttachment(_)
+                        | Ca::Attach(
+                            AttachAction::OpenUrl
+                                | AttachAction::OpenSnippets
+                                | AttachAction::Folder
+                        )
+                        | Ca::OpenVoiceSettings
+                        | Ca::OpenModelSettings
+                        | Ca::OpenApprovalSettings
+                        | Ca::ToggleVoice
+                        | Ca::Voice(_)
+                        | Ca::ToggleSpeakReplies
+                        | Ca::ToggleWakeWord
+                ))
         {
             if matches!(&a, Ca::Attach(_)) && self.chat_current(cx) {
                 self.workspace.composer.apply_action(Ca::DismissMenu);
