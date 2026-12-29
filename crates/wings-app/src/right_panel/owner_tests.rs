@@ -48,6 +48,8 @@ fn reply(win: &Win, vcx: &mut Vcx, changed: &[&str], files: &[&str]) {
             status: ToolCallStatus::Done,
             args_json: Some(json!({ "path": path }).to_string()),
             result_json: Some(json!({ "bytes_written": 9, "resolved_path": path }).to_string()),
+            // A diff without lines: the card names the file, and there is nothing to compare.
+            inline_diff: Some("New file".into()),
             ..ToolCallItem::default()
         });
         let mut messages = vec![TranscriptMessage {
