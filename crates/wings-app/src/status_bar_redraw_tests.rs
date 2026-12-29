@@ -217,6 +217,8 @@ fn status_bar_tick_only_rebuilds_status_bar_not_sidebar_or_chat(cx: &mut TestApp
 #[gpui::test]
 fn live_reconnect_and_hardware_failure_keep_status_bar_populated(cx: &mut TestAppContext) {
     let (win, mut vcx) = open_connected(cx);
+    // The turn asks the gateway for its starting commit on a thread of its own.
+    vcx.background_executor.allow_parking();
     let (tx, _rx) = unbounded_channel();
     let mut connected = Client::new(tx);
     connected.connect(wings_protocol::api::Connection {
