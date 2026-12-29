@@ -37,11 +37,16 @@ impl Tab {
 }
 
 impl Client {
-    pub fn pane_revision(&self, tab: &Tab) -> PaneRevision {
-        let epoch = self
-            .parked
+    /// Identifies this chat's socket incarnation even if a fresh replay
+    /// retained its view, agent and binding.
+    pub fn pane_connection_epoch(&self, tab: &Tab) -> u128 {
+        self.parked
             .get(&tab.slot)
-            .map_or(self.sidebar_epoch, |s| s.sidebar_epoch);
+            .map_or(self.sidebar_epoch, |s| s.sidebar_epoch)
+            .as_u128()
+    }
+
+    pub fn pane_revision(&self, tab: &Tab) -> PaneRevision {
         PaneRevision {
             view: tab.view_id,
             binding: tab.binding,
@@ -57,7 +62,7 @@ impl Client {
                 tab.history.is_unconfirmed(),
             ),
             phase: self.phase_for(tab),
-            connection: epoch.as_u128(),
+            connection: self.pane_connection_epoch(tab),
             approval: self.approval_revision_for(tab),
             roster: self.roster_revision_for_tab(tab),
         }

@@ -1,6 +1,46 @@
 use super::*;
 
 #[gpui::test]
+fn a_retained_command_needs_the_same_connection_epoch(cx: &mut TestAppContext) {
+    use wings_transcript::model::TranscriptAction;
+    let rig = launch(
+        cx,
+        "split-redial",
+        vec![divided(saved(&["a", "b"], 1, &[]), Edge::Right)],
+        true,
+    );
+    rig.main
+        .update(cx, |root, _, cx| {
+            root.live.splits.as_mut().unwrap().host = Some(Default::default());
+            cx.notify();
+        })
+        .unwrap();
+    sync(cx, rig.main);
+    let chat = rig
+        .main
+        .read_with(cx, |root, _| {
+            root.live
+                .splits
+                .as_ref()
+                .unwrap()
+                .host
+                .as_ref()
+                .unwrap()
+                .chat(root.live.tab_view_ids["b"])
+        })
+        .unwrap();
+    chat.update(cx, |ws, cx| {
+        assert!(ws.chat_current(cx));
+        cx.update_global::<Pcg, _>(|g, _| {
+            assert!(!g.0.sidebar_epoch.is_nil());
+            g.0.sidebar_epoch = Default::default();
+        });
+        ws.handle_transcript_action(TranscriptAction::CopyCode("late".into()), cx);
+        assert!(ws.shell.toasts.is_empty());
+    });
+}
+
+#[gpui::test]
 fn an_effort_click_and_clipboard_toast_stay_with_their_owner(cx: &mut TestAppContext) {
     use wings_composer::model::{ComposerAction, EffortLevel};
     use wings_transcript::model::TranscriptAction;

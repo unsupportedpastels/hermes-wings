@@ -22,6 +22,7 @@ pub(crate) struct Owner {
     retired: Rc<std::cell::Cell<bool>>,
     generation: u64,
     binding: u64,
+    epoch: u128,
     gateway: String,
     agent: String,
     pub(crate) view: u64,
@@ -39,6 +40,7 @@ impl Owner {
             retired: Default::default(),
             generation,
             binding: tab.binding,
+            epoch: client.pane_connection_epoch(tab),
             gateway: client.gateway_url_for(tab)?.into(),
             agent: tab.profile.clone(),
             view,
@@ -55,6 +57,7 @@ impl Owner {
             .and_then(|i| c.tabs.get(i))
             .is_some_and(|tab| {
                 tab.binding == self.binding
+                    && c.pane_connection_epoch(tab) == self.epoch
                     && tab.profile == self.agent
                     && c.gateway_url_for(tab) == Some(&self.gateway)
             })

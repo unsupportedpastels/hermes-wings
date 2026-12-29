@@ -458,6 +458,9 @@ impl WingsWorkspace {
         self.project_client_now(cx);
     }
     pub(crate) fn stage_live_attachments(&mut self, vid: u64, ps: Vec<PathBuf>, cx: &mut C<'_>) {
+        if !self.chat_current(cx) || self.chat_owner.as_ref().is_some_and(|o| o.view != vid) {
+            return;
+        }
         let files = ps.into_iter().map(Attachment::Path).collect();
         paste_image::stage_live_items(self, vid, files, cx);
     }
