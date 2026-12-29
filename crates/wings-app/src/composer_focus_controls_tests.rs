@@ -619,7 +619,7 @@ fn composer_focus_controls_all_input_handlers_and_native_views_registered() {
             .unwrap()
             .to_str()
             .unwrap()
-            .to_owned();
+            .replace('\\', "/");
         if rel.contains("/tests/") {
             continue;
         }

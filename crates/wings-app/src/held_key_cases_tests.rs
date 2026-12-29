@@ -15,6 +15,15 @@ use wings_ui::field_menu::{self, FieldMenuState};
 use super::{BoxKind, HkRig, PNG_1X1};
 use crate::workspace_actions::session_actions::image_lightbox;
 
+/// Without a gateway. Windows needs two seconds to find out that nobody answers at an address, and
+/// a request that outlives its test ends the whole test program.
+fn open_folder_picker(rig: &mut HkRig) {
+    rig.with(|ws, w, cx| {
+        ws.secondary.upstream().set_connection(None);
+        crate::folder_picker::open(ws, None, w, cx);
+    });
+}
+
 #[gpui::test]
 fn held_enter_across_dialog_close_does_not_submit_drafts(cx: &mut TestAppContext) {
     let mut leaks = Vec::new();
@@ -45,7 +54,7 @@ fn held_enter_across_dialog_close_does_not_submit_drafts(cx: &mut TestAppContext
                     "rename" => rig.with(|ws, w, cx| ws.begin_rename_session("s1", w, cx)),
                     "delete" => rig.with(|ws, w, cx| ws.begin_delete_session("s1", w, cx)),
                     "folder_picker" => {
-                        rig.with(|ws, w, cx| crate::folder_picker::open(ws, None, w, cx));
+                        open_folder_picker(&mut rig);
                         // List -> New -> Cancel
                         rig.key_down("tab", None, false);
                         rig.key_up("tab", None);
@@ -411,7 +420,7 @@ fn held_escape_and_space_and_same_surface_repeat(cx: &mut TestAppContext) {
                 });
             }
             "folder_picker" => {
-                rig.with(|ws, w, cx| crate::folder_picker::open(ws, None, w, cx));
+                open_folder_picker(&mut rig);
                 rig.key_down("tab", None, false);
                 rig.key_up("tab", None);
                 rig.key_down("tab", None, false);

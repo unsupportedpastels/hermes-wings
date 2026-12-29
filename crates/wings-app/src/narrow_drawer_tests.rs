@@ -52,10 +52,11 @@ fn compact_chat_uses_the_whole_stage_below_the_drag_strip(cx: &mut TestAppContex
     let (win, mut v) = mounted(cx, "narrow-width-chat");
     let controls = win.read_with(&v, |ws, _| ws.shell.window_controls).unwrap();
     let end = if controls { 6. } else { 0. };
-    let buttons = if controls {
-        wings_shell::window_controls::WINDOW_CONTROLS_WIDTH
+    let (buttons, band) = if controls {
+        use wings_shell::window_controls::{WINDOW_CONTROLS_HEIGHT, WINDOW_CONTROLS_WIDTH};
+        (WINDOW_CONTROLS_WIDTH, WINDOW_CONTROLS_HEIGHT)
     } else {
-        0.
+        (0., 0.)
     };
     let chat = rect(0., 54., 560. - end, 766.);
     assert_eq!(v.debug_bounds("portal-main-content"), Some(chat));
@@ -96,7 +97,7 @@ fn compact_chat_uses_the_whole_stage_below_the_drag_strip(cx: &mut TestAppContex
     assert!(v.debug_bounds("portal-overview-slot").is_some());
     assert_eq!(
         v.debug_bounds("portal-overview-orb").unwrap().top(),
-        px(83.)
+        px(83. + band)
     );
     resize(&mut v, 400.);
     assert!(v.debug_bounds("side-sheet").is_none());

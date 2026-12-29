@@ -42,7 +42,7 @@ fn shown_path(win: &Win, vcx: &mut Vcx) -> String {
             .expect("preview")
             .entry
             .path
-            .clone()
+            .replace('\\', "/")
     })
 }
 

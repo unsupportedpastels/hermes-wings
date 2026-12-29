@@ -550,7 +550,9 @@ mod tests {
         dir.git(&["add", "-A"]);
         assert_ne!(before, git_stamp(&found));
         dir.git(&["worktree", "add", "-q", "tree"]);
+        // Git writes the real path, which Windows can spell differently from the one given.
         let linked = git_dir(&dir.0.join("tree")).expect("worktree");
-        assert_eq!(linked, dir.0.join(".git/worktrees/tree"));
+        let real = |path: &Path| path.canonicalize().expect("canonical");
+        assert_eq!(real(&linked), real(&dir.0.join(".git/worktrees/tree")));
     }
 }

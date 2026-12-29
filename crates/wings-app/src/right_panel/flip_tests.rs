@@ -300,6 +300,12 @@ fn sheets_keep_their_original_edges_and_do_not_lend_keys_to_the_chat(cx: &mut Te
 #[gpui::test]
 fn browser_and_screen_replace_overview_without_inheriting_its_handle(cx: &mut TestAppContext) {
     let (win, mut v, rx) = mounted(cx, false);
+    // On the right the pane starts below the window's own buttons, where it has them.
+    let buttons = if win.read_with(&v, |ws, _| ws.shell.window_controls).unwrap() {
+        wings_shell::window_controls::WINDOW_CONTROLS_HEIGHT
+    } else {
+        0.
+    };
     for (mode, id) in [
         (RightPaneMode::Browser, "portal-browser-pane"),
         (RightPaneMode::BotScreen, "portal-bot-screen-pane"),
@@ -316,7 +322,8 @@ fn browser_and_screen_replace_overview_without_inheriting_its_handle(cx: &mut Te
         let now = rect(&mut v, id);
         assert_eq!(now.left(), px(81.));
         assert_eq!(old.right(), px(1593.));
-        assert_eq!(old.size, now.size);
+        assert_eq!(old.size.width, now.size.width);
+        assert_eq!(old.size.height + px(buttons), now.size.height);
         assert_eq!(rect(&mut v, TOOLS).size.width, px(636.));
         for hidden in [OV, TOOL, OVERVIEW] {
             assert!(v.debug_bounds(hidden).is_none());

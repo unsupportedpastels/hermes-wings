@@ -58,7 +58,7 @@ fn a_file_that_is_not_here_is_called_missing(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("wings-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a b.txt");
-    let address = format!("file://{}", file.display()).replace(' ', "%20");
+    let address = crate::plugin_watcher::path_to_file_url(&file);
     fail(&win, &address, cx);
     let shown = open(&win, cx).unwrap();
     assert_eq!((shown.address, shown.missing_file), (address.clone(), true));

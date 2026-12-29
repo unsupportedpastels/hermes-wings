@@ -26,12 +26,11 @@ struct Install(PathBuf);
 impl Install {
     fn new() -> Self {
         let name = format!("wings-ticket-helper-{}", std::process::id());
-        // Hermes names its home by the real path; the temporary folder can be a link to it.
-        let mut dir = std::env::temp_dir();
-        if !cfg!(windows) {
-            dir = dir.canonicalize().unwrap();
-        }
-        let dir = dir.join(name);
+        // Hermes names its home by the real path. The temporary folder can be a link to it, and on
+        // Windows it can have a short name (`RUNNER~1`).
+        let dir = std::env::temp_dir().canonicalize().unwrap();
+        let dir = dir.to_str().unwrap().trim_start_matches(r"\\?\");
+        let dir = PathBuf::from(dir).join(name);
         fs::create_dir_all(dir.join("hermes_cli")).unwrap();
         fs::create_dir_all(dir.join("home/profiles/work")).unwrap();
         fs::write(dir.join("hermes_cli/__init__.py"), "").unwrap();
