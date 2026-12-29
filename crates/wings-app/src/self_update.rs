@@ -8,6 +8,8 @@ pub use install::{helper, reader, recover_at_start};
 use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
 pub use view::start;
+#[cfg(test)]
+pub(crate) use view::try_test_restart;
 pub(crate) use view::{ROUTE, open, request};
 use wings_protocol::source_update::History;
 

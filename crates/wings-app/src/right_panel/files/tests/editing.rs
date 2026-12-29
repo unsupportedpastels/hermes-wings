@@ -82,6 +82,35 @@ fn has(vcx: &mut Vcx, what: &'static str) -> bool {
 }
 
 #[gpui::test]
+fn second_editor_can_veto_restart_without_losing_either_edit(cx: &mut TestAppContext) {
+    let gateway = Gateway::start();
+    let dirs = [Dir::new(), Dir::new()];
+    let mut windows = Vec::new();
+    for (dir, text) in dirs.iter().zip(["first", "second"]) {
+        let (win, mut vcx) = editor_window(cx, &gateway, dir, text, Place::Here);
+        vcx.simulate_keystrokes("end");
+        vcx.simulate_input(" unsaved");
+        assert!(has(&mut vcx, "file-edit-dirty"));
+        windows.push((win, vcx, format!("{text} unsaved")));
+    }
+    cx.update(crate::self_update::try_test_restart);
+    for answer in ["Restart to update", "Cancel"] {
+        cx.run_until_parked();
+        let (_, detail) = cx.pending_prompt().expect("a warning in each window");
+        assert!(detail.contains("a b.rs"));
+        cx.simulate_prompt_answer(answer);
+    }
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2);
+    for (win, mut vcx, expected) in windows {
+        assert_eq!(typed(&win, &mut vcx), Some(expected));
+        assert!(has(&mut vcx, "file-edit-dirty"));
+        win.update(&mut vcx, |_, w, _| w.remove_window()).unwrap();
+    }
+}
+
+#[gpui::test]
 fn a_file_is_edited_and_saved_here_and_on_another_machine(cx: &mut TestAppContext) {
     for place in [Place::Here, Place::There] {
         let (gateway, dir) = (Gateway::start(), Dir::new());

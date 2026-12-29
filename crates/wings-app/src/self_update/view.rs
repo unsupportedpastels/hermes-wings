@@ -377,6 +377,14 @@ fn checkpoint(cx: &mut App) -> Result<(), String> {
     }
     Ok(())
 }
+#[cfg(test)]
+pub(crate) fn try_test_restart(cx: &mut App) {
+    cx.set_global(State {
+        seal: Some("test".into()),
+        ..State::default()
+    });
+    handle(Event::Restart, cx);
+}
 fn confirm(seal: String, cx: &mut App) {
     let lost = match losses(cx) {
         Ok(rows) => rows,
