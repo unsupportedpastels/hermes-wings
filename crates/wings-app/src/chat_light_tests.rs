@@ -224,3 +224,85 @@ fn chats_share_the_window_but_not_the_editor(cx: &mut TestAppContext) {
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn keyboard_answers_the_question_on_the_focused_editor_only(cx: &mut TestAppContext) {
+    let mut rig = connected(cx, "split-approval-key");
+    rig.main.update(cx, |ws,w,cx| {
+        for id in ["rt:a", "rt:b"] {
+            let c = &mut cx.global_mut::<Pcg>().0;
+            let generation = c.tabs.iter().find(|t|t.chat.id==id).unwrap().chat.generation;
+            c.event(Event::Notification { method:"event".into(), params:json!({"type":"approval.request","session_id":id,"payload":{"prompt_id":"ask","kind":"approval","command":"check","choices":["once"],"execution_generation":generation}}) });
+        }
+        crate::live_client::live_pump::apply_drained(ws,true,None,false,false,w,cx);
+    }).unwrap();
+    sync(cx, rig.main);
+    act(cx, rig.main, Act::SelectTab("a".into()));
+    cx.run_until_parked();
+    rig.main
+        .read_with(cx, |root, cx| {
+            let chat = root.front_pane(cx).unwrap();
+            assert!(crate::approval_glue::is_asking(chat.read(cx)));
+        })
+        .unwrap();
+    press(cx, rig.main, "enter");
+    let mut sent = Vec::new();
+    while let Ok(cmd) = rig.wire.try_recv() {
+        if let Command::Rpc { method, params, .. } = cmd
+            && method == "approval.respond"
+        {
+            sent.push(params["session_id"].clone());
+        }
+    }
+    assert_eq!(sent, ["rt:a"]);
+}
+
+#[gpui::test]
+fn only_the_current_chat_reflects_the_window_microphone(cx: &mut TestAppContext) {
+    let rig = connected(cx, "split-voice");
+    let [left, right] = rig
+        .main
+        .read_with(cx, |root, _| {
+            let host = root.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            ["a", "b"].map(|key| host.chat(root.live.tab_view_ids[key]))
+        })
+        .unwrap();
+    rig.main
+        .update(cx, |root, _, cx| {
+            crate::voice_ctrl::begin_test_dictation(root, cx);
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    right.read_with(cx, |ws, _| assert!(ws.workspace.composer.voice_active));
+    left.read_with(cx, |ws, _| assert!(!ws.workspace.composer.voice_active));
+    act(cx, rig.main, Act::SelectTab("a".into()));
+    cx.run_until_parked();
+    right.read_with(cx, |ws, _| assert!(!ws.workspace.composer.voice_active));
+    rig.main
+        .read_with(cx, |root, _| assert!(!root.voice.is_busy()))
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_tab_change_cannot_flush_an_outdated_window_draft(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler;
+    let rig = connected(cx, "split-draft-switch");
+    rig.main
+        .update(cx, |root, w, cx| {
+            let chat = root.front_pane(cx).unwrap();
+            chat.read(cx).composer_input.clone().update(cx, |inp, cx| {
+                inp.replace_text_in_range(None, "still mine", w, cx)
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    act(cx, rig.main, Act::SelectTab("a".into()));
+    cx.run_until_parked();
+    cx.read_global::<Pcg, _>(|g, _| {
+        assert_eq!(
+            g.0.tabs.iter().find(|t| t.chat.id == "rt:b").unwrap().draft,
+            "still mine"
+        )
+    });
+}

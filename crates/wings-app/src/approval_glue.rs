@@ -544,7 +544,10 @@ fn ui_denying(ws: &Ws, id: &str) -> bool {
 
 /// Adds the card's keys and its confirmation dialog to the window.
 pub(crate) fn attach(ws: &Ws, root: Div, theme: &Theme, cx: &Context<Ws>) -> Div {
-    let weak = cx.weak_entity();
+    let pane = ws.front_pane(cx);
+    let weak = pane
+        .as_ref()
+        .map_or_else(|| cx.weak_entity(), Entity::downgrade);
     let act = move |action, window: &mut Window, cx: &mut gpui::App| {
         let _ = weak.update(cx, |ws, cx| {
             ws.handle_transcript_action_in(action, window, cx);
@@ -552,17 +555,37 @@ pub(crate) fn attach(ws: &Ws, root: Div, theme: &Theme, cx: &Context<Ws>) -> Div
     };
     let root = crate::narrow_glue::route_input(ws, root, cx);
     root.capture_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-        if crate::narrow_glue::repeated_activation(ws, event) || handle_key(ws, event, window, cx) {
+        if crate::narrow_glue::repeated_activation(ws, event) {
+            cx.stop_propagation();
+            return;
+        }
+        let handled = if ws.front_pane(cx).is_some() {
+            !is_covered(ws, window, cx)
+                && ws
+                    .on_front(cx, |chat, cx| handle_key(chat, event, window, cx))
+                    .unwrap_or(false)
+        } else {
+            handle_key(ws, event, window, cx)
+        };
+        if handled {
             cx.stop_propagation();
         }
     }))
-    .capture_key_up(cx.listener(|ws, event: &KeyUpEvent, _, _| {
+    .capture_key_up(cx.listener(|ws, event: &KeyUpEvent, _, cx| {
         if matches!(event.keystroke.key.as_str(), "enter" | "escape") {
             ws.approval.held = false;
+            if let Some(chat) = ws.front_pane(cx) {
+                chat.update(cx, |chat, _| chat.approval.held = false);
+            }
         }
     }))
     .children(render_always_dialog(
-        &ws.workspace.transcript.approval_ui,
+        &pane
+            .as_ref()
+            .map_or(ws, |chat| chat.read(cx))
+            .workspace
+            .transcript
+            .approval_ui,
         theme,
         act,
     ))

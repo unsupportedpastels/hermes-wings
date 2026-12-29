@@ -171,18 +171,28 @@ impl WingsWorkspace {
         }
         let popup_open = crate::menu_gate::any_popup_open(self, window, cx);
         if crate::menu_gate::try_menu_nav_key(self, event, window, cx)
-            || (!popup_open && crate::clarify_keys::handle_key(self, event, window, cx))
+            || (!popup_open
+                && self.front_pane(cx).is_none()
+                && crate::clarify_keys::handle_key(self, event, window, cx))
         {
             return;
         }
-        if crate::workspace_keys_extra::try_key(self, event, window, cx) {
+        if self.chat_owner.is_none()
+            && crate::workspace_keys_extra::try_key(self, event, window, cx)
+        {
             return;
         }
         let in_room = group_chat::has_active_room(self);
         let fixed = cmd_mod && m.shift && !m.alt && !m.function && self.guarded_shortcut_clear();
         if fixed && !event.is_held {
             if key.eq_ignore_ascii_case("k") && !in_room {
-                return crate::queue_glue::drain_next_queued_shortcut(self, cx);
+                if self
+                    .on_front(cx, crate::queue_glue::drain_next_queued_shortcut)
+                    .is_none()
+                {
+                    crate::queue_glue::drain_next_queued_shortcut(self, cx);
+                }
+                return;
             } else if key.eq_ignore_ascii_case("o") && self.workspace.sidebar.project_menu.is_none()
             {
                 return crate::workspace_actions::browser_pane::open_current_external(self, cx);

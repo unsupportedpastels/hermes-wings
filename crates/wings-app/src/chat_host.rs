@@ -179,9 +179,50 @@ impl Ws {
 }
 
 impl Slot {
+    // Audio capture and transcription belong to the window. Only the bound
+    // editor displays its live strip; never start another capture on a leaf.
+    fn sync_voice(&self, root: &Ws, cx: &mut Context<Ws>) {
+        let source = &root.workspace.composer;
+        let front = root.front_chat() == Some(self.owner.view)
+            && self.owner.current(root.live.connection_generation, cx);
+        let idle = wings_composer::voice_ui::VoiceUi {
+            unavailable: source.voice.unavailable,
+            ..Default::default()
+        };
+        let ui = if front { &source.voice } else { &idle };
+        let active = front && source.voice_active;
+        let transcribing = front && source.transcribing;
+        let target = &self.chat.read(cx).workspace.composer;
+        if target.voice_active != active
+            || target.transcribing != transcribing
+            || &target.voice != ui
+        {
+            self.chat.update(cx, |chat, cx| {
+                let composer = &mut chat.workspace.composer;
+                composer.voice_active = active;
+                composer.transcribing = transcribing;
+                composer.voice.clone_from(ui);
+                chat.sync_live_draft(cx);
+                cx.notify();
+            });
+        }
+    }
+
     fn new(root: &Ws, owner: Owner, cx: &mut Context<Ws>) -> Self {
         let chat = cx.new(|cx| Ws::new_pane(root, owner.clone(), cx));
-        let _toasts = cx.observe(&chat, |root, chat, cx| {
+        let mut confirming = false;
+        let _toasts = cx.observe(&chat, move |root, chat, cx| {
+            let open = chat
+                .read(cx)
+                .workspace
+                .transcript
+                .approval_ui
+                .confirm
+                .is_some();
+            if open != confirming {
+                confirming = open;
+                cx.notify();
+            }
             if chat.read(cx).shell.toasts.is_empty() {
                 return;
             }
@@ -309,6 +350,7 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
     for pane in tree.panes() {
         let view = tree.chat_of(pane.active())?.parse::<u64>().ok()?;
         let slot = host.slots.get(&view)?;
+        slot.sync_voice(ws, cx);
         let (bar, bounds) = groups::header(ws, tree, pane, &slot.owner, cx)?;
         let owner = slot.owner.clone();
         let child = slot
