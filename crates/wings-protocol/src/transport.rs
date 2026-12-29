@@ -126,6 +126,15 @@ impl Ui {
 /// Notify the consumer after enqueueing a message. Rendering, toolkit choice and
 /// repaint coalescing belong to the subscriber, never the protocol client.
 pub fn start(wake: impl Fn() + Send + Sync + 'static) -> (Tx, Rx) {
+    start_link(wake, true)
+}
+
+/// A short connection to another machine, never the window's home connection.
+pub fn start_peer() -> (Tx, Rx) {
+    start_link(|| {}, false)
+}
+
+fn start_link(wake: impl Fn() + Send + Sync + 'static, home: bool) -> (Tx, Rx) {
     let (tx, commands) = tokio::sync::mpsc::unbounded_channel();
     let (events, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -138,7 +147,7 @@ pub fn start(wake: impl Fn() + Send + Sync + 'static) -> (Tx, Rx) {
             .enable_all()
             .build()
         {
-            Ok(runtime) => runtime.block_on(multiplex(commands, ui)),
+            Ok(runtime) => runtime.block_on(multiplex(commands, ui, home)),
             Err(_) => ui.emit(Event::Disconnected(
                 "Could not start network runtime".into(),
             )),
@@ -163,16 +172,16 @@ async fn control(commands: &mut Commands, ui: &Ui) -> Option<Connection> {
 // Canonical live frames and reverse requests may carry only a session_id.
 // One socket per used profile keeps even identical IDs unambiguous. All use
 // the same runtime, origin and OAuth account, each with a fresh ticket.
-async fn multiplex(mut commands: Commands, ui: Ui) {
+async fn multiplex(mut commands: Commands, ui: Ui, home: bool) {
     let (root, rx) = tokio::sync::mpsc::unbounded_channel();
-    let primary = run(rx, &ui);
+    let primary = run(rx, &ui, home);
     let dispatch = async {
         while let Some(cmd) = commands.recv().await {
             match cmd {
                 Command::Fork { slot, commands } if slot != 0 => {
                     let child = Ui { slot, ..ui.clone() };
                     tokio::spawn(async move {
-                        run(commands, &child).await;
+                        run(commands, &child, false).await;
                     });
                 }
                 cmd => {
@@ -187,7 +196,7 @@ async fn multiplex(mut commands: Commands, ui: Ui) {
     tokio::join!(primary, dispatch);
 }
 
-async fn run(mut commands: Commands, ui: &Ui) {
+async fn run(mut commands: Commands, ui: &Ui, home: bool) {
     let mut next = None;
     let mut refused = false;
     loop {
@@ -215,6 +224,7 @@ async fn run(mut commands: Commands, ui: &Ui) {
             Err(reason) => reason,
             Ok(mut socket) => {
                 let mut session = Session::new(ui, profile);
+                session.home = home;
                 session.early.off = std::mem::take(&mut refused);
                 let reason = match session.drive(&mut socket, &mut commands).await {
                     Ok(new) => {
@@ -244,6 +254,7 @@ enum Phase {
 }
 struct Session<'a> {
     ui: &'a Ui,
+    home: bool,
     profile: String,
     phase: Phase,
     heartbeat: Option<Heartbeat>,
@@ -261,6 +272,7 @@ impl<'a> Session<'a> {
     fn new(ui: &'a Ui, profile: String) -> Self {
         Self {
             ui,
+            home: ui.slot == 0,
             profile,
             phase: Phase::ReadyFrame,
             heartbeat: None,

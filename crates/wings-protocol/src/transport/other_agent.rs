@@ -11,8 +11,11 @@ impl Session<'_> {
             return false;
         };
         match method {
-            // The unread counts of all agents of this window's own machine, whose main socket is
-            // the first one. Another machine has its own socket and its own agents.
+            // Only the main socket of this window's own machine. The live read
+            // names an agent and nothing else (in particular, no session).
+            "session.active_list" if params.as_object().is_some_and(|p| p.len() == 1) => {
+                self.home && !crate::remote_owner::is_remote(named)
+            }
             "inbox.list" => self.ui.slot == 0 && !crate::remote_owner::is_remote(named),
             // A host-wide list returns room authorities on served sibling
             // profiles. Client::group_rpc validates the active roster; keep
@@ -36,6 +39,14 @@ mod tests {
 
     /// The profile that leaves the socket of `atlas`, or why nothing does.
     fn sent(slot: u64, method: &str, profile: Value) -> Result<Value, String> {
+        send(
+            slot,
+            method,
+            json!({"profile":profile, "limit":1, "session_id":"s1"}),
+        )
+    }
+
+    fn send(slot: u64, method: &str, params: Value) -> Result<Value, String> {
         let (events, rx) = mpsc::channel();
         let ui = Ui {
             events,
@@ -47,7 +58,7 @@ mod tests {
         let frame = s.outgoing(Command::Rpc {
             id: 1,
             method: method.into(),
-            params: json!({"profile": profile, "limit": 1, "session_id": "s1"}),
+            params,
         });
         if let Some(mut frame) = frame {
             return Ok(frame["params"]["profile"].take());
@@ -59,6 +70,23 @@ mod tests {
         match event {
             Event::Result { result, .. } => Err(result.expect_err("a refusal")),
             _ => panic!("expected the answer of the call"),
+        }
+    }
+
+    #[test]
+    fn only_the_home_socket_can_read_another_agents_live_list() {
+        let live = |slot, who| send(slot, "session.active_list", json!({"profile":who}));
+        assert_eq!(live(0, "birch"), Ok(json!("birch")));
+        assert!(live(1, "birch").is_err());
+        assert!(live(0, &crate::remote_owner::encode("other", "birch")).is_err());
+        for method in [
+            "prompt.submit",
+            "session.resume",
+            "session.list",
+            "approval.respond",
+            "approval.pending",
+        ] {
+            assert!(send(0, method, json!({"profile":"birch"})).is_err());
         }
     }
 

@@ -62,6 +62,11 @@ pub(crate) fn tick_at(
         let front = c.focus_home();
         let open = c.note_open_waits(unix_now());
         let (agents, round) = c.take_elsewhere_due(pace, visible);
+        // A local sibling may be in front too. Only the main socket may
+        // read another agent's list, and only for this machine's roster.
+        if !agents.is_empty() {
+            c.focus_slot(0);
+        }
         let ask = |agent: String| {
             let reply = c.agent_rpc(Some(&agent), SESSION_ACTIVE_LIST_METHOD, json!({}));
             (agent, round, reply)

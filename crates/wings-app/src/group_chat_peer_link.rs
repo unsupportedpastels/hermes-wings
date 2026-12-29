@@ -103,7 +103,7 @@ struct Link {
 
 impl Link {
     fn open(to: Connection) -> Result<Self, String> {
-        let (tx, rx) = transport::start(|| {});
+        let (tx, rx) = transport::start_peer();
         tx.send(Command::Connect(to)).map_err(|e| e.to_string())?;
         let link = Self { tx, rx };
         link.wait(DIAL, |event| match event {
@@ -150,4 +150,34 @@ impl Drop for Link {
     fn drop(&mut self) {
         let _ = self.tx.send(Command::Disconnect);
     }
+}
+#[cfg(test)]
+pub(super) fn call_peer(
+    url: String,
+    profile: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
+    Link::open(Connection {
+        url,
+        profile: profile.into(),
+        token: "synthetic".into(),
+        ..Default::default()
+    })?
+    .call(1, method, params)
+}
+
+#[test]
+fn a_peer_link_cannot_read_another_agents_turns() {
+    let url = wings_protocol::remote_rpc::stub::serve(Box::new(|_, _| Value::Null));
+    let reply = call_peer(
+        url,
+        "alpha",
+        "session.active_list",
+        serde_json::json!({"profile":"beta"}),
+    );
+    assert_eq!(
+        reply.unwrap_err(),
+        "Request profile does not match the connection"
+    );
 }

@@ -359,8 +359,8 @@ impl Client {
             }
         }
         let own = norm_profile(self.profile()).to_owned();
-        let agents: Vec<String> = std::iter::once(own.clone())
-            .chain(self.agents.iter().cloned())
+        let agents: HashSet<&str> = std::iter::once(own.as_str())
+            .chain(self.agents.iter().map(String::as_str))
             .collect();
         let live = self.elsewhere.live.keys();
         let followed: HashSet<String> = live
@@ -372,8 +372,18 @@ impl Client {
         if listed && known.asked.contains(&own) && !known.live.iter().any(unlisted) {
             known.due.remove(&own);
         }
-        let names = agents.iter().map(String::as_str);
-        let due = known.take_due(names, pace, |id| followed.contains(id));
+        let names = agents.iter().copied();
+        let mut due = known.take_due(names, pace, |id| followed.contains(id));
+        // A change may name an agent outside the current home roster. Do
+        // not route it, or leave a flight that blocks discovery if it joins.
+        due.retain(|name| {
+            let here = !is_remote(name) && agents.contains(name.as_str());
+            if !here {
+                known.asking.remove(name);
+                known.asked.remove(name);
+            }
+            here
+        });
         (due, known.round)
     }
 

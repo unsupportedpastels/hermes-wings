@@ -20,6 +20,8 @@ use crate::{LoadedWorkspace, RuntimeOptions, install_test_guards};
 struct Machine {
     unread: BTreeMap<&'static str, usize>,
     asked: Vec<String>,
+    checked: Vec<String>,
+    waiting: bool,
 }
 
 struct Rig {
@@ -31,10 +33,19 @@ struct Rig {
 
 impl Rig {
     fn new(cx: &mut TestAppContext, unread: [(&'static str, usize); 3]) -> Self {
+        Self::with_wait(cx, unread, false)
+    }
+
+    fn with_wait(
+        cx: &mut TestAppContext,
+        unread: [(&'static str, usize); 3],
+        waiting: bool,
+    ) -> Self {
         install_test_guards();
         let machine = Arc::new(Mutex::new(Machine {
             unread: unread.into(),
-            asked: Vec::new(),
+            waiting,
+            ..Default::default()
         }));
         let served = Arc::clone(&machine);
         let url = stub::serve(Box::new(move |method, params| {
@@ -46,6 +57,15 @@ impl Rig {
                         "last_session": null, "canonical_session": null, "worker_session": null})
                     };
                     json!({"profiles": m.unread.keys().map(row).collect::<Vec<_>>()})
+                }
+                "session.active_list" => {
+                    let agent = params["profile"].as_str().unwrap_or_default();
+                    m.checked.push(agent.to_owned());
+                    if m.waiting && agent == "research" {
+                        json!({"sessions": [{"id":"s7", "session_key":"s7", "status":"waiting"}]})
+                    } else {
+                        json!({"sessions": []})
+                    }
                 }
                 "inbox.list" => {
                     let agent = params["profile"].as_str().unwrap_or("nobody").to_owned();
@@ -202,4 +222,88 @@ fn the_count_falls_when_a_result_of_another_agent_is_read(cx: &mut TestAppContex
     rig.set("ops", 0);
     rig.tick(after(110));
     rig.wait_for(6);
+}
+
+#[gpui::test]
+fn unopened_agent_waits_over_the_home_socket(cx: &mut TestAppContext) {
+    use wings_sidebar::model::SessionDotState;
+    let mut rig = Rig::with_wait(cx, [("default", 3), ("ops", 4), ("research", 5)], true);
+    rig.wait_for(12);
+    let start = Instant::now();
+    let win = rig.win;
+    let notice = "waiting-local-research-s7";
+    let check = |rig: &mut Rig, secs, waiting| {
+        let now = start + Duration::from_secs(secs);
+        win.update(&mut rig.v, |ws, w, cx| {
+            crate::live_client::attention::tick_at(ws, true, now, None, w, cx);
+        })
+        .unwrap();
+        wait_until(&mut rig.v, |v| {
+            for event in rig.news.try_iter() {
+                if let Event::Result {
+                    result: Err(why), ..
+                } = &event
+                {
+                    assert!(
+                        !why.starts_with("Request profile does not match"),
+                        "{why}; live reads received: {:?}",
+                        rig.machine.lock().unwrap().checked
+                    );
+                }
+                v.update_global::<Pcg, _>(|g, _| g.0.event(event));
+                v.run_until_parked();
+            }
+            win.update(v, |ws, _, _| {
+                ws.sync_notifications(None);
+                let sidebar = &ws.workspace.sidebar;
+                let card = sidebar
+                    .agents
+                    .iter()
+                    .find(|a| a.profile == "research")
+                    .unwrap();
+                (card.dot_state == SessionDotState::NeedsInput) == waiting
+                    && sidebar.attention_chats.contains_key("research") == waiting
+                    && ws.shell.agents_waiting == usize::from(waiting)
+                    && ws.shell.notification_items.iter().any(|n| n.id == notice) == waiting
+            })
+            .unwrap()
+        });
+    };
+    rig.client(|c| assert!(c.tabs.iter().all(|t| t.profile != "research")));
+    check(&mut rig, 1, true);
+    // Another agent takes the front socket; the home socket still reads the wait.
+    open_result(&mut rig, "ops", "other");
+    rig.machine.lock().unwrap().waiting = false;
+    check(&mut rig, 26, false);
+    rig.machine.lock().unwrap().waiting = true;
+    rig.client(|c| c.event(scoped_sessions_changed("research", 1, &["s7"], &[])));
+    check(&mut rig, 52, true);
+    win.update(&mut rig.v, |ws, w, cx| {
+        ws.open_notifications(Instant::now(), w, cx)
+    })
+    .unwrap();
+    rig.v.run_until_parked();
+    let button = rig
+        .v
+        .debug_bounds("portal-notif-activate-waiting-local-research-s7")
+        .expect("Open chat");
+    rig.v.simulate_click(button.center(), Default::default());
+    rig.v.run_until_parked();
+    win.update(&mut rig.v, |_, _, cx| {
+        let c = &cx.global::<Pcg>().0;
+        let tab = &c.tabs[c.selected];
+        assert_eq!(tab.profile, "research");
+        assert!(tab.owns_session("s7"));
+    })
+    .unwrap();
+    assert_eq!(
+        rig.machine
+            .lock()
+            .unwrap()
+            .checked
+            .iter()
+            .filter(|p| *p == "research")
+            .count(),
+        3
+    );
 }

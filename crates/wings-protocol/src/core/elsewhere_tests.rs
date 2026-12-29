@@ -247,3 +247,14 @@ fn a_tab_speaks_only_for_the_chat_of_its_own_machine() {
     assert_eq!(r.wants("default"), None);
     assert!(!r.c.is_told_by_tab_of(&key, "b"));
 }
+#[test]
+fn a_change_cannot_expand_the_home_roster_or_keep_a_later_join_in_flight() {
+    let mut r = rig(&["default"]);
+    assert_eq!(r.due(0), ["default"]);
+    r.say("default", &[], 0);
+    r.change("unlisted", "s1");
+    r.change(&crate::remote_owner::encode("lab", "other"), "s2");
+    assert!(r.due(6).is_empty());
+    r.c.agents.push("unlisted".into());
+    assert_eq!(r.due(7), ["unlisted"]);
+}
