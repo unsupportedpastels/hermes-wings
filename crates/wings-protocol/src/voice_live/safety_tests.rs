@@ -642,7 +642,7 @@ fn short_lived_token_and_url_query_are_scrubbed_from_line_errors() {
     let url = format!("ws://{addr}/?access_token={qtok}");
     let peer_url = url.clone();
     let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
+        let stream = crate::tests::accept_request(&listener);
         let mut ws: WebSocket<TcpStream> = accept(stream).unwrap();
         let _ = ws.read();
         let err = json!({
@@ -712,7 +712,7 @@ fn mint_refusal_scrubs_echoed_token() {
     };
     let body = r#"{"ok":false,"token":"eph_echo_123","detail":"failed for eph_echo_123"}"#;
     let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::tests::accept_request(&listener);
         let _ = stream.read(&mut [0; 4096]);
         write!(
             stream,

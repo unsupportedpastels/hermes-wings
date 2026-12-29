@@ -466,11 +466,11 @@ mod tests {
     }
 
     fn serve_status(l: &TcpListener, expected_prefix: &str, status: &str, body: Value) -> String {
-        let (mut s, _) = l.accept().unwrap();
+        let mut s = crate::tests::accept_request(l);
         let mut r = BufReader::new(&mut s);
         let mut req = String::new();
         while !req.ends_with("\r\n\r\n") {
-            r.read_line(&mut req).unwrap();
+            assert_ne!(r.read_line(&mut req).unwrap(), 0, "short request");
         }
         assert!(req.starts_with(expected_prefix), "got {req}");
         let p = body.to_string();
@@ -762,7 +762,7 @@ mod tests {
             let lo = serve_status(&l, "GET /api/status ", "200 OK", st).to_ascii_lowercase();
             assert!(!lo.contains("authorization:") && !lo.contains("cookie:"));
             assert!(!lo.contains("spoof.test") && lo.contains("x-ok: 1\r\n"));
-            let (mut s, _) = l.accept().unwrap();
+            let mut s = crate::tests::accept_request(&l);
             let (mut r, mut hdr) = (BufReader::new(&mut s), String::new());
             while !hdr.ends_with("\r\n\r\n") && r.read_line(&mut hdr).unwrap_or(0) > 0 {}
             let big = "HTTP/1.1 200 OK\r\nContent-Length: 99999999\r\nConnection: close\r\n\r\n";

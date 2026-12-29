@@ -515,7 +515,7 @@ mod tests {
         let slow_ws = Url::parse(&format!("ws://{}/api/ws", slow.local_addr().unwrap())).unwrap();
         let (rel_tx, rel_rx) = mpsc::channel::<()>();
         let slow_srv = std::thread::spawn(move || {
-            let (mut stream, _) = slow.accept().unwrap();
+            let mut stream = crate::tests::accept_request(&slow);
             let _ = read_http_head(&mut stream);
             let _ = rel_rx.recv_timeout(Duration::from_secs(2));
         });
@@ -546,7 +546,7 @@ mod tests {
             let ws = Url::parse(&format!("ws://{}/api/ws", listener.local_addr().unwrap())).unwrap();
             let raw = raw.to_vec();
             let srv = std::thread::spawn(move || {
-                let (mut s, _) = listener.accept().unwrap();
+                let mut s = crate::tests::accept_request(&listener);
                 let _ = read_http_head(&mut s);
                 let _ = s.write_all(&raw);
                 let _ = s.flush();
@@ -567,7 +567,7 @@ mod tests {
         let slow_ws = Url::parse(&format!("ws://{}/api/ws", slow.local_addr().unwrap())).unwrap();
         let (rel_tx, rel_rx) = mpsc::channel::<()>();
         let srv = std::thread::spawn(move || {
-            let (mut s, _) = slow.accept().unwrap();
+            let mut s = crate::tests::accept_request(&slow);
             let _ = read_http_head(&mut s);
             let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\nConnection: close\r\n\r\n{\"ti");
             let _ = s.flush();
@@ -592,7 +592,7 @@ mod tests {
         let bad = TcpListener::bind("127.0.0.1:0").unwrap();
         let bad_ws = Url::parse(&format!("ws://{}/api/ws", bad.local_addr().unwrap())).unwrap();
         let srv = std::thread::spawn(move || {
-            let (mut s, _) = bad.accept().unwrap();
+            let mut s = crate::tests::accept_request(&bad);
             let _ = read_http_head(&mut s);
             let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot-json!");
         });

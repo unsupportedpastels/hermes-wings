@@ -21,7 +21,7 @@ fn read_status(code: &str, body: &str) -> Result<Option<Value>, ProxyError> {
     };
     let (length, code, body) = (body.len(), code.to_owned(), body.to_owned());
     let gateway = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = crate::tests::accept_request(&listener);
         let _ = stream.read(&mut [0; 4096]).unwrap();
         write!(
             stream,

@@ -95,9 +95,7 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let srv = std::thread::spawn(move || {
             for _ in 0..3 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
+                let mut stream = crate::tests::accept_request(&listener);
                 let head = read_http_head(&mut stream);
                 if head.starts_with("GET /api/status ") {
                     write_json(&mut stream, "200 OK", r#"{"version":"0.9.0"}"#);
