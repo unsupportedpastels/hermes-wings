@@ -4,12 +4,6 @@ mod bound_keys;
 fn connected(cx: &mut TestAppContext, label: &str) -> Rig {
     let first = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
     let mut rig = launch(cx, label, vec![first], true);
-    rig.main
-        .update(cx, |root, _, cx| {
-            root.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
     sync(cx, rig.main);
     cx.update_global::<Pcg, _>(|g, _| {
         while let Ok(cmd) = rig.wire.try_recv() {
@@ -109,12 +103,6 @@ fn a_retained_command_needs_the_same_connection_epoch(cx: &mut TestAppContext) {
         vec![divided(saved(&["a", "b"], 1, &[]), Edge::Right)],
         true,
     );
-    rig.main
-        .update(cx, |root, _, cx| {
-            root.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
     sync(cx, rig.main);
     let chat = rig
         .main
@@ -182,12 +170,6 @@ fn an_effort_click_and_clipboard_toast_stay_with_their_owner(cx: &mut TestAppCon
 fn chats_share_the_window_but_not_the_editor(cx: &mut TestAppContext) {
     let first = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
     let rig = launch(cx, "pane-shell", vec![first], true);
-    rig.main
-        .update(cx, |ws, _, cx| {
-            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
     sync(cx, rig.main);
     rig.main
         .read_with(cx, |root, cx| {
@@ -542,7 +524,6 @@ fn review_from_a_pane_opens_the_window_panel_not_a_hidden_copy(cx: &mut TestAppC
 #[gpui::test]
 fn stacking_a_tab_and_switching_back_preserves_its_reading_place(cx: &mut TestAppContext) {
     use gpui::{VisualTestContext, point, px};
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let window = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
     let mut rig = launch(cx, "split-reading", vec![window], true);
     let win = rig.main;

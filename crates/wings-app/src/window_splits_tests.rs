@@ -11,12 +11,6 @@ fn held_editors_cannot_write_across_rebind_or_reconnect(cx: &mut TestAppContext)
     use gpui::EntityInputHandler;
     let first = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
     let rig = launch(cx, "split-retire", vec![first], true);
-    rig.main
-        .update(cx, |ws, _, cx| {
-            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
     sync(cx, rig.main);
     let chats = rig
         .main
@@ -58,12 +52,6 @@ fn drag_to_an_edge_then_stack_in_the_other_chat(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
     let window = divided(saved(&["a", "b", "c"], 2, &[]), Edge::Right);
     let rig = launch(cx, "split-drag", vec![window], true);
-    rig.main
-        .update(cx, |ws, _, cx| {
-            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
     sync(cx, rig.main);
     let mut v = VisualTestContext::from_window(rig.main.into(), cx);
     let drag = |v: &mut VisualTestContext, edge: bool| {
@@ -109,16 +97,15 @@ fn group_cycle_and_close_keep_the_other_chats(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext};
     let first = divided(saved(&["a", "b", "c"], 2, &[]), Edge::Right);
     let mut rig = launch(cx, "split-groups", vec![first], true);
-    assert_eq!(asked(&mut rig), ["c"]);
+    assert_eq!(asked(&mut rig), ["c", "a"]);
     rig.main
         .update(cx, |ws, w, cx| {
-            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
             w.focus(&ws.focus, cx);
             cx.notify();
         })
         .unwrap();
     sync(cx, rig.main);
-    assert_eq!(asked(&mut rig), ["a"]);
+    assert!(asked(&mut rig).is_empty());
     press(cx, rig.main, "ctrl-tab");
     assert_eq!(strip(cx, rig.main), ["a", "*b", "c"]);
     assert_eq!(asked(&mut rig), ["b"]);
@@ -153,12 +140,6 @@ fn a_change_in_one_chat_leaves_three_other_panes_cached(cx: &mut TestAppContext)
     layout.open(&d, layout.pane_of(&b), Place::Edge(Edge::Bottom));
     window.splits = Some(layout.save());
     let mut rig = launch(cx, "four-chats", vec![window], true);
-    rig.main
-        .update(cx, |ws, _, cx| {
-            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
     sync(cx, rig.main);
     cx.update_global::<Pcg, _>(|g, _| {
         let mut count = 0;
@@ -361,19 +342,9 @@ fn a_change_in_one_chat_leaves_three_other_panes_cached(cx: &mut TestAppContext)
 fn every_visible_chat_has_its_own_editor_and_keeps_its_draft(cx: &mut TestAppContext) {
     let first = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
     let mut rig = launch(cx, "split-host", vec![first], true);
-    assert_eq!(asked(&mut rig), ["b"], "ordinary launch stays flat");
-    rig.main
-        .update(cx, |ws, _, cx| {
-            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
+    assert_eq!(asked(&mut rig), ["b", "a"], "resume only the visible tabs");
     sync(cx, rig.main);
-    assert_eq!(
-        asked(&mut rig),
-        ["a"],
-        "wake the other visible chat, not the stacked tab"
-    );
+    assert!(asked(&mut rig).is_empty(), "do not wake a chat twice");
     let tabs = cx.update(|cx| global(cx).windows.len());
     assert_eq!(tabs, 1);
     let mut vcx = gpui::VisualTestContext::from_window(rig.main.into(), cx);

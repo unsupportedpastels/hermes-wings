@@ -6,7 +6,6 @@ use wings_transcript::model::TranscriptAction;
 
 #[gpui::test]
 fn stacking_keeps_an_inline_edit_and_find_without_reusing_the_editor(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let window = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
     let mut rig = launch(cx, "split-unfinished", vec![window], true);
     let win = rig.main;
@@ -90,7 +89,6 @@ fn resume(rig: &mut Rig, cx: &mut TestAppContext) {
 fn draft_and_half_an_answer_survive_a_stack_then_a_group_close(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton};
     use wings_protocol::core::queue::QueuedPrompt;
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let window = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
     let mut rig = launch(cx, "split-answer", vec![window], true);
     let win = rig.main;
@@ -176,7 +174,6 @@ fn draft_and_half_an_answer_survive_a_stack_then_a_group_close(cx: &mut TestAppC
 
 #[gpui::test]
 fn closing_a_window_keeps_the_unsent_edit_with_its_view(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let mut rig = launch(
         cx,
         "split-close-work",

@@ -3,7 +3,6 @@ use super::*;
 #[gpui::test]
 fn split_from_the_flat_strip_keeps_the_pinned_stack(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let rig = launch(
         cx,
         "split-flat",
@@ -41,7 +40,6 @@ fn split_from_the_flat_strip_keeps_the_pinned_stack(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn restore_mounts_both_windows_without_waking_stacked_chats(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let main = divided(saved(&["a", "b", "c"], 1, &[0]), Edge::Right);
     let second = divided(saved(&["d", "e"], 1, &[]), Edge::Bottom);
     let mut rig = launch(cx, "split-mounted", vec![main, second], true);
@@ -65,7 +63,6 @@ fn restore_mounts_both_windows_without_waking_stacked_chats(cx: &mut TestAppCont
 fn sidebar_chat_to_left_edge_opens_beside_the_current_chat(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
     use wings_sidebar::model::ChatRowModel;
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let mut rig = launch(cx, "split-sidebar", vec![saved(&["a", "b"], 0, &[])], true);
     let _ = asked(&mut rig);
     rig.main
@@ -117,7 +114,6 @@ fn sidebar_chat_to_left_edge_opens_beside_the_current_chat(cx: &mut TestAppConte
 }
 #[gpui::test]
 fn a_visible_unsent_chat_keeps_its_name_while_the_journal_loads(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let mut window = saved(&["a", "b", ""], 0, &[1]);
     window.tabs[2].draft = "default:__new__:a".into();
     let first = divided(window, Edge::Right);
@@ -134,7 +130,6 @@ fn a_visible_unsent_chat_keeps_its_name_while_the_journal_loads(cx: &mut TestApp
 #[gpui::test]
 fn open_in_split_menu_defaults_to_right_and_keeps_the_unsent_slot(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext};
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let rig = launch(cx, "split-menu", vec![saved(&["a"], 0, &[])], true);
     let mut v = VisualTestContext::from_window(rig.main.into(), cx);
     let button = v.debug_bounds("sidebar-new-chat").unwrap().center();
@@ -192,7 +187,6 @@ fn open_in_split_menu_defaults_to_right_and_keeps_the_unsent_slot(cx: &mut TestA
 
 #[gpui::test]
 fn closing_one_split_window_does_not_change_the_others_layout(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let main = divided(saved(&["a", "b"], 0, &[]), Edge::Right);
     let second = divided(saved(&["c", "d"], 1, &[]), Edge::Bottom);
     let rig = launch(cx, "split-closed", vec![main, second], true);
@@ -219,7 +213,6 @@ fn closing_one_split_window_does_not_change_the_others_layout(cx: &mut TestAppCo
 #[gpui::test]
 fn existing_view_opens_here_without_spending_the_neighbor_window(cx: &mut TestAppContext) {
     use wings_sidebar::model::SidebarAction;
-    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
     let main = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
     let second = divided(saved(&["c", "d"], 0, &[]), Edge::Bottom);
     let mut rig = launch(cx, "split-reveal", vec![main, second], true);

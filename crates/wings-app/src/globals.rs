@@ -507,6 +507,7 @@ pub fn register_globals(cx: &mut App, options: RuntimeOptions, runtime: Option<R
     cx.set_global(wings_sidebar::row_gestures::RowDateFormat(
         wings_platform::local_time::exact_date,
     ));
+    cx.set_global(crate::window_tabs::splits::entry::SplitChats);
     cx.set_global(SoundsGlobal(sounds));
     cx.set_global(KeepAwakeGlobal(keep_awake));
     cx.set_global(LocalBackendGlobal(Arc::new(LocalBackendManager::default())));
