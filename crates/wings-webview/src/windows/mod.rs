@@ -98,6 +98,7 @@ mod imp {
         pub(super) is_portal: bool,
         pub(super) allow_local_file_scheme: bool,
         pub(super) is_inline_preview: bool,
+        pub(super) pending_html: RefCell<Option<String>>,
         pub(super) portal_origin: RefCell<Option<String>>,
         inspectable: Cell<bool>,
         bounds: Cell<Option<(i32, i32, i32, i32)>>,
@@ -289,8 +290,14 @@ mod imp {
                 }
                 PendingCommand::LoadHtml(html) => {
                     if let Ok(wide) = dialogs::encode_wide(&html) {
+                        if self.is_inline_preview {
+                            self.pending_html
+                                .replace(Some(crate::embed::encode_base64_std(html.as_bytes())));
+                        }
                         // SAFETY: `webview` is live and `wide` is NUL-terminated UTF-16.
-                        let _ = unsafe { webview.NavigateToString(PCWSTR(wide.as_ptr())) };
+                        if unsafe { webview.NavigateToString(PCWSTR(wide.as_ptr())) }.is_err() {
+                            self.pending_html.take();
+                        }
                     }
                 }
                 PendingCommand::Edit(command) => env::run_edit_command(&webview, command),
@@ -561,6 +568,7 @@ mod imp {
                 is_portal,
                 allow_local_file_scheme,
                 is_inline_preview,
+                pending_html: RefCell::default(),
                 portal_origin: RefCell::new(None),
                 inspectable: Cell::new(policy::INSPECTABLE_BY_DEFAULT),
                 bounds: Cell::new(None),

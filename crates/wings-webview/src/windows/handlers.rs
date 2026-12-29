@@ -459,6 +459,21 @@ mod win {
                 });
             (take_pwstr(raw_uri), is_redir, is_user, nav_id, is_reload)
         };
+        // NavigateToString reports the shell as a data URL at NavigationStarting,
+        // then commits it as about:blank. Match only our exact pending document.
+        let url = if main_frame
+            && shared.is_inline_preview
+            && let Some(expected) = shared.pending_html.take()
+            && !is_redir
+            && !is_user
+            && let Some((header, body)) = url.split_once(',')
+            && header.eq_ignore_ascii_case("data:text/html;charset=utf-8;base64")
+            && body == expected
+        {
+            "about:blank".to_owned()
+        } else {
+            url
+        };
         let key = nav_key(nav_id);
         if main_frame && is_redir {
             policy::handle_server_redirect(&mut shared.host_nav.borrow_mut(), key, &url, || {
