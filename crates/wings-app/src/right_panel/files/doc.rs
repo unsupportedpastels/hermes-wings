@@ -111,6 +111,29 @@ impl Doc {
         let line = line.strip_suffix('\r').unwrap_or(line);
         *start as usize..*start as usize + line.len()
     }
+    /// Map an unchanged line through a disk edit. Prefer an intact prefix or suffix
+    /// (including repeated lines), then the closest exact line for multiple edits.
+    pub(super) fn moved_line(&self, at: usize, next: &Self) -> Option<usize> {
+        self.starts.get(at)?;
+        let span = self.range(at);
+        let line = &self.text()[span.clone()];
+        let same = |&i: &usize| &next.text()[next.range(i)] == line;
+        if at < next.count() && same(&at) && next.text().starts_with(&self.text()[..span.end]) {
+            return Some(at);
+        }
+        if let Some(i) = next.count().checked_sub(self.count() - at)
+            && same(&i)
+            && next.text().ends_with(&self.text()[span.start..])
+        {
+            return Some(i);
+        }
+        next.text()
+            .lines()
+            .enumerate()
+            .filter(|(_, text)| *text == line)
+            .map(|(i, _)| i)
+            .min_by_key(|i| i.abs_diff(at))
+    }
     /// Line `at` as it is drawn.
     pub(crate) fn line(&self, at: usize) -> String {
         display_text(&self.body[self.range(at)], MAX_LINE_CHARS)

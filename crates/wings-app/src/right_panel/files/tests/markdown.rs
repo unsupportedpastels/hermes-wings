@@ -600,8 +600,77 @@ fn panels_markdown_reveals_a_distant_match_and_refreshes_it(cx: &mut TestAppCont
     });
     settle(&win, &mut v);
     v.run_until_parked();
+    // A rewrite updates the results but only the reader can request a jump.
+    assert!(has(&mut v, "file-line-0"));
+    assert!(!has(&mut v, "file-line-700"));
+    v.simulate_keystrokes("enter");
     check(&mut v, "1 / 1", 700, "file-line-700");
     v.simulate_keystrokes("escape");
     assert!(!has(&mut v, "file-find"));
     assert!(has(&mut v, "file-line-700"));
+}
+
+#[gpui::test]
+fn panels_markdown_disk_updates_keep_the_reader_and_active_match(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let mut body: String = (0..10_000)
+        .map(|n| format!("# Section {n:05} with notes for review\n"))
+        .collect();
+    body = body.replace("Section 05000", "Prism 05000");
+    dir.write("log.md", &body);
+    let (win, mut v) = files_window(cx, &gateway, &dir);
+    open_md(&win, &mut v, &dir, "log.md");
+    v.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    v.simulate_input("prism");
+    v.run_until_parked();
+    assert!(has(&mut v, "file-line-5000"));
+    let viewport = v.debug_bounds("file-preview-text").unwrap();
+    v.simulate_event(gpui::ScrollEvent {
+        position: viewport.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), -viewport.size.height - px(13.))),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    v.run_until_parked();
+    assert!(!has(&mut v, "file-line-5000"));
+    let first = |v: &mut Vcx| {
+        act(&win, v, |ws, _, _| {
+            let shown = state(ws).files.preview.as_ref().unwrap();
+            let mounted = shown.scroll.mounted();
+            let layout = &mounted[0].1;
+            (layout.wrapped_text().to_string(), layout.bounds().top())
+        })
+    };
+    let reading = first(&mut v);
+    assert!(reading.0.contains("Section"));
+    for (addition, label, active) in [(false, "1 / 2", 5000), (true, "2 / 3", 5002)] {
+        if addition {
+            body.insert_str(0, "# Prism before\n# An insertion\n");
+        } else {
+            body.push_str("# Prism after\n");
+        }
+        dir.write("log.md", &body);
+        act(&win, &mut v, |ws, _, cx| {
+            state(ws).files.preview.as_mut().unwrap().stamp = None;
+            preview::check(ws, cx);
+        });
+        settle(&win, &mut v);
+        v.run_until_parked();
+        assert_eq!(first(&mut v), reading, "disk insert={addition}");
+        act(&win, &mut v, |ws, _, _| {
+            let shown = state(ws).files.preview.as_ref().unwrap();
+            let found = &shown.find.as_ref().unwrap().found;
+            assert_eq!(found.counter_label(), label);
+            assert_eq!(found.active_message_index(), Some(active));
+        });
+    }
+    v.simulate_keystrokes("enter");
+    assert!(has(&mut v, "file-line-10002"));
+    v.simulate_keystrokes("shift-enter");
+    assert!(has(&mut v, "file-line-5002"));
 }

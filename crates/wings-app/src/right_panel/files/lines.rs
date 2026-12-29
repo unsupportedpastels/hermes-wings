@@ -32,6 +32,21 @@ pub(super) struct Scroll {
 }
 
 impl Scroll {
+    /// Keep the first visible line and the fraction scrolled past its top.
+    pub(super) fn reread(&self, old: &Doc, next: &Doc) {
+        if old.wraps() && next.wraps() {
+            self.prose.reread(old, next);
+        } else if !old.wraps() && !next.wraps() {
+            let list = self.code.0.borrow();
+            let mut offset = list.base_handle.offset();
+            let line = (-offset.y / px(LINE_PX)).floor() as usize;
+            if let Some(to) = old.moved_line(line, next) {
+                offset.y += px(LINE_PX) * (line as f32 - to as f32);
+                list.base_handle.set_offset(offset);
+            }
+        }
+    }
+
     /// `byte` is an offset in the original line, not the expanded text on screen.
     pub(super) fn reveal(&self, doc: &Doc, line: usize, byte: Option<usize>) {
         if doc.wraps() {

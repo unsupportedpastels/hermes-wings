@@ -128,7 +128,10 @@ pub(super) fn set_mode(ws: &mut Ws, mode: Mode, cx: &mut Cx<'_>) {
     shown.mode = Some(mode);
     match mode {
         Mode::Rendered => (shown.pick, shown.find) = (None, None),
-        Mode::Source => files.export = None,
+        Mode::Source => {
+            files.export = None;
+            super::find::reveal(shown);
+        }
     }
     sync(ws, None, cx);
     cx.notify();

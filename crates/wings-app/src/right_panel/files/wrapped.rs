@@ -238,6 +238,8 @@ struct State {
     delta: Pixels,
     jump: Option<(usize, Option<usize>)>,
     follow_match: bool,
+    // Replacement document id and the new index of the first painted line.
+    relocated: Option<(u64, usize)>,
     dragging: Option<(usize, usize)>,
 }
 
@@ -247,6 +249,19 @@ pub(super) struct Viewport(Rc<RefCell<State>>);
 impl Viewport {
     pub(super) fn top_line(&self) -> Option<usize> {
         self.0.borrow().rows.first().map(|r| r.slice.key.line)
+    }
+
+    pub(super) fn reread(&self, old: &Doc, next: &Doc) {
+        let mut state = self.0.borrow_mut();
+        state.follow_match = false;
+        let line = state
+            .relocated
+            .filter(|(id, _)| *id == old.id())
+            .map(|(_, line)| line)
+            .or_else(|| state.rows.first().map(|row| row.slice.key.line));
+        state.relocated = line
+            .and_then(|i| old.moved_line(i, next))
+            .map(|i| (next.id(), i));
     }
 
     pub(super) fn reveal(&self, line: usize, byte: Option<usize>) {
@@ -263,6 +278,13 @@ impl State {
         };
         let key = row.slice.key;
         if self.id != doc.id() {
+            if let Some((_, line)) = self.relocated.filter(|(id, _)| *id == doc.id()) {
+                return (
+                    Piece { line, ..key },
+                    0,
+                    row.layout.bounds().top() - self.bounds.top(),
+                );
+            }
             let line = key.line.min(doc.count() - 1);
             return (Piece { line, part: 0 }, 0, Pixels::ZERO);
         }
@@ -365,6 +387,7 @@ impl State {
         if self.id != doc.id() {
             self.dragging = None;
         }
+        self.relocated = None;
         self.id = doc.id();
         self.bounds = bounds;
         let mut elements = Vec::new();

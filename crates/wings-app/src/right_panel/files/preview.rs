@@ -253,7 +253,20 @@ impl Shown {
     }
     /// Takes a newly read version of the file.
     fn take(&mut self, read: Loaded) {
-        (self.stamp, self.content) = (read.stamp, content(&self.entry, read.preview));
+        let next = content(&self.entry, read.preview);
+        if let (Some(find), Content::Text { doc: old, .. }, Content::Text { doc, .. }) =
+            (&mut self.find, &self.content, &next)
+        {
+            self.scroll.reread(old, doc);
+            // recompute_lines restores the active hit by line and byte range.
+            let found = std::rc::Rc::make_mut(&mut find.found);
+            if let Some(hit) = found.matches.get_mut(found.active_index)
+                && let Some(line) = old.moved_line(hit.message_index, doc)
+            {
+                hit.message_index = line;
+            }
+        }
+        (self.stamp, self.content) = (read.stamp, next);
         let count = match &self.content {
             Content::Text { doc, .. } => doc.count(),
             _ => 0,

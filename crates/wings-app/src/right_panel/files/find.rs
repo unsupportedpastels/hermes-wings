@@ -100,6 +100,9 @@ pub(crate) fn open(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) -> bool {
             });
         }
     }
+    if let Some(p) = shown(ws) {
+        reveal(p);
+    }
     if let Some(input) = input(ws) {
         input.update(cx, |input, cx| {
             input.select_all();
@@ -132,6 +135,7 @@ fn search(ws: &mut Ws, query: &str, cx: &mut Cx<'_>) {
         Rc::make_mut(&mut find.found).set_query(query);
     }
     refresh(shown);
+    reveal(shown);
     cx.notify();
 }
 
@@ -151,10 +155,9 @@ pub(super) fn refresh(shown: &mut Shown) {
         }),
         _ => found.recompute_lines(0, |_| String::new()),
     }
-    reveal(shown);
 }
 
-fn reveal(shown: &Shown) {
+pub(super) fn reveal(shown: &Shown) {
     if let (Some(find), Content::Text { doc, .. }) = (&shown.find, &shown.content)
         && let Some(hit) = find.found.matches.get(find.found.active_index)
     {
