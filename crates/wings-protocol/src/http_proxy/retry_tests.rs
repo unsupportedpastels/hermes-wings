@@ -61,7 +61,7 @@ fn forward_retries_once_after_oauth_401_refresh() {
     );
     assert!(h0.contains(&bearer("old-tok")) && !h0.contains("stale"));
     assert!(seen[1].head.starts_with("POST /auth/native/refresh "));
-    assert!(seen[2].head.starts_with("POST /api/items "));
+    assert!(seen[2].head.starts_with("POST /api/items?profile=work "));
     assert!(h2.contains(&bearer("new-tok")) && !h2.contains("old-tok"));
     assert!(h2.contains("x-hermes-profile: work\r\n") && seen[2].body == r#"{"item":"retry"}"#);
 }

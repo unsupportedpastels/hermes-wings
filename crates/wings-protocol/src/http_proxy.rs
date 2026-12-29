@@ -21,6 +21,7 @@ mod observed;
 mod pool;
 #[path = "http_proxy_retry.rs"]
 mod retry;
+mod scope;
 #[path = "http_proxy_ticket.rs"]
 mod ticket;
 
@@ -567,10 +568,7 @@ async fn send_request_inner(
         "invalid connection-id header",
     )?;
     let req_extra = headers::prepare_request_headers(&request.extra_headers)?;
-    let query = request.query.as_deref().filter(|q| !q.is_empty());
-    if query.is_some_and(|q| q.chars().any(|c| c.is_control() || matches!(c, '#' | '\\'))) {
-        return Err(ProxyError::InvalidRequest("query contains forbidden byte"));
-    }
+    let query = scope::agent_query(request)?;
     if request.body.len() > max_request_body_bytes(&request.path) {
         return Err(ProxyError::InvalidRequest("request body too large"));
     }
@@ -578,7 +576,7 @@ async fn send_request_inner(
     let mut target = base.clone();
     let prefix = base.path().trim_end_matches('/');
     target.set_path(&format!("{prefix}{}", request.path));
-    target.set_query(query);
+    target.set_query(query.as_deref());
     let same_origin = target.scheme() == base.scheme()
         && target.host() == base.host()
         && target.port_or_known_default() == base.port_or_known_default()
