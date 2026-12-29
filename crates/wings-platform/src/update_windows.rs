@@ -24,7 +24,9 @@ pub fn move_update(from: &Path, to: &Path) -> io::Result<()> {
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
         )
     }
-    .map_err(io::Error::other)
+    // MoveFileEx reports HRESULT_FROM_WIN32(GetLastError()). Wrapping this
+    // as ErrorKind::Other hides sharing violations from the retry loop.
+    .map_err(|err| io::Error::from_raw_os_error(err.code().0 & 0xffff))
 }
 
 pub fn update_recovery(helper: &Path, arm: bool) -> io::Result<()> {

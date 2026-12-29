@@ -62,3 +62,25 @@ fn hard_stop() {
         fs::remove_dir_all(home).unwrap();
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn a_locked_update_preserves_the_retryable_windows_code() {
+    use std::os::windows::fs::OpenOptionsExt;
+    crate::install_test_guards();
+    let home = env::temp_dir().join(format!("locked update {}", std::process::id()));
+    fs::create_dir(&home).unwrap();
+    let source = home.join("locked");
+    let dest = home.join("next");
+    let lock = File::options()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(&source)
+        .unwrap();
+    let err = wings_platform::update_windows::move_update(&source, &dest).unwrap_err();
+    assert!(matches!(err.raw_os_error(), Some(5 | 32 | 33)), "{err:?}");
+    drop(lock);
+    wings_platform::update_windows::move_update(&source, &dest).unwrap();
+    fs::remove_dir_all(home).unwrap();
+}
