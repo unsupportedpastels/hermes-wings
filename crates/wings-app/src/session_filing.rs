@@ -33,44 +33,20 @@ struct Before {
     listed_in: Vec<(String, String, usize)>,
 }
 
-fn resolve_project_fallback_cwd(
-    ws: &WingsWorkspace,
-    profile: &str,
-    project_id: &str,
-) -> Option<String> {
-    let want_prof = norm_profile(profile);
-    let pick = |projects: &[wings_protocol::sidebar_model::PortalProject]| {
-        projects.iter().find(|p| p.id == project_id).and_then(|p| {
-            p.primary_path
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .or_else(|| {
-                    p.folders
-                        .as_deref()?
-                        .iter()
-                        .map(String::as_str)
-                        .map(str::trim)
-                        .find(|s| !s.is_empty())
-                })
-                .map(str::to_owned)
-        })
-    };
-    for (k, projects) in &ws.live.cached_projects {
-        if norm_profile(k) == want_prof
-            && let Some(cwd) = pick(projects)
-        {
-            return Some(cwd);
-        }
-    }
-    if wings_protocol::remote_owner::is_remote(want_prof) {
-        return None;
-    }
-    let mut keys: Vec<&str> = ws.live.cached_projects.keys().map(String::as_str).collect();
-    keys.sort_unstable();
-    keys.into_iter()
-        .filter(|k| !wings_protocol::remote_owner::is_remote(k))
-        .find_map(|k| ws.live.cached_projects.get(k).and_then(|ps| pick(ps)))
+fn folder(project: &wings_protocol::sidebar_model::PortalProject) -> Option<String> {
+    project
+        .primary_path
+        .iter()
+        .chain(project.folders.iter().flatten())
+        .map(|p| p.trim())
+        .find(|p| !p.is_empty())
+        .map(str::to_owned)
+}
+
+// The project id is unique only on its owner. Never borrow another agent's folder.
+fn cached_folder(ws: &WingsWorkspace, mv: &Move) -> Option<String> {
+    let id = mv.project.as_deref()?;
+    super::super::project_crud::local::find(ws, &mv.profile, id).and_then(folder)
 }
 
 /// Shows `mv` in the cached rows. Bucketing follows each row's `project_id`.
@@ -212,9 +188,53 @@ pub(crate) fn file_session(ws: &mut WingsWorkspace, mv: Move, cx: &mut C<'_>) {
                 s::ERRORS_GENERIC_FAILURE.into(),
             ))
         });
+        let current =
+            |ws: &WingsWorkspace| ws.live.connection_generation == gen_id && ws.is_live_mode();
+        let lookup = weak
+            .update(cx, |ws, cx| {
+                let id = mv.project.as_deref()?;
+                if !current(ws)
+                    || !matches!(
+                        res,
+                        Ok(MovePatchOutcome::UpdatedWithoutMembership
+                            | MovePatchOutcome::Unsupported(_))
+                    )
+                    || cached_folder(ws, &mv).is_some()
+                {
+                    return None;
+                }
+                let client = &cx.try_global::<Pcg>()?.0;
+                client.gateway_url()?;
+                let params = json!({"id":id,"profile":mv.profile});
+                Some(cx.update_global::<Pcg, _>(|g, _| {
+                    if wings_protocol::remote_owner::is_remote(&mv.profile) {
+                        g.0.owned_rpc(&mv.profile, "projects.get", params)
+                    } else {
+                        g.0.project_rpc(Some(&mv.profile), "projects.get", params)
+                    }
+                }))
+            })
+            .ok()
+            .flatten();
+        let mut fetched = None;
+        if let Some(reply) = &lookup
+            && let Ok(Ok(value)) = reply.recv().await
+            && let Ok(project) = wings_protocol::sidebar_model::PortalProject::parse_single_result(
+                &value,
+                &mv.profile,
+            )
+            && Some(&project.id) == mv.project.as_ref()
+            && project.profile.as_deref() == Some(mv.profile.as_str())
+        {
+            fetched = folder(&project);
+        }
         let _ = weak.update(cx, |ws, cx| {
-            if ws.live.connection_generation == gen_id && ws.is_live_mode() {
-                settle(ws, &mv, before, res, cx);
+            if current(ws) {
+                let cwd = cached_folder(ws, &mv).or(fetched);
+                settle(ws, &mv, before, res, cwd, cx);
+            }
+            if lookup.is_some() && wings_protocol::remote_owner::is_remote(&mv.profile) {
+                crate::remote_chats::release(cx);
             }
         });
     })
@@ -227,16 +247,12 @@ fn settle(
     mv: &Move,
     before: Before,
     res: Result<MovePatchOutcome, SessionMutationError>,
+    cwd: Option<String>,
     cx: &mut C<'_>,
 ) {
-    let folder = |ws: &WingsWorkspace| {
-        mv.project
-            .as_deref()
-            .and_then(|pid| resolve_project_fallback_cwd(ws, &mv.profile, pid))
-    };
     let reason = match res {
         Ok(MovePatchOutcome::Updated) => return announce(ws, mv, cx),
-        Ok(MovePatchOutcome::UpdatedWithoutMembership) => match folder(ws) {
+        Ok(MovePatchOutcome::UpdatedWithoutMembership) => match cwd {
             None => return announce(ws, mv, cx),
             Some(cwd) => {
                 take_back(ws, mv, before, cx);
@@ -252,7 +268,7 @@ fn settle(
         Ok(MovePatchOutcome::Unsupported(reason)) => {
             take_back(ws, mv, before, cx);
             let toasts = ws.shell.toasts.len();
-            if let Some(cwd) = folder(ws)
+            if let Some(cwd) = cwd
                 && (ws.move_session_workspace(&mv.profile, &mv.session, &cwd, cx)
                     || ws.shell.toasts.len() != toasts)
             {

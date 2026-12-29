@@ -724,3 +724,7 @@ mod fix_tests;
 #[cfg(test)]
 #[path = "session_move_fallback_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sidebar_wire_tests.rs"]
+pub(crate) mod wire;
