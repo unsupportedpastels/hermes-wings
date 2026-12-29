@@ -483,3 +483,30 @@ fn notification_source_is_the_front_chat_even_when_a_peer_last_selected(cx: &mut
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn the_front_chat_asks_before_restoring_an_earlier_prompt(cx: &mut TestAppContext) {
+    let rig = connected(cx, "split-restore");
+    let mut v = gpui::VisualTestContext::from_window(rig.main.into(), cx);
+    let chat = rig
+        .main
+        .read_with(cx, |root, cx| root.front_pane(cx).unwrap())
+        .unwrap();
+    v.update(|w, cx| {
+        chat.update(cx, |ws, cx| {
+            let id = ws.workspace.transcript.messages[0].id.clone();
+            ws.handle_transcript_action_in(
+                wings_transcript::model::TranscriptAction::RestorePrompt(id),
+                w,
+                cx,
+            );
+        });
+    });
+    v.run_until_parked();
+    assert!(
+        v.debug_bounds("confirm-dialog").is_some(),
+        "missing restore confirmation"
+    );
+    press(cx, rig.main, "escape");
+    assert!(v.debug_bounds("confirm-dialog").is_none());
+}

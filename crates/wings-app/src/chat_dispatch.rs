@@ -105,6 +105,7 @@ impl WingsWorkspace {
                     | Ta::OpenMedia(_)
                     | Ta::SaveMedia(_)
                     | Ta::OpenSession(_)
+                    | Ta::RestorePrompt(_)
                     | Ta::StartNewSession
                     | Ta::OpenArtifact { .. }
                     | Ta::OpenReview(_)
