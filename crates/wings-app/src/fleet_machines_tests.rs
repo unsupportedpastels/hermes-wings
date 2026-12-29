@@ -385,7 +385,7 @@ fn requests_with_three_machines(cx: &mut TestAppContext) {
             asked,
             [
                 "/api/profiles",
-                "/api/profiles?include_sessions=true",
+                "/api/profiles?include_sessions=true&profile=default",
                 "/api/status"
             ],
             "opening the app reads each open machine's roster once"

@@ -202,7 +202,7 @@ fn c_bui_select_and_spawn_perform_zero_caller_thread_token_loads() {
     // Preloaded token reaches the remote endpoint with zero fallback store reads.
     let body = r#"{"install_id":"inst-t","profiles":[{"name":"default","canonical_session":{"id":"r1"}}]}"#;
     let (url, saw_auth, srv) = mock(vec![(
-        "GET /api/profiles?include_sessions=true ",
+        "GET /api/profiles?include_sessions=true&profile=default ",
         "200 OK",
         body,
     )]);

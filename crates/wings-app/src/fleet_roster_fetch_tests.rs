@@ -400,12 +400,12 @@ fn hydrate_targets_timeout_and_install_id_mismatch_keep_other_peers() {
     let ok_body = r#"{"install_id":"inst-ok","profiles":[{"name":"default","canonical_session":{"id":"r-ok"}}]}"#;
     let bad_body = r#"{"install_id":"inst-wrong","profiles":[{"name":"default","canonical_session":{"id":"r-bad"}}]}"#;
     let (u_ok, _, h_ok) = mock(vec![(
-        "GET /api/profiles?include_sessions=true ",
+        "GET /api/profiles?include_sessions=true&profile=default ",
         "200 OK",
         ok_body,
     )]);
     let (u_bad, _, h_bad) = mock(vec![(
-        "GET /api/profiles?include_sessions=true ",
+        "GET /api/profiles?include_sessions=true&profile=default ",
         "200 OK",
         bad_body,
     )]);

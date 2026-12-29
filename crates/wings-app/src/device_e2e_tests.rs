@@ -16,7 +16,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use wings_protocol::api::{Command, Connection, Event};
-use wings_webview::embed::PortalUpstream;
+use wings_webview::embed::{PortalUpstream, UpstreamError};
 
 const URL: &str = "https://gateway.invalid";
 
@@ -311,18 +311,22 @@ fn renames_deletions_and_listings_reach_the_answers() {
     settle(&own, &[]);
     drop(own);
 
-    // Through the door pages and plugins use. Nobody answers, and whose agent it was is unknown.
+    // Through the door pages and plugins use. No answer comes.
     let second = dir(2);
     let own = broker(&second);
     settle(&own, &work);
     let connection = Connection {
-        url: "http://127.0.0.1:9".into(),
+        url: URL.into(),
         token: "synthetic".into(),
         ..Default::default()
     };
     let (tx, _rx) = unbounded_channel();
     let upstream = crate::upstream::GatewayPortalUpstream::connected(connection, tx);
     let header = [("X-Hermes-Connection-Id".to_owned(), "nobody".to_owned())];
-    let _ = upstream.api_request("DELETE", path, None, &header, b"");
+    let sent = upstream.api_request("DELETE", path, None, &header, b"");
+    assert!(matches!(sent, Err(UpstreamError::InvalidRequest(_))));
+    assert_eq!(answers(&own), work, "an unknown machine is asked nothing");
+    // Fails before anything is dialed.
+    let _ = upstream.api_request("DELETE", path, Some("#"), &[], b"");
     settle(&own, &[]);
 }
