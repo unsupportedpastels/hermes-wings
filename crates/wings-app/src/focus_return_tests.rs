@@ -1,5 +1,5 @@
 //! Mounted focus-return audit & regression tests across all entries in
-//! `menu_gate::WORKSPACE_SURFACES` (55) and `menu_gate::WINDOW_SURFACES` (3),
+//! `menu_gate::WORKSPACE_SURFACES` (57) and `menu_gate::WINDOW_SURFACES` (3),
 //! plus nested overlays, gone openers, no focus stealing on cross-field click,
 //! background windows, and approval-card Enter/Escape reachability.
 
@@ -480,5 +480,5 @@ fn focus_return_audit_part1(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn focus_return_audit_part2(cx: &mut TestAppContext) {
-    matrix::run_full_audit(cx, 29..59);
+    matrix::run_full_audit(cx, 29..60);
 }

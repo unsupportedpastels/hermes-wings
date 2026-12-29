@@ -48,22 +48,32 @@ pub(super) fn open(e: &MouseDownEvent, w: &mut Window, cx: &mut App) {
             return;
         };
         let (epoch, binding) = (c.pane_connection_epoch(tab), tab.binding);
-        let focus = cx.focus_handle();
-        let menu = Menu {
-            anchor,
-            generation: ws.live.connection_generation,
-            epoch,
-            binding,
-            position: e.position,
-            selection: None,
-            focus: focus.clone(),
-            prior: w.focused(cx),
-        };
-        ws.live.split_menu = Some(Box::new(menu));
-        w.focus(&focus, cx);
+        present(ws, e.position, (anchor, epoch, binding), w, cx);
         cx.stop_propagation();
-        cx.notify();
     });
+}
+
+pub(crate) fn present(
+    ws: &mut Ws,
+    position: Point<Pixels>,
+    (anchor, epoch, binding): (u64, u128, u64),
+    w: &mut Window,
+    cx: &mut Context<Ws>,
+) {
+    let focus = cx.focus_handle();
+    let menu = Menu {
+        anchor,
+        generation: ws.live.connection_generation,
+        epoch,
+        binding,
+        position,
+        selection: None,
+        focus: focus.clone(),
+        prior: w.focused(cx),
+    };
+    ws.live.split_menu = Some(Box::new(menu));
+    w.focus(&focus, cx);
+    cx.notify();
 }
 
 fn close(ws: &mut Ws, w: &mut Window, cx: &mut Context<Ws>) -> Option<Box<Menu>> {

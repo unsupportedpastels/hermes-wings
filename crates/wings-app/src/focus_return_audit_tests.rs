@@ -121,7 +121,7 @@ pub(in super::super) fn run_full_audit(cx: &mut TestAppContext, range: std::ops:
         reg, listed,
         "ALL_REGISTRY_NAMES drifted from menu_gate tables"
     );
-    assert_eq!(reg.len(), 59, "expected 56 workspace + 3 window entries");
+    assert_eq!(reg.len(), 60, "expected 57 workspace + 3 window entries");
 
     let mut fails = Vec::new();
     let mut tested = 0usize;

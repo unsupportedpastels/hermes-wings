@@ -1,4 +1,4 @@
-//! Matrix helpers and exhaustive audit covering every entry in `WORKSPACE_SURFACES` (55)
+//! Matrix helpers and exhaustive audit covering every entry in `WORKSPACE_SURFACES` (57)
 //! and `WINDOW_SURFACES` (3).
 
 use std::cell::Cell;
@@ -43,7 +43,7 @@ use crate::workspace_actions::session_actions::image_lightbox;
 use crate::workspace_mutations::group_chat_glue as gc;
 pub(super) use audit::{close_surface, run_full_audit};
 
-/// All 59 registry names (`WORKSPACE_SURFACES` + `WINDOW_SURFACES`).
+/// All 60 registry names (`WORKSPACE_SURFACES` + `WINDOW_SURFACES`).
 pub(super) const ALL_REGISTRY_NAMES: &[&str] = &[
     "composer.open_menu",
     "composer.open_menu_non_voice",
@@ -65,6 +65,7 @@ pub(super) const ALL_REGISTRY_NAMES: &[&str] = &[
     "shell.chip_menu",
     "shell.context_usage_panel",
     "shell.tab_menu",
+    "sidebar.new_split",
     "shell.tab_context_menu",
     "shell.tab_chat",
     "shell.empty_menu",
@@ -371,6 +372,11 @@ pub(super) fn open_surface(rig: &mut FrRig, name: &str, origin: Origin) -> bool 
             rig.with(|ws, _, cx| {
                 ws.shell.context_usage_panel = Some((260.0, 220.0));
                 cx.notify();
+            });
+        }
+        "sidebar.new_split" => {
+            rig.with(|ws, w, cx| {
+                crate::window_tabs::splits::entry::menu::present(ws, at, (u64::MAX, 0, 0), w, cx);
             });
         }
         "shell.tab_menu" => {
