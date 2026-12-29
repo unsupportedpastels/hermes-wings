@@ -80,8 +80,11 @@ jobs:
       - name: Audit lockfile (cargo-audit)
         run: cargo audit
 
+  # Commits on main are checked on a maintainer's Mac instead, which reports the commit status
+  # "macOS (maintainer machine)". See "Checks on macOS" in README.md.
   macos:
     name: macOS
+    if: github.event_name != 'push'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -95,35 +98,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: tools/ci-macos.sh fmt
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+        run: tools/ci-macos.sh clippy
 
       - name: Build workspace docs
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-        run: cargo doc --workspace --no-deps --locked
+        run: tools/ci-macos.sh docs
 
-      # Some tests hold many local connections at once; macOS allows 256 open files by default.
       - name: Test library crates
         timeout-minutes: 20
-        run: |
-          ulimit -Sn 2048
-          cargo test --workspace --exclude wings-app --locked --no-fail-fast
+        run: tools/ci-macos.sh lib-tests
 
       - name: Build release binary
-        run: cargo build --release -p wings-app --locked
+        run: tools/ci-macos.sh build
 
       - name: Smoke-check startup
         timeout-minutes: 3
-        run: |
-          iso="$(mktemp -d)"
-          trap 'rm -rf "$iso"' EXIT
-          mkdir -p "$iso/home" "$iso/tmp"
-          HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup
-          HOME="$iso/home" TMPDIR="$iso/tmp" ./target/release/hermes-wings --check-startup \
-            --fixture fixtures/golden-state.json --state transcript-rich-dark
+        run: tools/ci-macos.sh smoke
 
   windows:
     name: Windows
@@ -479,28 +471,17 @@ jobs:
 
   # The wings-app tests run one at a time: they share process-wide state, and GPUI's test
   # scheduler fails a test when work of another one reaches it. That takes about half an hour,
-  # so three jobs share them. Part 2 skips what part 1 selects, and part 3 runs all the rest,
-  # so every test runs exactly once and a new test needs no change here.
+  # so three jobs share them. tools/app-test-part.sh says which tests are in which part.
+  # macOS takes part in pull requests and manual runs only, like the job above.
   app-tests:
-    name: App tests (${{ matrix.os }}, part ${{ matrix.part.number }} of 3)
+    name: App tests (${{ matrix.os }}, part ${{ matrix.part }} of 3)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-24.04]
-        part:
-          - number: 1
-            tests: >-
-              menu_gate:: approval_glue:: right_panel::
-          - number: 2
-            tests: >-
-              workspace:: live_client:: live_project::
-              --skip menu_gate:: --skip approval_glue:: --skip right_panel::
-          - number: 3
-            tests: >-
-              --skip menu_gate:: --skip approval_glue:: --skip right_panel::
-              --skip workspace:: --skip live_client:: --skip live_project::
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest", "ubuntu-24.04"]' || '["macos-15", "windows-latest", "ubuntu-24.04"]') }}
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
 
@@ -532,6 +513,20 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Select the tests of this part
+        id: part
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          tests="$(bash tools/app-test-part.sh ${{ matrix.part }})"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+
       - name: Test wings-app
+        if: runner.os != 'macOS'
         timeout-minutes: 30
-        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1 ${{ matrix.part.tests }}
+        run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1 ${{ steps.part.outputs.tests }}
+
+      - name: Test wings-app on macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 30
+        run: tools/ci-macos.sh app-tests-${{ matrix.part }}

@@ -95,7 +95,7 @@ If a step fails, the script prints the reason. For a build failure, look for the
 
 Wings is early software (`0.1.0`).
 
-- **Continuous integration (CI):** `.github/workflows/ci.yml` runs formatting, Clippy, rustdoc, workspace tests, release builds, and headless `--check-startup` smoke checks on macOS (`macos-15`), Windows (`windows-latest`), and Linux (`ubuntu-24.04`), plus static gates, Python and Node tooling checks, `cargo-deny`, and `cargo-audit` on `ubuntu-latest`.
+- **Continuous integration (CI):** `.github/workflows/ci.yml` runs formatting, Clippy, rustdoc, workspace tests, release builds, and headless `--check-startup` smoke checks on macOS (`macos-15`), Windows (`windows-latest`), and Linux (`ubuntu-24.04`), plus static gates, Python and Node tooling checks, `cargo-deny`, and `cargo-audit` on `ubuntu-latest`. The macOS jobs run for pull requests and manual runs; see [Checks on macOS](#checks-on-macos) for commits on `main`.
 - **Webview backends:**
   - **macOS:** `WKWebView` attached via `gpui::NativeView`.
   - **Windows:** Microsoft Edge `WebView2` hosted in a child `HWND` (loader linked statically on Microsoft Visual C++, MSVC).
@@ -142,6 +142,10 @@ tools/mac-build-wings.sh --release --locked      # build target/mac-build/out/He
 ```
 
 Without Node.js, `--test` uses the bundled helper from `--helper-bin` or `--template-dir`, or names the tests it skips. Run `tools/mac-build-wings.sh --help` for details.
+
+### Checks on macOS
+
+`tools/ci-macos.sh` holds every macOS check, one step per call (`tools/ci-macos.sh --help` lists them), and the CI workflow calls the same script. GitHub's own macOS runners check pull requests and manually started runs. For commits on `main`, the same steps run on a maintainer's machine after the push, and the result appears on the commit as the status **macOS (maintainer machine)**. GitHub cannot start anything on that machine, and it never runs code from an open pull request.
 
 ### Linux (Ubuntu 24.04)
 
