@@ -692,8 +692,16 @@ pub(crate) fn dismiss_chat_popup(ws: &Ws, cx: &mut Context<Ws>) -> bool {
     if !any_workspace_popup_open(pane.read(cx)) {
         return false;
     }
-    ws.on_front(cx, |chat, cx| chat.dismiss_transient_overlays(cx))
-        .unwrap_or(false)
+    ws.on_front(cx, |chat, cx| {
+        // The approval key handler yields to sidebar search. Dismiss the
+        // open choice list before clearing that search, without deciding.
+        if chat.workspace.transcript.approval_ui.menu.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        chat.dismiss_transient_overlays(cx)
+    })
+    .unwrap_or(false)
 }
 
 /// Dismisses window-scoped leaf-crate pickers (reaction picker and New chat agent picker).

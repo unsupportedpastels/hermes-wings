@@ -379,6 +379,7 @@ pub struct ShellFrame {
     landing: bool,
     toast_floor_height: Option<f32>,
     toasts_hidden: bool,
+    group_headers: bool,
     command_input: Option<AnyElement>,
     tab_list_input: Option<AnyElement>,
     mask_corners: wings_ui::backdrop::corners::CornerSet,
@@ -405,10 +406,18 @@ impl ShellFrame {
             landing: false,
             toast_floor_height: None,
             toasts_hidden: false,
+            group_headers: false,
             command_input: None,
             tab_list_input: None,
             mask_corners: wings_ui::backdrop::corners::CornerSet::NONE,
         }
+    }
+
+    /// Each chat group supplies its own strip, but the window still owns
+    /// tab menus and their dismiss backdrops.
+    pub fn with_group_headers(mut self) -> Self {
+        self.group_headers = true;
+        self
     }
 
     /// Repaints the selected outer corner spandrels of `portal-workspace-frame` after its
@@ -606,11 +615,13 @@ impl ShellFrame {
         // Pages have no header of their own here, so the window buttons get a band above.
         let page_band = state.window_controls && !show_tab_bar && !has_end;
         center = center.when(page_band, |el| el.child(window_controls_band()));
-        center = center.bg(center_bg).when(show_tab_bar, |el| {
-            // Desktop opens no menu on the strip's own space.
-            let strip = render_tab_bar_beside(state, has_end, theme, on_action);
-            el.child(strip.on_mouse_down(gpui::MouseButton::Right, stop_mouse_down))
-        });
+        center = center
+            .bg(center_bg)
+            .when(show_tab_bar && !self.group_headers, |el| {
+                // Desktop opens no menu on the strip's own space.
+                let strip = render_tab_bar_beside(state, has_end, theme, on_action);
+                el.child(strip.on_mouse_down(gpui::MouseButton::Right, stop_mouse_down))
+            });
         let (inset_shadows, outer_shadows): (Vec<_>, Vec<_>) =
             theme.shadow_workspace().into_iter().partition(|s| s.inset);
         // Below the rail breakpoint the chat runs to the viewport edges. Only

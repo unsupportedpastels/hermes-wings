@@ -242,3 +242,27 @@ fn a_confirmation_on_either_side_owns_window_shortcuts(cx: &mut TestAppContext) 
         assert!(!open(cx));
     }
 }
+
+#[gpui::test]
+fn group_headers_still_show_the_tab_menu_and_dismiss_it_on_outside_click(cx: &mut TestAppContext) {
+    let rig = connected(cx, "group-header-menu");
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let none = Modifiers::none();
+    for name in ["portal-tab-a", "portal-tab-b"] {
+        let p = v.debug_bounds(name).unwrap().center();
+        v.simulate_mouse_move(p, None, none);
+        v.simulate_mouse_down(p, MouseButton::Right, none);
+        v.simulate_mouse_up(p, MouseButton::Right, none);
+        v.run_until_parked();
+        rig.main
+            .read_with(cx, |ws, _| assert!(ws.shell.tab_context_menu.is_some()))
+            .unwrap();
+        assert!(v.debug_bounds("portal-tab-context-menu").is_some());
+        let outside = gpui::point(gpui::px(6.), gpui::px(6.));
+        v.simulate_click(outside, none);
+        v.run_until_parked();
+        rig.main
+            .read_with(cx, |ws, _| assert!(ws.shell.tab_context_menu.is_none()))
+            .unwrap();
+    }
+}

@@ -597,12 +597,9 @@ impl Render for WingsWorkspace {
                     && !gc::has_active_room(self)
                     && !self.show_connect()
                 {
-                    let mut shell = self.shell.clone();
-                    shell.show_tab_bar = false;
-                    sf.build(&shell, center, &theme, &sh)
-                } else {
-                    sf.build(&self.shell, center, &theme, &sh)
+                    sf = sf.with_group_headers();
                 }
+                sf.build(&self.shell, center, &theme, &sh)
             } else {
                 let dest = self.shell.active_nav;
                 let secondary = self
