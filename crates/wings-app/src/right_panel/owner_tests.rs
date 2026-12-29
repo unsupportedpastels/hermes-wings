@@ -224,3 +224,130 @@ fn a_view_of_another_chat_names_no_account(cx: &mut TestAppContext) {
         ws.workspace.active_session_id = Some("s1".into());
     });
 }
+
+fn front(win: &Win, vcx: &mut Vcx) -> (Vec<Tool>, Option<Tool>) {
+    act(win, vcx, |ws, _, _| {
+        let panel = state(ws);
+        (panel.tabs().to_vec(), panel.front())
+    })
+}
+
+/// A window whose reply delivered `a.md` and, further down, `b.md`.
+fn delivered(cx: &mut TestAppContext, gateway: &Gateway, dir: &Dir) -> (Win, Vcx) {
+    for name in ["a.md", "b.md", "mine.txt"] {
+        dir.write(name, format!("{name}\n"));
+    }
+    let (win, mut vcx) = open_window(cx, gateway, &dir.str());
+    act(&win, &mut vcx, |ws, _, _| {
+        let id = ws.workspace.connection_id.clone();
+        ws.workspace.sidebar.cloud_connections.insert(id);
+    });
+    (win, vcx)
+}
+
+fn show(win: &Win, vcx: &mut Vcx, dir: &Dir, name: &str) {
+    reply(win, vcx, &[], &[&dir.path(name)]);
+}
+
+#[gpui::test]
+fn hide_closes_the_tool_only_when_the_card_opened_it(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let (win, mut vcx) = delivered(cx, &gateway, &dir);
+    show(&win, &mut vcx, &dir, "a.md");
+    click(&mut vcx, "filecard-open");
+    settle(&win, &mut vcx);
+    click(&mut vcx, "filecard-hide");
+    assert_eq!(front(&win, &mut vcx), (vec![], None));
+
+    // Another tool was in front, with Files not open.
+    act(&win, &mut vcx, |ws, w, cx| open(ws, Tool::Review, w, cx));
+    click(&mut vcx, "filecard-open");
+    settle(&win, &mut vcx);
+    click(&mut vcx, "filecard-hide");
+    let review = (vec![Tool::Review], Some(Tool::Review));
+    assert_eq!(front(&win, &mut vcx), review);
+}
+
+#[gpui::test]
+fn hide_brings_back_the_tree_or_the_file_open_before(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let (win, mut vcx) = delivered(cx, &gateway, &dir);
+    let files = (vec![Tool::Files], Some(Tool::Files));
+    act(&win, &mut vcx, |ws, w, cx| open(ws, Tool::Files, w, cx));
+    settle(&win, &mut vcx);
+    show(&win, &mut vcx, &dir, "a.md");
+    click(&mut vcx, "filecard-open");
+    settle(&win, &mut vcx);
+    click(&mut vcx, "filecard-hide");
+    assert_eq!(front(&win, &mut vcx), files);
+    assert_eq!(preview(&win, &mut vcx), "none");
+
+    // The person's own file, then two delivered ones over it.
+    let mine = files::api::Entry {
+        name: "mine.txt".into(),
+        path: dir.path("mine.txt"),
+        is_dir: false,
+    };
+    act(&win, &mut vcx, |ws, _, cx| {
+        files::open_preview(ws, mine, cx);
+    });
+    for name in ["a.md", "b.md"] {
+        show(&win, &mut vcx, &dir, name);
+        click(&mut vcx, "filecard-open");
+        settle(&win, &mut vcx);
+    }
+    for (card, left) in [("b.md", "a.md"), ("a.md", "mine.txt")] {
+        show(&win, &mut vcx, &dir, card);
+        click(&mut vcx, "filecard-hide");
+        settle(&win, &mut vcx);
+        assert_eq!(front(&win, &mut vcx), files);
+        let shown = format!("text:{}", dir.path(left));
+        assert_eq!(preview(&win, &mut vcx), shown);
+    }
+    // Hide of a card whose file the person opened in the tree closes the file, not the tool.
+    show(&win, &mut vcx, &dir, "mine.txt");
+    click(&mut vcx, "filecard-hide");
+    assert_eq!(front(&win, &mut vcx), files);
+    assert_eq!(preview(&win, &mut vcx), "none");
+}
+
+#[gpui::test]
+fn hide_keeps_files_behind_the_tool_that_was_in_front(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let (win, mut vcx) = delivered(cx, &gateway, &dir);
+    act(&win, &mut vcx, |ws, w, cx| {
+        open(ws, Tool::Files, w, cx);
+        open(ws, Tool::Review, w, cx);
+    });
+    settle(&win, &mut vcx);
+    let before = front(&win, &mut vcx);
+    show(&win, &mut vcx, &dir, "a.md");
+    click(&mut vcx, "filecard-open");
+    settle(&win, &mut vcx);
+    assert_eq!(front(&win, &mut vcx).1, Some(Tool::Files));
+    click(&mut vcx, "filecard-hide");
+    assert_eq!(front(&win, &mut vcx), before);
+}
+
+#[gpui::test]
+fn hide_asks_before_edits_are_lost(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let (win, mut vcx) = delivered(cx, &gateway, &dir);
+    show(&win, &mut vcx, &dir, "a.md");
+    click(&mut vcx, "filecard-open");
+    settle(&win, &mut vcx);
+    click(&mut vcx, "file-preview-edit");
+    vcx.simulate_input("x");
+    let editing = |vcx: &mut Vcx| has(vcx, "file-edit-dirty");
+    click(&mut vcx, "filecard-hide");
+    click(&mut vcx, "tool-confirm-cancel");
+    assert!(editing(&mut vcx));
+    click(&mut vcx, "filecard-hide");
+    click(&mut vcx, "tool-confirm-accept");
+    settle(&win, &mut vcx);
+    assert_eq!(front(&win, &mut vcx), (vec![], None));
+    assert_eq!(
+        std::fs::read_to_string(dir.0.join("a.md")).unwrap(),
+        "a.md\n"
+    );
+}

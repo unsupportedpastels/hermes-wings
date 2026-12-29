@@ -23,6 +23,16 @@ pub(super) struct Target {
     entry: Entry,
 }
 
+/// A file shown from its card, and what Hide goes back to.
+#[derive(Clone)]
+pub(super) struct Delivery {
+    target: Target,
+    /// Whether the Files tab was open, the tool in front and the one a hidden panel would show.
+    before: (bool, Option<Tool>, Option<Tool>),
+    /// The files it covers, the latest last; those of a card with their target.
+    under: Vec<(Entry, Option<Target>)>,
+}
+
 fn resolve(raw: &str, cwd: Option<&str>) -> Option<String> {
     let mut path = raw.trim();
     // A source location may end in :line or :line:column. Never trim a drive letter.
@@ -181,7 +191,21 @@ impl Target {
                 cx,
             );
         }
+        panel::follow_scope(ws, cx);
+        let tools = &ws.browser_pane.tools;
+        let had = tools.tabs().contains(&Tool::Files);
+        let mut before = (had, tools.front(), tools.resume);
         panel::open(ws, Tool::Files, w, cx);
+        let mut under = Vec::new();
+        let files = &panel::state(ws).files;
+        if let Some(shown) = files.preview.as_ref().filter(|p| had && !p.draft) {
+            if let Some(delivery) = &shown.delivery {
+                (before, under) = (delivery.before, delivery.under.clone());
+            }
+            under.retain(|(e, _)| e.path != self.entry.path && e.path != shown.entry.path);
+            let target = shown.delivery.as_ref().map(|d| d.target.clone());
+            under.push((shown.entry.clone(), target));
+        }
         if !ws.shell.narrow.is_wide() {
             ws.shell.narrow.pin(wings_shell::narrow::Side::Right);
         }
@@ -190,8 +214,51 @@ impl Target {
             && shown.entry == self.entry
             && !shown.draft
         {
-            shown.delivery = Some(self);
+            shown.delivery = Some(Delivery {
+                target: self,
+                before,
+                under,
+            });
         }
+    }
+}
+
+/// Closes the file on screen and brings back what its card covered. Edits are asked about first.
+pub(super) fn hide(ws: &mut Ws, w: &mut Window, cx: &mut Cx<'_>) {
+    if super::edit::is_dirty(ws) {
+        return super::edit::leave(ws, super::edit::Leave::Delivery, cx);
+    }
+    let files = &mut panel::state(ws).files;
+    let Some(mut delivery) = files.preview.as_mut().and_then(|p| p.delivery.take()) else {
+        // Opened in the tree, which stays.
+        return super::preview::close(ws, cx);
+    };
+    if let Some((entry, target)) = delivery.under.pop() {
+        files.selected = Some(entry.path.clone());
+        super::preview::show(ws, entry, cx);
+        if let Some(target) = target {
+            delivery.target = target;
+            if let Some(shown) = panel::state(ws).files.preview.as_mut() {
+                shown.delivery = Some(delivery);
+            }
+            return;
+        }
+    } else if delivery.before.0 {
+        super::preview::close(ws, cx);
+    }
+    let (had, front, resume) = delivery.before;
+    let covering = ws.browser_pane.tools.front() == Some(Tool::Files);
+    if !had {
+        panel::close(ws, Tool::Files, w, cx);
+    }
+    if covering && front != Some(Tool::Files) {
+        let layout = &mut panel::state(ws).layout;
+        layout.front = front.filter(|t| layout.tabs.contains(t));
+        let resume = resume.filter(|t| layout.tabs.contains(t));
+        panel::state(ws).resume = resume;
+        ws.restore_root_focus(Some(w), cx);
+        panel::remember(ws, cx);
+        cx.notify();
     }
 }
 
@@ -199,7 +266,8 @@ pub(super) fn retire(ws: &mut Ws, cx: &App) {
     let Some(shown) = ws.browser_pane.tools.files.preview.as_ref() else {
         return;
     };
-    let Some(target) = shown.delivery.as_ref().filter(|_| !shown.holds_edits()) else {
+    let delivery = shown.delivery.as_ref().filter(|_| !shown.holds_edits());
+    let Some(target) = delivery.map(|d| &d.target) else {
         return;
     };
     let loading = matches!(shown.content, Content::Loading);
@@ -367,7 +435,7 @@ impl RenderOnce for Card {
                             _ => save::download(ws, target.clone(), ui.clone(), w, cx),
                         }
                     } else if hide && target.shown(ws).is_some() {
-                        panel::close(ws, Tool::Files, w, cx);
+                        self::hide(ws, w, cx);
                     } else if local == Some(Local::Missing) {
                         warn(
                             ws,

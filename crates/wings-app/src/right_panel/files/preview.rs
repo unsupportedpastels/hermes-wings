@@ -45,7 +45,7 @@ pub(super) enum Content {
 /// The previewed file.
 pub(in super::super) struct Shown {
     pub(super) entry: Entry,
-    pub(super) delivery: Option<super::card::Target>,
+    pub(super) delivery: Option<super::card::Delivery>,
     pub(super) content: Content,
     /// Attached to the message being written, so the workspace does not have it.
     pub(super) draft: bool,

@@ -65,6 +65,8 @@ pub(crate) enum Leave {
     File(Entry),
     /// To a place in the tree.
     Tree(String),
+    /// Hides a file opened from its card.
+    Delivery,
 }
 
 /// How a save ended.
@@ -198,6 +200,7 @@ pub(crate) fn drop_edits(ws: &mut Ws, to: Leave, cx: &mut Cx<'_>) {
         }),
         Leave::File(entry) => super::open_preview(ws, entry, cx),
         Leave::Tree(path) => super::show_in_tree(ws, &path, cx),
+        Leave::Delivery => in_window(cx, super::card::hide),
     }
 }
 
