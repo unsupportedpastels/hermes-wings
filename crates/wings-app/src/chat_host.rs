@@ -90,14 +90,22 @@ impl Ws {
         let host = self.live.splits.as_ref()?.host.as_ref()?;
         Some(host.slots.get(&self.front_chat()?)?.chat.entity_id())
     }
+    /// During reconnect a split is still on screen but its editor may be
+    /// retired. A missing editor is not permission to use the flat input.
+    pub(crate) fn showing_split(&self) -> bool {
+        self.live
+            .splits
+            .as_ref()
+            .is_some_and(|layout| layout.host.is_some())
+            && self.shell.active_nav.is_native()
+            && !crate::workspace_mutations::group_chat_glue::has_active_room(self)
+            && !self.show_connect()
+    }
     pub(crate) fn front_pane(&self, cx: &App) -> Option<Entity<Ws>> {
-        let host = self.live.splits.as_ref()?.host.as_ref()?;
-        if !self.shell.active_nav.is_native()
-            || crate::workspace_mutations::group_chat_glue::has_active_room(self)
-            || self.show_connect()
-        {
+        if !self.showing_split() {
             return None;
         }
+        let host = self.live.splits.as_ref()?.host.as_ref()?;
         let slot = host.slots.get(&self.front_chat()?)?;
         slot.owner
             .current(self.live.connection_generation, cx)

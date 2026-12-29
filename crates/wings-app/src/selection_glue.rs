@@ -69,7 +69,13 @@ fn on_paste_action(
     window: &mut Window,
     cx: &mut Context<WingsWorkspace>,
 ) {
-    if !composer_focus::try_paste(ws, window, cx) {
+    let handled = if ws.showing_split() {
+        composer_focus::surface_allows(ws, window, cx, false)
+            && ws.on_front(cx, |chat, cx| composer_focus::try_paste(chat, window, cx)) == Some(true)
+    } else {
+        composer_focus::try_paste(ws, window, cx)
+    };
+    if !handled {
         cx.propagate();
     }
 }
@@ -104,6 +110,11 @@ pub(crate) fn try_copy_shortcut(
 ) -> bool {
     if file_find::copy(ws, window, cx) || panel_sel::copy(ws, window, cx) {
         return true;
+    }
+    if ws.showing_split() {
+        return !ws.workspace.sidebar.search_focused
+            && !crate::menu_gate::any_blocking_surface(ws, window, cx)
+            && ws.on_front(cx, |chat, cx| try_copy_shortcut(chat, window, cx)) == Some(true);
     }
     if gc::has_active_room(ws) {
         if !can_handle_selection_key(ws, window, cx, true) {
@@ -142,6 +153,11 @@ pub(crate) fn try_select_all_shortcut(
 ) -> bool {
     if file_find::select_all(ws, window, cx) || panel_sel::select_all(ws, window, cx) {
         return true;
+    }
+    if ws.showing_split() {
+        return !ws.workspace.sidebar.search_focused
+            && !crate::menu_gate::any_blocking_surface(ws, window, cx)
+            && ws.on_front(cx, |chat, cx| try_select_all_shortcut(chat, window, cx)) == Some(true);
     }
     if gc::has_active_room(ws) {
         if !can_handle_selection_key(ws, window, cx, true) {

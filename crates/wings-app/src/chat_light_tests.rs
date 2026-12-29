@@ -783,3 +783,6 @@ fn speech_arriving_during_composition_preserves_the_marked_text_and_does_not_sen
         assert!(!matches!(cmd,Command::Rpc{method,..} if method=="prompt.submit"));
     }
 }
+
+#[path = "chat_edit_menu_tests.rs"]
+mod edit_menu;
