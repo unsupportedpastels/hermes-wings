@@ -6,6 +6,8 @@ Design tokens, icons, copy strings, and protocol metadata are pinned to Hermes D
 
 ## Install
 
+### Mac
+
 **For Macs with Apple silicon and macOS 27.** This downloads and builds everything, then puts `Hermes Wings.app` in your Applications folder:
 
 ```bash
@@ -22,16 +24,38 @@ Then open **Hermes Wings**. It asks for the address of your Hermes and signs you
 
 - **Update:** quit Hermes Wings, then run `git pull && ./tools/install.sh` in the same folder. Your settings stay. If the new app fails its startup check, the old one stays in place.
 - **Uninstall:** delete `Hermes Wings.app`. To remove its settings too, delete `~/Library/Application Support/hermes-wings` and the `hermes-wings` entries in Keychain Access.
-- **Windows:** there is a [build script](#windows), but the result has had little testing.
-- **Linux:** it builds, but opens no window yet.
+
+### Windows 11
+
+**For Windows 11 on x64.** In PowerShell:
+
+```powershell
+git clone https://github.com/unsupportedpastels/hermes-wings.git
+cd hermes-wings
+powershell -ExecutionPolicy Bypass -File tools\install.ps1
+```
+
+You need Git, Microsoft's C++ build tools, Rust `1.100.1` and 6 GB of free disk space. If `git` is missing, run `winget install --id Git.Git -e --source winget` first and open a new PowerShell window. The script checks for everything else. If something is missing, it prints the command that gets it and stops without changing anything.
+
+It downloads about 530 MB and took about 7 minutes on an 8-core computer. The script itself needs no administrator rights. Then open **Hermes Wings** from the Start menu and connect it to your Hermes, as on the Mac.
+
+- **Update:** quit Hermes Wings, then run `git pull` and the last command again. Your settings stay.
+- **Uninstall:** delete `%LOCALAPPDATA%\Programs\Hermes Wings` and the Start menu entry. To remove its settings too, delete `%APPDATA%\hermes-wings` and the `hermes-wings` entries in Credential Manager.
+
+Windows support is more recent than the Mac version and has had less testing.
+
+### Linux
+
+It builds, but opens no window yet.
 
 ### Installing with an agent
 
-Tell your agent: *"Install https://github.com/unsupportedpastels/hermes-wings on my Mac."*
+Tell your agent: *"Install https://github.com/unsupportedpastels/hermes-wings on this computer."*
 
 Agents, follow these steps:
 
-1. Check that this is a Mac with Apple silicon and macOS 27 or newer (`uname -sm` prints `Darwin arm64`, `sw_vers -productVersion` starts with `27` or higher). On an Intel Mac or an older macOS, say that it is not supported and stop. On Windows or Linux, tell the user what the list above says and stop.
+1. Check the system. On a Mac it must be Apple silicon with macOS 27 or newer (`uname -sm` prints `Darwin arm64`, `sw_vers -productVersion` starts with `27` or higher). On Windows it must be Windows 11 on x64. On anything else, say that it is not supported yet and stop.
+   **On Windows,** use `powershell -ExecutionPolicy Bypass -File tools\install.ps1` wherever the steps say `./tools/install.sh`, and `-DryRun` instead of `--dry-run`. Skip `xcode-select`; if `git` is missing, show the user the `winget` command above.
 2. Run `xcode-select -p`. If it fails, `git` does not work yet: ask the user to install Xcode from the App Store and open it once, then continue.
 3. Clone the repository into a normal folder, not inside `~/.hermes`.
 4. Run `./tools/install.sh --dry-run`. It changes nothing. If it lists missing items, show the user the commands. Ask before running them; Xcode and every `sudo` command need the user.
@@ -46,7 +70,7 @@ Do not:
 - build with `cargo build` alone; that leaves out Settings, Inbox, Library and other pages
 - change `~/.hermes` or an existing Hermes installation
 
-If a step fails, the script prints the reason and the path of its log. Running the same command again continues where it can. `./tools/install.sh --help` lists all options, such as `--dest <folder>`.
+If a step fails, the script prints the reason and the path of its log. Running the same command again continues where it can. `./tools/install.sh --help` lists all options, such as `--dest <folder>` (on Windows `-Help` and `-Dest <folder>`).
 
 ## Status
 
@@ -132,7 +156,7 @@ cargo build --release -p wings-app --locked
 To stage a portable folder and `.zip` archive with SHA-256 checksums and run an isolated startup smoke check:
 
 ```powershell
-.\tools\win-build-wings.ps1 -Zip -Smoke
+powershell -ExecutionPolicy Bypass -File tools\win-build-wings.ps1 -Zip -Smoke
 ```
 
 Pass `-WebAppDir <path>` to include `dist-webapp`, `-Offline` for offline builds, or `-RegisterUrlScheme` to register `hermes://`. See `tools/win-uninstall-wings.ps1` for cleanup.
