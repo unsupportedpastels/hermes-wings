@@ -85,7 +85,6 @@ impl Rig {
     /// Hands the client what the socket said until the button counts `unread`.
     fn wait_for(&mut self, unread: usize) {
         let (win, news) = (self.win, &self.news);
-        let mut last = None;
         wait_until(&mut self.v, |v| {
             // One by one, as when they arrive: the window sees every state in between.
             for event in news.try_iter() {
@@ -96,11 +95,7 @@ impl Rig {
             }
             let read =
                 |ws: &WingsWorkspace, _: &App| ws.shell.show_inbox.then_some(ws.shell.inbox_unread);
-            let now = win.read_with(v, read).unwrap();
-            if now != last {
-                last = now;
-            }
-            now == Some(unread)
+            win.read_with(v, read).unwrap() == Some(unread)
         });
     }
 
