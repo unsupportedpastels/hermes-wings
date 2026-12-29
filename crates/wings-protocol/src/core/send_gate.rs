@@ -39,7 +39,9 @@ pub enum SendGate {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Origin {
-    Message,
+    Message {
+        idle: bool,
+    },
     Steer(queue::BusyInputMode),
     /// Machine text, with the resume it belongs to.
     Hidden(Option<String>),
@@ -465,7 +467,9 @@ impl Client {
         {
             return None;
         }
-        Some(self.hold_draft(Origin::Message))
+        Some(self.hold_draft(Origin::Message {
+            idle: !self.chat.busy,
+        }))
     }
 
     /// Whether a draft sent mid-turn has to wait in the queue.
@@ -694,7 +698,7 @@ impl Client {
     fn send_passed(&mut self, held: &HeldSend, passed: &Passed, files: Vec<Local>) -> bool {
         let (text, note) = (passed.text.clone(), passed.note.clone());
         match &held.origin {
-            Origin::Message | Origin::Steer(_) => {
+            Origin::Message { .. } | Origin::Steer(_) => {
                 self.stage_agent_note(&text, note);
                 self.send_beside_draft(held, text, files)
             }
@@ -735,6 +739,13 @@ impl Client {
         let editing = self.queue.editing.take();
         self.files.set_local(files);
         let sent = match &held.origin {
+            // Two idle sends can pass together, before the first chat's busy preference
+            // arrives. The second is a follow-up, never a request to interrupt the first.
+            Origin::Message { idle: true }
+                if self.chat.busy && !queue::should_run_slash_command(None, &self.draft) =>
+            {
+                self.queue_current_draft()
+            }
             Origin::Steer(mode) if self.chat.busy => self.steer_draft(*mode),
             _ => self.send_checked(),
         };

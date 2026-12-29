@@ -173,6 +173,26 @@ fn a_send_during_startup_waits_until_handlers_are_known() {
 }
 
 #[test]
+fn two_idle_sends_release_in_order_before_the_busy_preference_arrives() {
+    let (mut c, mut rx) = gated();
+    c.reader.modern = true;
+    c.busy_input_mode = None;
+    c.set_send_gate(SendGate::Wait);
+    assert!(say(&mut c, "one") && say(&mut c, "two"));
+    assert!(sent(&mut rx).is_empty());
+    c.set_send_gate(SendGate::Open);
+    c.advance_sends();
+    assert_eq!(
+        sent(&mut rx),
+        [
+            ("prompt.submit".into(), "one".into()),
+            ("prompt.submit".into(), "two".into()),
+        ]
+    );
+    assert!(c.draft.is_empty());
+}
+
+#[test]
 fn a_queued_message_is_asked_once_with_its_final_text() {
     let (mut c, mut rx) = gated();
     c.chat.busy = true;
