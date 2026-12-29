@@ -1,0 +1,85 @@
+--- a/apps/desktop/src/app/settings/machine-version-rows.tsx
++++ b/apps/desktop/src/app/settings/machine-version-rows.tsx
+@@ -15,6 +15,7 @@
+ import {
+   $backendUpdateStatus,
+   $backendUpdateStatusScope,
++  $updateStatus,
+   backendStatusScopeKey,
+   checkBackendUpdates,
+   checkUpdates,
+@@ -89,7 +90,6 @@
+  *  its version and update are the app's, and it keeps the app's release notes (What's new). */
+ function MachineVersionRow({ connection, liveBackend, thisWindow }: MachineVersionRowProps) {
+   const copy = useMachineVersionCopy()
+-  const pages = useSettingsPagesCopy()
+   const status = useI18n().t.shell.gatewayMenu
+   // The window's own remote machine reads its whole row (version, status, badge) from the live
+   // check its Update button follows, so a channel switch can't leave the two disagreeing.
+@@ -120,11 +120,6 @@
+           ) : (
+             <MachineUpdateAction row={connection} />
+           )}
+-          {connection.kind === 'local' && (
+-            <Button onClick={() => openUpdateOverlayFor('client')} size="sm" variant="outline">
+-              {pages.about.whatsNew}
+-            </Button>
+-          )}
+         </span>
+       }
+       description={[machineVersionLine(version, copy), cloudNote, current, reach ? status[reach] : null]
+@@ -157,6 +152,11 @@
+   const { t } = useI18n()
+   const copy = useMachineVersionCopy()
+   const pages = useSettingsPagesCopy()
++  const wings = useStore($updateStatus)
++  const version = wings?.currentSha?.slice(0, 9)
++  const detail = wings?.error || wings?.behind === null ? wings.message
++    : wings?.updateAvailable ? 'A new version is available'
++    : wings?.behind === 0 ? 'Up to date' : null
+   const registry = useStore($connectionsRegistry)
+   const connections = registry?.connections ?? NO_CONNECTIONS
+   const sorted = useMemo(() => sortConnectionsForDisplay(connections), [connections])
+@@ -164,7 +164,10 @@
+   const updateAll = useUpdateAllMachines(connections)
+   const [checking, setChecking] = useState(false)
+
+-  useEffect(() => void refreshMachineVersions(), [])
++  useEffect(() => {
++    void checkUpdates()
++    void refreshMachineVersions()
++  }, [])
+
+   const check = async () => {
+     setChecking(true)
+@@ -198,6 +201,13 @@
+   return (
+     <SettingsGroup action={action} id={id} title={copy.machinesTitle}>
+       <SettingsCard>
++        <ListRow
++          title="Hermes Wings"
++          description={[version, detail].filter(Boolean).join(' · ')}
++          action={<Button size="sm" variant="outline" onClick={() => openUpdateOverlayFor('client')}>
++            {pages.about.whatsNew}
++          </Button>}
++        />
+         {sorted.map(connection => (
+           <MachineVersionRow
+             connection={connection}
+--- a/apps/desktop/src/store/updates.ts
++++ b/apps/desktop/src/store/updates.ts
+@@ -922,6 +922,14 @@
+   try {
+     const result = await bridge.apply(opts)
+
++    // The native window owns confirmation, progress and restart. The settings
++    // page must stay usable while a source build is running or canceled.
++    if (result?.ok && 'wingsWindow' in result && result.wingsWindow) {
++      setUpdateOverlayOpen(false)
++      resetUpdateApplyState()
++      return result
++    }
++
+     // CLI install with no staged updater: not an error — the user just runs
+     // `hermes update` themselves. Land on a dedicated manual state so the
+     // overlay shows the command + copy button instead of a dead retry loop.

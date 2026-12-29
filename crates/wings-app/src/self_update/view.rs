@@ -51,7 +51,7 @@ pub(crate) fn open() -> bool {
 }
 pub(crate) fn request() -> Value {
     if open() {
-        json!({"ok":true,"handedOff":true,"message":"Continue in Hermes Wings."})
+        json!({"ok":true,"wingsWindow":true,"manualRestart":true,"message":"Continue in Hermes Wings."})
     } else {
         json!({"ok":false,"error":"unavailable","message":"Open Hermes Wings to update."})
     }
