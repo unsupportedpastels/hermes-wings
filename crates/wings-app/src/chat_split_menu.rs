@@ -17,9 +17,7 @@ const OPTIONS: [(&str, Edge, Icon); 4] = [
     ("Left", Edge::Left, Icon::ArrowLeft),
     ("Up", Edge::Top, Icon::ChevronUp),
 ];
-#[derive(Clone)]
-struct Menu {
-    window: EntityId,
+pub(crate) struct Menu {
     anchor: u64,
     generation: u64,
     epoch: u128,
@@ -29,7 +27,6 @@ struct Menu {
     focus: FocusHandle,
     prior: Option<FocusHandle>,
 }
-impl Global for Menu {}
 
 pub(super) fn open(e: &MouseDownEvent, w: &mut Window, cx: &mut App) {
     let Some(root) = w.root::<Ws>().flatten() else {
@@ -53,7 +50,6 @@ pub(super) fn open(e: &MouseDownEvent, w: &mut Window, cx: &mut App) {
         let (epoch, binding) = (c.pane_connection_epoch(tab), tab.binding);
         let focus = cx.focus_handle();
         let menu = Menu {
-            window: cx.entity_id(),
             anchor,
             generation: ws.live.connection_generation,
             epoch,
@@ -63,20 +59,15 @@ pub(super) fn open(e: &MouseDownEvent, w: &mut Window, cx: &mut App) {
             focus: focus.clone(),
             prior: w.focused(cx),
         };
-        cx.set_global(menu);
+        ws.live.split_menu = Some(Box::new(menu));
         w.focus(&focus, cx);
         cx.stop_propagation();
         cx.notify();
     });
 }
 
-fn active<'a>(cx: &'a Context<Ws>) -> Option<&'a Menu> {
-    cx.try_global::<Menu>()
-        .filter(|m| m.window == cx.entity_id())
-}
-fn close(w: &mut Window, cx: &mut Context<Ws>) -> Option<Menu> {
-    active(cx)?;
-    let m = cx.remove_global::<Menu>();
+fn close(ws: &mut Ws, w: &mut Window, cx: &mut Context<Ws>) -> Option<Box<Menu>> {
+    let m = ws.live.split_menu.take()?;
     if let Some(f) = &m.prior
         && m.focus.is_focused(w)
         && f.is_rendered(w)
@@ -87,7 +78,7 @@ fn close(w: &mut Window, cx: &mut Context<Ws>) -> Option<Menu> {
     Some(m)
 }
 fn choose(ws: &mut Ws, edge: Edge, w: &mut Window, cx: &mut Context<Ws>) {
-    let Some(m) = close(w, cx) else { return };
+    let Some(m) = close(ws, w, cx) else { return };
     if !ws.shell.active_nav.is_native()
         || ws.front_chat() != Some(m.anchor)
         || ws.live.connection_generation != m.generation
@@ -151,7 +142,9 @@ fn choose(ws: &mut Ws, edge: Edge, w: &mut Window, cx: &mut Context<Ws>) {
     }
 }
 fn key(ws: &mut Ws, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Ws>) {
-    let Some(m) = active(cx) else { return };
+    let Some(m) = ws.live.split_menu.as_mut() else {
+        return;
+    };
     let at = m.selection;
     cx.stop_propagation();
     if e.is_held {
@@ -159,7 +152,7 @@ fn key(ws: &mut Ws, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Ws>) {
     }
     let next = match e.keystroke.key.as_str() {
         "escape" => {
-            close(w, cx);
+            close(ws, w, cx);
             return;
         }
         "right" => Some(0),
@@ -169,12 +162,12 @@ fn key(ws: &mut Ws, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Ws>) {
         "enter" | "space" => return choose(ws, OPTIONS[at.unwrap_or(0)].1, w, cx),
         _ => return,
     };
-    cx.global_mut::<Menu>().selection = next;
+    m.selection = next;
     cx.notify();
 }
 
 pub(crate) fn attach(ws: &Ws, root: Div, cx: &Context<Ws>) -> Div {
-    let Some(m) = active(cx) else {
+    let Some(m) = &ws.live.split_menu else {
         return root;
     };
     let theme = &ws.theme;
@@ -187,9 +180,12 @@ pub(crate) fn attach(ws: &Ws, root: Div, cx: &Context<Ws>) -> Div {
         theme,
     )
     .debug_selector(|| "new-chat-in-split".to_owned())
-    .on_hover(cx.listener(|_, over: &bool, _, cx| {
-        if *over && active(cx).is_some_and(|m| m.selection.is_none()) {
-            cx.global_mut::<Menu>().selection = Some(0);
+    .on_hover(cx.listener(|ws, over: &bool, _, cx| {
+        if *over
+            && let Some(m) = ws.live.split_menu.as_mut()
+            && m.selection.is_none()
+        {
+            m.selection = Some(0);
             cx.notify();
         }
     }))
@@ -208,8 +204,8 @@ pub(crate) fn attach(ws: &Ws, root: Div, cx: &Context<Ws>) -> Div {
         .items_start()
         .track_focus(&m.focus)
         .on_key_down(cx.listener(key))
-        .on_mouse_down_out(cx.listener(|_, _, w, cx| {
-            close(w, cx);
+        .on_mouse_down_out(cx.listener(|ws, _, w, cx| {
+            close(ws, w, cx);
         }))
         .child(menu_surface(theme).w(px(178.)).child(row));
     if let Some(at) = shown {

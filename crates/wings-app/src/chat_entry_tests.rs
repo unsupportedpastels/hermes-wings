@@ -149,6 +149,20 @@ fn open_in_split_menu_defaults_to_right_and_keeps_the_unsent_slot(cx: &mut TestA
             .center()
     };
     let row = open(&mut v);
+    rig.main
+        .read_with(cx, |ws, _| {
+            for mask in [
+                crate::menu_gate::POPUP,
+                crate::menu_gate::APPROVAL_COVER,
+                crate::menu_gate::WEB_COVER,
+            ] {
+                assert!(
+                    crate::menu_gate::any_workspace_surface(ws, mask),
+                    "uncovered role {mask}"
+                );
+            }
+        })
+        .unwrap();
     v.simulate_mouse_move(row, None, none);
     v.run_until_parked();
     for label in [

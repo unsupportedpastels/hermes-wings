@@ -122,6 +122,7 @@ pub(crate) const WORKSPACE_SURFACES: &[SurfaceEntry] = surface_table! {
     "shell.chip_menu": P | A | W => [] => |w| w.shell.chip_menu.is_some();
     "shell.context_usage_panel": P | A | W => [] => |w| w.shell.context_usage_panel.is_some();
     "shell.tab_menu": P | A | W => [] => |w| w.shell.tab_menu_open;
+    "sidebar.new_split": P | L | A | W | N => ["chat_split_menu.rs"] => |w| w.live.split_menu.is_some();
     "shell.tab_context_menu": P | A | W => [] => |w| w.shell.tab_context_menu.is_some();
     "shell.tab_chat": P | A | W => [] => |w| w.shell.tab_chat.open.is_some();
     "shell.empty_menu": P | A | W => [] => |w| w.shell.empty_menu.is_some();
@@ -647,7 +648,8 @@ fn capture_key(ws: &mut Ws, event: &KeyDownEvent, window: &mut Window, cx: &mut 
 
 /// Dismisses workspace-owned menus not already handled in `dismiss_transient_overlays`.
 pub(crate) fn dismiss_extra_menus(ws: &mut Ws) -> bool {
-    if ws.workspace.transcript.selection.dismiss_context_menu()
+    if ws.live.split_menu.take().is_some()
+        || ws.workspace.transcript.selection.dismiss_context_menu()
         || gc::dismiss_room_selection_menu(ws)
         || gc::dismiss_room_menu(ws)
         || ws.group_chats.sidebar.dismiss_menu()
