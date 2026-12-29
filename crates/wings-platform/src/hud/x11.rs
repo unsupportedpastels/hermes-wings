@@ -302,3 +302,53 @@ impl Drop for Grab {
         }
     }
 }
+#[repr(C)]
+struct Rectangle {
+    x: i16,
+    y: i16,
+    width: u16,
+    height: u16,
+}
+#[link(name = "Xext")]
+// SAFETY: X Shape extension ABI. The server copies the short-lived rectangle.
+unsafe extern "C" {
+    fn XShapeQueryExtension(d: Display, event: *mut c_int, error: *mut c_int) -> c_int;
+    fn XShapeCombineRectangles(
+        d: Display,
+        w: Xid,
+        kind: c_int,
+        x: c_int,
+        y: c_int,
+        rect: *mut Rectangle,
+        count: c_int,
+        op: c_int,
+        ordering: c_int,
+    );
+    fn XShapeCombineMask(d: Display, w: Xid, kind: c_int, x: c_int, y: c_int, mask: Xid, op: c_int);
+}
+impl Host {
+    pub(super) fn clip(&self, raw: RawWindowHandle, height: Option<u16>) {
+        let RawWindowHandle::Xcb(h) = raw else { return };
+        let w = h.window.get().into();
+        let (mut event, mut err) = (0, 0);
+        // SAFETY: valid target XID, live output locals. None restores the implicit
+        // bounding region so future user resizes are not constrained to the old size.
+        unsafe {
+            if XShapeQueryExtension(self.d, &mut event, &mut err) == 0 {
+                return;
+            }
+            if let Some(height) = height {
+                let mut r = Rectangle {
+                    x: 0,
+                    y: 0,
+                    width: i16::MAX as u16,
+                    height,
+                };
+                XShapeCombineRectangles(self.d, w, 0, 0, 0, &mut r, 1, 0, 0);
+            } else {
+                XShapeCombineMask(self.d, w, 0, 0, 0, 0, 0);
+            }
+            XFlush(self.d);
+        }
+    }
+}

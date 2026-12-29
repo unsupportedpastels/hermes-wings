@@ -52,10 +52,9 @@ impl Host {
             return false;
         }
         let (tx, rx) = mpsc::sync_channel(1);
-        // SAFETY: this thread owns its own queue and registration, and only
-        // hands the ID to the UI thread after the queue exists.
         let Ok(handle) = thread::Builder::new()
             .name("hud-snap".into())
+            // SAFETY: this thread owns the queue and registration; hand off its ID only after setup.
             .spawn(move || unsafe {
                 let mut msg = MSG::default();
                 let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
@@ -87,13 +86,40 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         if let Some((id, handle)) = self.0.take() {
-            // SAFETY: only signal the worker queue created for this registration.
             if !handle.is_finished() {
+                // SAFETY: only signal the worker queue created for this registration.
                 unsafe {
                     let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
                 }
             }
             let _ = handle.join();
+        }
+    }
+}
+#[link(name = "gdi32")]
+// SAFETY: documented Win32 GDI region operations, with opaque HRGN handles.
+unsafe extern "system" {
+    fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> *mut std::ffi::c_void;
+    fn DeleteObject(handle: *mut std::ffi::c_void) -> i32;
+}
+#[link(name = "user32")]
+// SAFETY: SetWindowRgn takes ownership of the region on success.
+unsafe extern "system" {
+    fn SetWindowRgn(hwnd: *mut std::ffi::c_void, region: *mut std::ffi::c_void, redraw: i32)
+    -> i32;
+}
+impl Host {
+    pub(super) fn clip(&self, raw: RawWindowHandle, height: Option<u16>) {
+        let Some(w) = hwnd(raw) else { return };
+        // SAFETY: the borrowed HWND is on the UI thread. A null region restores
+        // the whole window. Free a created region only if ownership did not transfer.
+        unsafe {
+            let region = height.map_or(std::ptr::null_mut(), |h| {
+                CreateRectRgn(0, 0, 65535, h.into())
+            });
+            if SetWindowRgn(w.0, region, 1) == 0 && !region.is_null() {
+                DeleteObject(region);
+            }
         }
     }
 }

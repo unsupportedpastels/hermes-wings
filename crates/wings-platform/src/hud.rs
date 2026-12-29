@@ -50,6 +50,17 @@ impl Panel {
         }
     }
 
+    /// Clip the unused, transparent part of an idle panel. Without a compositor
+    /// X11 would paint it black, and a Win32 tool window would eat mouse clicks.
+    pub fn clip(&self, window: &impl HasWindowHandle, height: Option<u16>) {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Ok(handle) = window.window_handle() {
+            self.0.clip(handle.as_raw(), height);
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = (window, height);
+    }
+
     pub fn register(&mut self, send: impl Fn() + Send + 'static) -> bool {
         self.0.register(Box::new(send))
     }
