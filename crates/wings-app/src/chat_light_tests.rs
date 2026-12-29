@@ -595,3 +595,65 @@ fn stacking_a_tab_and_switching_back_preserves_its_reading_place(cx: &mut TestAp
         "position {y:?} became {restored:?}"
     );
 }
+
+fn page_result(cx: &mut TestAppContext, win: WindowHandle<Ws>, profile: &str, session: &str) {
+    use crate::globals::WebViewHostGlobal;
+    use wings_shell::model::NavDestination;
+    use wings_webview::{
+        BrowserHost, RecordingWebView, SecondarySurface, WebViewConfig,
+        bridge::PORTAL_BRIDGE_HANDLER,
+    };
+    win.update(cx,|ws,w,cx|{
+        let id=w.window_handle().window_id();
+        ws.secondary.window_id=Some(id);
+        ws.workspace.connection_id="local".into();
+        let host=&mut cx.global_mut::<WebViewHostGlobal>().slot_for_window_mut(id).host;
+        let browser=BrowserHost::recording(Default::default(), Default::default(),None);
+        let web=RecordingWebView::new(&WebViewConfig::default(),browser);
+        host.ensure_surface_with(SecondarySurface::Inbox,||Ok((Box::new(web),None))).unwrap();
+        host.mark_ready();
+        ws.shell.select_nav(NavDestination::Inbox);
+        let msg=json!({"type":"guest.navigateToChatSession","payload":{"sessionId":session,"profile":profile,"connectionId":"local","inboxRead":"click"}});
+        ws.process_bridge_message(PORTAL_BRIDGE_HANDLER,&msg.to_string(),w,cx).unwrap();
+        cx.global_mut::<WebViewHostGlobal>().slot_for_window_mut(id).host=wings_webview::WebViewHost::new();
+        assert_eq!(ws.shell.active_nav,NavDestination::Chats);
+    }).unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn inbox_reveals_an_open_chat_or_spends_main_not_the_selected_tile(cx: &mut TestAppContext) {
+    let rig = connected(cx, "split-inbox");
+    let [a, b] = rig
+        .main
+        .read_with(cx, |root, _| ["a", "b"].map(|n| root.live.tab_view_ids[n]))
+        .unwrap();
+    page_result(cx, rig.main, "default", "a");
+    rig.main
+        .read_with(cx, |ws, _| assert_eq!(ws.front_chat(), Some(a)))
+        .unwrap();
+    page_result(cx, rig.main, "default", "b");
+    rig.main
+        .read_with(cx, |ws, _| assert_eq!(ws.front_chat(), Some(b)))
+        .unwrap();
+    page_result(cx, rig.main, "default", "run");
+    rig.main
+        .read_with(cx, |ws, cx| {
+            let c = &cx.global::<Pcg>().0;
+            let view = c
+                .tabs
+                .iter()
+                .find(|t| t.owns_session("run"))
+                .unwrap()
+                .view_id;
+            assert!(
+                c.index_of(b).is_some(),
+                "the result replaced the selected tile"
+            );
+            let tree = &ws.live.splits.as_ref().expect("split survived").tree;
+            assert_eq!(tree.on_screen(), [view.to_string(), b.to_string()]);
+            assert_eq!(ws.front_chat(), Some(view));
+            assert!(ws.front_pane(cx).is_some());
+        })
+        .unwrap();
+}

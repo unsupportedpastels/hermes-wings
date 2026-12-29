@@ -216,3 +216,51 @@ pub(crate) fn project(client: &Client, live: &mut LiveState) {
         live.splits = None;
     }
 }
+
+/// An Inbox result is an in-place open: reveal an existing tab, otherwise
+/// spend Main (not the most recently focused tile). The bridge still owns
+/// validation and the opened view's receipt.
+pub(crate) fn page_chat(
+    ws: &mut Ws,
+    profile: &str,
+    sid: &str,
+    message: &wings_webview::bridge::PortalBridgeFromWeb,
+    cx: &mut Context<Ws>,
+) -> bool {
+    use crate::secondary::bridge_push_glue::open_page_chat;
+    let Some(layout) = ws.live.splits.as_ref().filter(|l| {
+        l.host.is_some() && ws.shell.active_nav == wings_shell::model::NavDestination::Inbox
+    }) else {
+        return open_page_chat(ws, profile, sid, message, cx);
+    };
+    let Some(main) = layout.tree.main_chat().and_then(|s| s.parse::<u64>().ok()) else {
+        return false;
+    };
+    let Some(prev) =
+        cx.update_global::<Pcg, _>(|g, _| focus_view_guard(&mut g.0, main).map(|(_, prev)| prev))
+    else {
+        return false;
+    };
+    if !open_page_chat(ws, profile, sid, message, cx) {
+        cx.update_global::<Pcg, _>(|g, _| restore_view_guard(&mut g.0, prev));
+        return false;
+    }
+    let c = &cx.global::<Pcg>().0;
+    let Some(tab) = c.tabs.get(c.selected) else {
+        return false;
+    };
+    let id = tab.view_id.to_string();
+    let Some(layout) = ws.live.splits.as_mut() else {
+        return true;
+    };
+    let tree = &mut layout.tree;
+    if tree.tab_of(&id).is_some() {
+        tree.show(&id);
+    } else if c.index_of(main).is_some() {
+        // An unsent draft, busy chat or unanswered question protected Main.
+        tree.open(&id, tree.pane_of(&main.to_string()), Place::END);
+    } else {
+        tree.set_main_chat(Some(&id));
+    }
+    true
+}

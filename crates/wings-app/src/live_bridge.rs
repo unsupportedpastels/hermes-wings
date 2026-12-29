@@ -285,8 +285,8 @@ impl WingsWorkspace {
                 let live = self.is_live_mode() && cx.has_global::<ProtocolClientGlobal>();
                 match (prof, session_id.as_deref(), live) {
                     (Some(p), Some(id), true) => {
-                        use crate::secondary::bridge_push_glue::open_page_chat;
-                        if !open_page_chat(self, p, id, &parsed, cx) {
+                        use crate::window_tabs::splits::page_chat;
+                        if !page_chat(self, p, id, &parsed, cx) {
                             return Some(parsed);
                         }
                         self.sync_live_after(window, cx);
