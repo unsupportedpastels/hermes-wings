@@ -2,7 +2,7 @@
 
 This list compares Wings with Hermes Desktop at `584faaea58acf567bf1df268a33c3773f515804f`. It also records platform checks that still need a device or account. Closed numbers are never reused. `tools/parity_scan.py` reads the identifiers in this file, including the full dotted method names.
 
-**Item count:** 19 entries.
+**Item count:** 20 entries.
 
 ## Platform support and verification
 
@@ -53,6 +53,12 @@ Wings shows one chat at a time per window, with a single tab strip. It does not 
 ### 19. MP3 speech fallback
 
 Speech playback uses PCM over `WS /api/audio/speak-stream`. Using `POST /api/audio/speak` as a fallback requires approval for an MP3 decoder dependency.
+
+### 35. Previews of delivered and changed files
+
+Delivered documents and plain file links open beside the chat, or in a sheet in narrow windows. Download uses that chat’s gateway and asks where to save; files on this computer offer the file manager instead. PDF and Office files have no native renderer and can be saved or revealed. HTML is shown as source.
+
+A changed-file row opens its own Git diff, its read-only tool changes or the file in Files. Review keeps the turn’s files together across repositories.
 
 ## Intentionally held or outside the client’s scope
 
