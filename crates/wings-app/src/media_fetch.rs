@@ -26,6 +26,7 @@ use wings_protocol::http_proxy::{HttpProxyClient, ProxyError, ProxyRequest, Prox
 use wings_transcript::model::AttachmentImage;
 use wings_ui::raster_guard::{self, MAX_AVATAR_DECODED_BYTES};
 use {gpui::Context, serde_json::Value};
+#[cfg(test)]
 use {
     wings_protocol::credentials::os_keychain_denied, wings_webview::guards::real_web_view_denied,
 };
@@ -514,17 +515,27 @@ pub(super) fn build_read_data_url_query(
     Some(query)
 }
 type Proxy = HttpProxyClient;
-type OptThumb = Option<CachedThumb>;
 /// Fetches a raster thumbnail via `GET /api/fs/read-data-url` using `proxy`, or
 /// decodes an inline `data:image/*;base64,` URL locally with zero network I/O.
 /// Skips network requests whenever `real_web_view_denied() || os_keychain_denied()`.
 #[cfg(test)]
-pub(crate) fn fetch_media_thumb(p: &Proxy, path: &str, prof: OptS<'_>, sid: OptS<'_>) -> OptThumb {
+pub(crate) fn fetch_media_thumb(
+    p: &Proxy,
+    path: &str,
+    prof: OptS<'_>,
+    sid: OptS<'_>,
+) -> Option<CachedThumb> {
     if is_data_url(path) {
         return decode_data_image(path);
     }
     if real_web_view_denied() || os_keychain_denied() {
         return None;
+    }
+    if remote::is_http_or_https(path) {
+        return match remote::fetch_remote_classified(p, path, false, None) {
+            remote::FetchResult::Ok(image) => Some(image),
+            remote::FetchResult::Err(_) => None,
+        };
     }
     fetch_media_thumb_via_proxy(p, path, prof, sid)
 }
@@ -554,7 +565,7 @@ pub(super) fn fetch_media_thumb_via_proxy(
     path: &str,
     prof: OptS<'_>,
     sid: OptS<'_>,
-) -> OptThumb {
+) -> Option<CachedThumb> {
     let query = build_read_data_url_query(path, prof, sid)?;
     let (method, path) = ("GET".into(), READ_DATA_URL_PATH.into());
     let req = ProxyRequest {
@@ -568,15 +579,6 @@ pub(super) fn fetch_media_thumb_via_proxy(
         return None;
     }
     parse_read_data_url_response(&resp.body)
-}
-/// Fetches a remote `http(s)` image through `GET /api/media/proxy` via [`crate::live_rest_ext`],
-/// applying the same raster validation/bounds and process isolation guards as [`fetch_media_thumb`].
-pub(crate) fn fetch_media_proxy_thumb(p: &Proxy, url: &str) -> OptThumb {
-    if real_web_view_denied() || os_keychain_denied() {
-        return None;
-    }
-    let target = crate::live_rest_ext::RestTarget::for_client(p.clone());
-    crate::live_rest_ext::fetch_media_proxy_thumb(&target, url)
 }
 #[path = "media_remote.rs"]
 pub(crate) mod remote;

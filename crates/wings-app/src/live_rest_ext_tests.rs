@@ -1,5 +1,8 @@
+#[path = "live_rest_request_cases.rs"]
+mod cases;
 use super::*;
 use crate::install_test_guards;
+use cases::*;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -555,13 +558,7 @@ fn media_proxy_sessions_updates_logs_and_bounds() {
         "image/png"
     );
     assert!(fetch_media_proxy_thumb(&t, "https://cdn.example.test/spoof.png").is_none());
-    assert!(
-        crate::live_client::media_fetch::fetch_media_proxy_thumb(
-            &c,
-            "https://cdn.example.test/x.png"
-        )
-        .is_none()
-    );
+    assert!(mf::fetch_media_thumb(&c, "https://cdn.example.test/x.png", None, None).is_none());
     for bu in [
         "",
         "file:///etc/passwd",
@@ -780,6 +777,9 @@ fn same_gateway_profile_switch_stale_and_override_binding(cx: &mut gpui::TestApp
         let def = RestTarget::capture(ws, None, None).unwrap().unwrap();
         up.set_connection(Some(conn(url, " default ")));
         assert!(!def.is_stale(ws) && !def.is_stale_shared(&shared, 7));
+        ws.workspace.connection_id = "other".into();
+        assert!(def.is_stale(ws));
+        ws.workspace.connection_id = "gw-1".into();
         ws.workspace.active_profile = "beta".into();
         assert!(def.is_stale(ws));
         ws.workspace.active_profile = "default".into();

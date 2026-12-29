@@ -55,10 +55,6 @@ enum Method {
     Disable,
 }
 
-/// Signature of the hook `bridge_ops::try_spawn_blocking_bridge_call` falls back to.
-type Hook = fn(&Arc<GatewayPortalUpstream>, &str, &[Value]) -> Option<Rx>;
-const _: Hook = try_spawn;
-
 /// Runs a `workerSidecar.*` call on its own thread (an install can take minutes), or
 /// returns `None` for any other method.
 pub(crate) fn try_spawn(

@@ -27,7 +27,7 @@ use super::remote::{
 use super::viewport::{maybe_fetch_media_thumbs_full, retry_source_with};
 use super::{
     CachedThumb, MAX_SINGLE_BYTES, MAX_TOTAL_BYTES, MediaThumbCache, PinnedFetchOutcome,
-    decode_data_image, fetch_media_proxy_thumb,
+    decode_data_image, fetch_media_thumb,
 };
 use crate::RuntimeOptions;
 use crate::fixture_loader::LoadedWorkspace;
@@ -559,10 +559,10 @@ fn real_gateway_proxy_payload_and_gzip_probe() {
         "contentEncoding": null
     }));
     let http = http_for(&stub.url, "tok-probe");
-    // Uncompressed response through RestTarget::fetch_media_proxy_thumb (bypasses test guard).
-    let target = crate::live_rest_ext::RestTarget::for_client(http.clone());
-    let thumb = crate::live_rest_ext::fetch_media_proxy_thumb(&target, FAL_URL)
-        .expect("real 1.7 MB gateway proxy JSON must decode cleanly");
+    // Exercise the same fallback and decoder as a visible remote thumbnail.
+    let FetchResult::Ok(thumb) = fetch_remote_classified(&http, FAL_URL, false, None) else {
+        panic!("real 1.7 MB gateway proxy JSON must decode cleanly");
+    };
     assert_eq!(thumb.mime, "image/png");
     assert_eq!(thumb.bytes.as_ref(), expected_png.as_slice());
     assert_eq!(
@@ -595,8 +595,8 @@ fn real_gateway_proxy_payload_and_gzip_probe() {
     assert_eq!((i32::from(sz.width), i32::from(sz.height)), (1024, 1024));
     let hits = stub.hits();
     assert_eq!(hits[0].ae, None);
-    // Isolated guard suppresses media_fetch::fetch_media_proxy_thumb when denied.
-    assert!(fetch_media_proxy_thumb(&http, FAL_URL).is_none());
+    // Isolated guard suppresses media_fetch::fetch_media_thumb when denied.
+    assert!(fetch_media_thumb(&http, FAL_URL, None, None).is_none());
 
     // Forced gzip response (server ignoring missing Accept-Encoding) fails JSON decode cleanly.
     if let Some(gz_path) = std::env::var_os("WINGS_FAL_PROBE_GZ") {
@@ -606,7 +606,10 @@ fn real_gateway_proxy_payload_and_gzip_probe() {
             "contentEncoding": "gzip"
         }));
         assert!(
-            crate::live_rest_ext::fetch_media_proxy_thumb(&target, FAL_URL).is_none(),
+            matches!(
+                fetch_remote_classified(&http, FAL_URL, false, None),
+                FetchResult::Err(_)
+            ),
             "unsolicited gzip on raw /api/media/proxy is not auto-decompressed"
         );
     }

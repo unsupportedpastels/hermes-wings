@@ -786,10 +786,6 @@ fn push_details(blocks: &mut Vec<Block>, inner: &str, depth: usize, details: usi
 mod html_details;
 pub(crate) use html_details::{details_parts, push_synthetic_block_copy, render_details};
 
-/// Keeps the unmounted-selection re-export compiled until `selection_cache` is wired.
-const _: fn(&mut String, &Block) -> bool =
-    |o, b| push_synthetic_block_copy(o, b, false, |_| String::new(), |_, _| {});
-
 #[cfg(test)]
 #[path = "raw_html_tests.rs"]
 mod tests;

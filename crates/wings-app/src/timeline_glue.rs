@@ -34,17 +34,12 @@ use wings_transcript::{
 use wings_ui::{PortalAccent, Theme};
 
 use super::TranscriptFollowState;
-use crate::live_project::subagent_sidebar_sync as sss;
 use crate::prefs::{self, UiPrefs};
 use crate::workspace::{ConnectionMode, WingsWorkspace, workspace_panes};
 
 /// Duration a wheel or scrollbar-drag gesture keeps resting-hidden overlays visible.
 pub(crate) const SCROLL_REVEAL_DURATION: Duration =
     Duration::from_millis(TIMELINE_SCROLL_REVEAL_MS);
-
-/// Retains a compile-time reference to `subagent_sidebar_sync::load_startup_bundle`
-/// without issuing a duplicate disk read of `wings-prefs.json` at startup.
-const _: fn(bool) -> sss::StartupPrefsTuple = sss::load_startup_bundle;
 
 /// Capture the displayed view, not whichever window last selected a client tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,12 +234,14 @@ pub(crate) fn decode_hide_timeline(raw: &Map<String, Value>) -> Option<bool> {
         .and_then(prefs::prefs_aux::parse_hide_thread_timeline_write)
 }
 
+type StartupPrefsTuple = (UiPrefs, PortalAccent, bool, Option<Vec<String>>);
+
 /// Loads startup UI preferences, accent, autopredict flag, hidden status items, and
 /// `hide_thread_timeline` from a single [`prefs::load_startup_bundle`] disk read.
 pub(crate) fn load_startup_bundle(
     no_preset: bool,
     transcript: &mut TranscriptState,
-) -> sss::StartupPrefsTuple {
+) -> StartupPrefsTuple {
     if !no_preset {
         transcript
             .timeline

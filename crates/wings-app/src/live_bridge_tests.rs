@@ -1,4 +1,5 @@
 use crate::globals::{ProtocolClientGlobal as Pcg, RuntimeGlobal, register_globals};
+use crate::live_project::subagent_sidebar_sync::parse_sessions_snapshot as parse;
 use crate::upstream::connection_store::{PendingConnectionApply as Pca, SavedConnection};
 use crate::{RuntimeOptions, install_test_guards, live_client::direct_conn};
 use crate::{runtime::RuntimeHandle, runtime::Wake, secondary::SecondaryRouteRequest};
@@ -302,7 +303,7 @@ fn live_rest_contract_scopes_default_profile_caps_limit_and_patches_archive() {
         [ok("[]"), ok(pins), ok(s2), ok(y), ok(s0), ok(y)]
     });
     let rt = lr::fetch_routines(&c, "default").unwrap();
-    let ps = lr::fetch_pinned_sessions(&c, "default").unwrap();
+    let ps = parse(&lr::fetch_sessions_snapshot(&c, "default").unwrap()).0;
     assert!(rt.is_empty() && ps.contains("s1"));
     assert!(patch(&c, "default", "s1", "archive", ("archived", json!(true))).is_ok());
     assert!(patch(&c, "default", "s1", "archive", ("archived", json!(false))).is_ok());
@@ -317,8 +318,8 @@ fn live_rest_contract_scopes_default_profile_caps_limit_and_patches_archive() {
 #[test]
 fn live_rest_auth_headers_oauth_vs_session_token_version_and_appearances() {
     use crate::live_rest::{
-        ProfileAppearance, fetch_pinned_sessions, fetch_profile_appearances, fetch_routines,
-        fetch_server_version, parse_profile_appearances, parse_server_version,
+        ProfileAppearance, fetch_profile_appearances, fetch_routines, fetch_server_version,
+        fetch_sessions_snapshot, parse_profile_appearances, parse_server_version,
     };
     install_test_guards();
     let ln = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -333,7 +334,7 @@ fn live_rest_auth_headers_oauth_vs_session_token_version_and_appearances() {
     });
     let (mut ok, s) = (ProfileAppearance::default(), |x: &str| Some(x.to_owned()));
     (ok.color, ok.shape, ok.image_kind) = (s("amber"), s("orb:3:inv"), s("shape"));
-    let p0 = fetch_pinned_sessions(&oauth_c, "default").unwrap();
+    let p0 = parse(&fetch_sessions_snapshot(&oauth_c, "default").unwrap()).0;
     assert!(p0.is_empty() && fetch_routines(&sess_c, "default").unwrap().is_empty());
     let sv = fetch_server_version(&oauth_c).unwrap();
     assert_eq!(sv.as_deref(), Some("1.0.4"));

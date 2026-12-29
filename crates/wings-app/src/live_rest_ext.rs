@@ -8,7 +8,6 @@ use crate::live_client::media_fetch as mf;
 use crate::live_rest::{percent_encode, shared_runtime};
 use crate::runtime::sanitize_error_message;
 use crate::status_card::worktree::refusal;
-use crate::upstream::SharedHttpProxy;
 use crate::workspace::{ConnectionMode, WingsWorkspace};
 use crate::workspace_mutations::norm_profile;
 use serde_json::{Map, Value, json};
@@ -21,23 +20,18 @@ use wings_protocol::http_proxy::{
     MAX_TEXT_BODY_BYTES, MAX_TEXT_SAVE_BYTES, MAX_UPLOAD_FILE_BYTES, ProxyError as Pe,
     ProxyRequest, ProxyResponse, READ_TEXT_PATH, max_request_body_bytes,
 };
-pub(crate) const MAX_TICKET_JSON_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_SMALL_JSON_BYTES: usize = 256 * 1024;
 pub(crate) const MAX_STANDARD_JSON_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_LARGE_JSON_BYTES: usize = MAX_PROXY_BODY_BYTES;
 pub(crate) const MAX_MEDIA_PROXY_BODY_BYTES: usize = mf::MAX_READ_DATA_URL_BODY_BYTES;
-pub(crate) const MAX_PR_SCAN_IDS: usize = 2_000;
-const CAP_T: usize = MAX_TICKET_JSON_BYTES;
 const CAP_S: usize = MAX_SMALL_JSON_BYTES;
 const CAP_M: usize = MAX_STANDARD_JSON_BYTES;
-const CAP_L: usize = MAX_LARGE_JSON_BYTES;
 static MULTIPART_SEQ: AtomicU64 = AtomicU64::new(1);
 type OptS<'a> = Option<&'a str>;
 type Res<T> = Result<T, RestError>;
 type Rt = RestTarget;
 type Re = RestError;
 type Hpc = HttpProxyClient;
-type Sh = SharedHttpProxy;
 
 /// Structured, secret-redacted error returned by extended `/api/*` REST helpers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,11 +96,6 @@ impl RestTarget {
             captured_active: None,
         })
     }
-    /// Snapshots `shared` under one read lock and releases it immediately.
-    pub(crate) fn from_shared(s: &Sh, g: u64, p: OptS<'_>, c: OptS<'_>) -> Res<Option<Self>> {
-        let cl = s.read().unwrap_or_else(|e| e.into_inner()).clone();
-        cl.map(|client| Self::new(client, p, c, g)).transpose()
-    }
     /// Captures the connected live gateway. `None` inherits `ws.workspace` fields; `Some("")` clears.
     pub(crate) fn capture(ws: &WingsWorkspace, prof: OptS<'_>, cid: OptS<'_>) -> Res<Option<Self>> {
         if !ws.is_live_mode() || ws.connection_mode != ConnectionMode::Connected {
@@ -121,26 +110,22 @@ impl RestTarget {
         t.captured_active = Some(norm_profile(&ws.workspace.active_profile).to_owned());
         Ok(Some(t))
     }
-    /// Overrides the request profile query/body field without altering the captured client binding.
-    pub(crate) fn with_profile(&self, prof: OptS<'_>) -> Res<Self> {
-        Ok(Self {
-            profile: scope(prof, 256, "profile")?,
-            ..self.clone()
-        })
-    }
     fn binding_matches(&self, cur: Option<&Hpc>) -> bool {
         let (u, p) = (&self.client.connection().url, &self.captured_profile);
         cur.is_some_and(|c| c.connection().url == *u && norm_profile(&c.connection().profile) == p)
-    }
-    pub(crate) fn is_stale_shared(&self, shared: &Sh, cur_gen: u64) -> bool {
-        let guard = shared.read().unwrap_or_else(|e| e.into_inner());
-        self.connection_generation != cur_gen || !self.binding_matches(guard.as_ref())
     }
     pub(crate) fn is_stale(&self, ws: &WingsWorkspace) -> bool {
         let cur = ws.secondary.upstream().http_client();
         let active = norm_profile(&ws.workspace.active_profile);
         let moved = self.captured_active.as_deref().is_some_and(|p| p != active);
-        ws.is_stale_conn(self.connection_generation) || moved || !self.binding_matches(cur.as_ref())
+        let changed_machine = self
+            .connection_id
+            .as_deref()
+            .is_some_and(|id| id != ws.workspace.connection_id.trim());
+        ws.is_stale_conn(self.connection_generation)
+            || moved
+            || changed_machine
+            || !self.binding_matches(cur.as_ref())
     }
     /// Moves this frozen snapshot onto a named worker thread and executes `f` against it.
     pub(crate) fn spawn_blocking<T: Send + 'static>(
@@ -187,24 +172,9 @@ macro_rules! def_types {
     };
 }
 def_types! {
-    enum FileTicketRoute { Download => "download", Stream => "stream" };
-    enum UpdateChannel { Stable => "stable", Canary => "canary", Main => "main" };
     enum ReportFormat { Md => "md", Docx => "docx", Pdf => "pdf" };
     #[Clone, Debug, PartialEq, Eq] struct BinaryResponse { status: u16, content_type: String, headers: Vec<(String, String)>, body: Vec<u8> };
-    #[Clone, Debug, Default] struct VoiceLiveSessionParams<'a> { engine: OptS<'a>, sdp: OptS<'a>, history: Option<&'a [Value]>, model: OptS<'a>, voice: OptS<'a>, resume_handle: OptS<'a>, no_search: bool };
-    #[Clone, Copy, Debug, Default] struct UpdateParams<'a> { force: bool, escalate: bool, action_id: OptS<'a> };
-    #[Clone, Copy, Debug, Default] struct LogsQuery<'a> { file: OptS<'a>, lines: Option<usize>, level: OptS<'a>, component: OptS<'a>, search: OptS<'a> };
-    #[Clone, Copy, Debug, Default] struct SessionSearchQuery<'a> { query: &'a str, limit: Option<usize>, source: OptS<'a>, sources: OptS<'a>, exclude_sources: OptS<'a> };
     #[Clone, Copy, Debug] struct FileFetchParams<'a> { path: &'a str, session_id: OptS<'a>, ticket: OptS<'a>, range: OptS<'a>, max_bytes: usize };
-}
-impl BinaryResponse {
-    pub(crate) fn header(&self, name: &str) -> OptS<'_> {
-        let h = self
-            .headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name));
-        h.map(|(_, v)| v.trim()).filter(|v| !v.is_empty())
-    }
 }
 fn has_ctrl(s: &str) -> bool {
     s.bytes().any(|b| b < 0x20 || b == 0x7f) || s.chars().any(char::is_control)
@@ -253,13 +223,6 @@ fn check_ticket(raw: &str, resp: bool) -> Res<&str> {
     } else {
         Err(bad("invalid file ticket"))
     }
-}
-fn check_entry_name(raw: &str) -> Res<&str> {
-    let err = || bad("invalid entry name");
-    let t = req_s(raw, "entry name").map_err(|_| err())?;
-    (!matches!(t, "." | "..") && !t.contains(['/', '\\']))
-        .then_some(t)
-        .ok_or_else(err)
 }
 fn check_http_url(raw: &str) -> Res<&str> {
     let t = raw.trim();
@@ -501,56 +464,11 @@ macro_rules! simple_routes {
     };
 }
 simple_routes! {
-    get_p fetch_elevenlabs_voices => "/api/audio/elevenlabs/voices", CAP_M;
-    get_p fetch_voice_live_status => "/api/audio/voice-live/status", CAP_S;
     get_p fetch_default_cwd => "/api/fs/default-cwd", CAP_S;
-    get fetch_update_active_work => "/api/hermes/update/active-work", CAP_S;
-    get fetch_update_receipt => "/api/hermes/update/receipt", CAP_M;
-    flag fetch_gemini_live_models("include_all" = "true") => "/api/audio/voice-live/gemini/models", CAP_M;
-    flag fetch_chat_workspaces("scan" = "1") => "/api/chat/workspaces", CAP_M;
     flag check_hermes_update("force" = "true") => "/api/hermes/update/check", CAP_M;
     post_empty restart_gateway => "/api/gateway/restart", CAP_S;
     fs_get preflight_report_export => "/api/fs/export-report/preflight", CAP_S;
-    up_du upload_chat_image => "/api/chat/image-upload";
-    up_du upload_chat_media => "/api/chat/media-upload";
     bin_get download_fs_file => "/api/fs/download";
-    bin_get stream_file => "/api/files/stream";
-}
-
-/// `POST /api/audio/stt-lease` (inherits `HttpProxyClient`'s 30 s timeout).
-pub(crate) fn set_stt_lease(t: &Rt, lease: &str, active: bool) -> Res<Value> {
-    let b = json!({ "lease": req_s(lease, "lease")?, "active": active });
-    t.post_p("/api/audio/stt-lease", &b, CAP_S)
-}
-/// `POST /api/audio/voice-live/session` (preserves `sdp` byte-exact, including trailing CRLF).
-pub(crate) fn create_voice_live_session(t: &Rt, p: &VoiceLiveSessionParams<'_>) -> Res<Value> {
-    let eng = opt_s(p.engine, "engine")?.unwrap_or("gpt-live");
-    let mut m = Map::from_iter([("engine".into(), eng.into())]);
-    if let Some(sdp) = p.sdp {
-        if sdp.len() > MAX_PROXY_BODY_BYTES {
-            return Err(bad("SDP offer too large"));
-        }
-        m.insert("sdp".into(), sdp.into());
-    }
-    if let Some(h) = p.history {
-        m.insert("history".into(), Value::Array(h.to_vec()));
-    }
-    for (k, v) in [
-        ("model", p.model),
-        ("voice", p.voice),
-        ("resume_handle", p.resume_handle),
-    ] {
-        put_opt(&mut m, k, v)?;
-    }
-    if p.no_search {
-        m.insert("no_search".into(), true.into());
-    }
-    t.post_p("/api/audio/voice-live/session", &Value::Object(m), CAP_M)
-}
-pub(crate) fn release_voice_live_session(t: &Rt, engine: OptS<'_>, id: &str) -> Res<Value> {
-    let eng = opt_s(engine, "engine")?.unwrap_or("gpt-live");
-    let b = json!({ "engine": eng, "release_id": req_s(id, "release_id")? });
-    t.post_p("/api/audio/voice-live/release", &b, CAP_S)
 }
 pub(crate) fn upload_chat_file(t: &Rt, name: &str, ct: OptS<'_>, bytes: &[u8]) -> Res<Value> {
     let (ctype, body) = build_multipart(name, ct, bytes)?;
@@ -560,43 +478,6 @@ pub(crate) fn upload_chat_file(t: &Rt, name: &str, ct: OptS<'_>, bytes: &[u8]) -
     let v = parse_json(t, ep, &send_raw(t, &req, CAP_S)?)?;
     req_path_key(&v, ep)?;
     Ok(v)
-}
-fn upload_data_url(t: &Rt, ep: &str, data_url: &str, filename: OptS<'_>) -> Res<Value> {
-    let s = data_url.trim();
-    if s.len() > MAX_PROXY_BODY_BYTES {
-        return Err(bad("upload exceeds 4 MiB proxy limit"));
-    }
-    let ok_pfx = s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:"));
-    let Some((h, body)) = (!has_ctrl(s) && ok_pfx)
-        .then(|| s.split_once(','))
-        .flatten()
-    else {
-        return Err(bad("data_url must be a base64 data URL"));
-    };
-    if !h.to_ascii_lowercase().contains(";base64") || body.is_empty() {
-        return Err(bad("data_url must be non-empty base64"));
-    }
-    let mut m = Map::from_iter([("data_url".into(), s.into())]);
-    if let Some(n) = opt_s(filename, "filename")? {
-        m.insert("filename".into(), safe_filename(n).into());
-    }
-    let v = t.post_p(ep, &Value::Object(m), CAP_S)?;
-    req_path_key(&v, ep)?;
-    Ok(v)
-}
-pub(crate) fn stat_fs_path(t: &Rt, path: &str, sid: OptS<'_>) -> Res<Value> {
-    let ep = "/api/fs/stat";
-    let v = t.get(ep, fs_path_q(t, path, sid)?, CAP_S)?;
-    req_path_key(&v, ep)?;
-    if v["size"].as_u64().is_none() {
-        return Err(Re::InvalidResponse(format!("missing size in {ep}")));
-    }
-    Ok(v)
-}
-pub(crate) fn rename_fs_path(t: &Rt, path: &str, new_name: &str) -> Res<String> {
-    let (p, n) = (req_s(path, "path")?, check_entry_name(new_name)?);
-    let b = json!({ "path": p, "name": n });
-    Ok(path_or(&t.post_p("/api/fs/rename", &b, CAP_S)?, p))
 }
 pub(crate) fn write_fs_text(t: &Rt, path: &str, text: &str, sid: OptS<'_>) -> Res<String> {
     let (p, m) = text_body(path, text, sid)?;
@@ -624,17 +505,6 @@ pub(crate) fn export_report(
     }
     m.insert("formats".into(), Value::Array(out));
     t.post_p("/api/fs/export-report", &Value::Object(m), CAP_M)
-}
-pub(crate) fn mint_file_ticket(t: &Rt, r: FileTicketRoute, p: &str, id: OptS<'_>) -> Res<String> {
-    let mut m = json!({ "route": r.as_str(), "path": req_s(p, "path")? });
-    let obj = m.as_object_mut().expect("object");
-    if let Some(prof) = t.profile.as_deref() {
-        obj.insert("profile".into(), prof.into());
-    }
-    put_opt(obj, "session_id", id)?;
-    let v = t.post("/api/files/ticket", None, Some(&m), CAP_T)?;
-    let err = || Re::InvalidResponse("missing or invalid file ticket".into());
-    Ok(check_ticket(v["ticket"].as_str().ok_or_else(err)?, true)?.to_owned())
 }
 fn fetch_file_bytes(t: &Rt, ep: &str, p: &FileFetchParams<'_>) -> Res<BinaryResponse> {
     let range = check_range(p.range)?;
@@ -666,13 +536,6 @@ pub(crate) fn mkdir_files(t: &Rt, path: &str) -> Res<String> {
     let b = json!({ "path": p });
     Ok(path_or(&t.post_p("/api/files/mkdir", &b, CAP_S)?, p))
 }
-pub(crate) fn fetch_git_file_diff(t: &Rt, repo: &str, file: &str) -> Res<String> {
-    let mut q = Query::default();
-    q.push("path", req_s(repo, "path")?);
-    q.push("file", req_s(file, "file")?);
-    let v = t.get("/api/git/file-diff", q.done(), CAP_L)?;
-    Ok(v["diff"].as_str().unwrap_or_default().to_owned())
-}
 /// `GET /api/media/proxy?url=...` (accepts `data_url`, `dataUrl`, or bare string JSON body).
 pub(crate) fn fetch_media_proxy_data_url(t: &Rt, url: &str) -> Res<String> {
     let q = Some(format!("url={}", percent_encode(check_http_url(url)?)));
@@ -687,112 +550,6 @@ pub(crate) fn fetch_media_proxy_data_url(t: &Rt, url: &str) -> Res<String> {
     ok.map(str::to_owned)
         .ok_or_else(|| Re::InvalidResponse("missing data_url in media proxy".into()))
 }
-pub(crate) fn fetch_media_proxy_thumb(t: &Rt, url: &str) -> Option<mf::CachedThumb> {
-    mf::decode_data_image(&fetch_media_proxy_data_url(t, url).ok()?)
-}
-pub(crate) fn search_sessions(t: &Rt, p: &SessionSearchQuery<'_>) -> Res<Value> {
-    let Some(trimmed) = opt_s(Some(p.query), "search query")? else {
-        return Ok(json!({ "results": [] }));
-    };
-    let mut q = Query::default();
-    q.push("q", trimmed);
-    if let Some(lim) = p.limit {
-        q.push("limit", &lim.clamp(1, 100).to_string());
-    }
-    q.prof(t);
-    for (k, v) in [
-        ("source", p.source),
-        ("sources", p.sources),
-        ("exclude_sources", p.exclude_sources),
-    ] {
-        q.opt(k, v)?;
-    }
-    t.get("/api/sessions/search", q.done(), CAP_M)
-}
-pub(crate) fn backfill_session_owners(t: &Rt) -> Res<Value> {
-    let b = t
-        .profile
-        .as_deref()
-        .map_or_else(|| json!({}), |p| json!({ "profile": p }));
-    t.post("/api/sessions/owner-backfill", None, Some(&b), CAP_S)
-}
-pub(crate) fn scan_session_pull_requests(t: &Rt, ids: &[&str]) -> Res<Value> {
-    let (mut seen, mut wanted) = (HashSet::new(), Vec::<Value>::new());
-    for &raw in ids {
-        if let Some(id) = opt_s(Some(raw), "session ID")?
-            && seen.insert(id)
-        {
-            wanted.push(id.into());
-        }
-        if wanted.len() == MAX_PR_SCAN_IDS {
-            break;
-        }
-    }
-    if wanted.is_empty() {
-        return Ok(json!({ "pull_requests": {}, "scanned": [] }));
-    }
-    t.post_p(
-        "/api/profiles/sessions/pull-requests",
-        &json!({ "ids": wanted }),
-        CAP_M,
-    )
-}
-pub(crate) fn start_hermes_update(t: &Rt, p: &UpdateParams<'_>) -> Res<Value> {
-    let mut m = Map::new();
-    for (k, on) in [("force", p.force), ("escalate", p.escalate)] {
-        if on {
-            m.insert(k.into(), true.into());
-        }
-    }
-    put_opt(&mut m, "action_id", p.action_id)?;
-    let b = (!m.is_empty()).then_some(Value::Object(m));
-    t.post("/api/hermes/update", None, b.as_ref(), CAP_S)
-}
-pub(crate) fn cancel_hermes_update(t: &Rt, action_id: OptS<'_>) -> Res<Value> {
-    let b = opt_s(action_id, "action_id")?.map(|a| json!({ "action_id": a }));
-    t.post("/api/hermes/update/cancel", None, b.as_ref(), CAP_S)
-}
-pub(crate) fn set_hermes_update_channel(t: &Rt, ch: UpdateChannel) -> Res<Value> {
-    let b = json!({ "channel": ch.as_str() });
-    t.post_p("/api/hermes/update/channel", &b, CAP_M)
-}
-pub(crate) fn fetch_logs(t: &Rt, p: &LogsQuery<'_>) -> Res<Value> {
-    let mut q = Query::default();
-    q.opt("file", p.file)?;
-    if let Some(n) = p.lines {
-        q.push("lines", &n.max(1).to_string());
-    }
-    for (k, raw) in [("level", p.level), ("component", p.component)] {
-        if let Some(v) = opt_s(raw, k)?.filter(|v| !v.eq_ignore_ascii_case("all")) {
-            q.push(k, v);
-        }
-    }
-    q.opt("search", p.search)?;
-    q.prof(t);
-    t.get("/api/logs", q.done(), CAP_L)
-}
-
-macro_rules! keep { ($($x:expr);+ $(;)?) => { $(let _ = $x;)+ }; }
-const _: fn() = || {
-    type Spawn = fn(Rt, &str, fn(&Rt)) -> Res<async_channel::Receiver<()>>;
-    keep! {
-        Rt::spawn_blocking as Spawn; Re::is_missing_route; Rt::from_shared; Rt::capture;
-        Rt::with_profile; Rt::is_stale_shared; Rt::is_stale; FileTicketRoute::Download;
-        FileTicketRoute::Stream; UpdateChannel::Stable; UpdateChannel::Canary; UpdateChannel::Main;
-        ReportFormat::Md; ReportFormat::Docx; ReportFormat::Pdf; BinaryResponse::header;
-        fetch_elevenlabs_voices; set_stt_lease; fetch_voice_live_status; create_voice_live_session;
-        release_voice_live_session; fetch_gemini_live_models; upload_chat_file; upload_chat_image;
-        upload_chat_media; fetch_chat_workspaces; stat_fs_path; rename_fs_path; write_fs_text;
-        preflight_report_export; export_report; fetch_default_cwd; mint_file_ticket;
-        download_fs_file; stream_file; mkdir_files; fetch_git_file_diff; fetch_media_proxy_thumb;
-        mf::fetch_media_proxy_thumb; search_sessions; backfill_session_owners;
-        scan_session_pull_requests; start_hermes_update; fetch_update_active_work;
-        cancel_hermes_update; set_hermes_update_channel; check_hermes_update; fetch_update_receipt;
-        restart_gateway; fetch_logs;
-        |t: &Rt, b: &BinaryResponse| { let _ = (&t.connection_id, b.status, &b.content_type, &b.body); }
-    }
-};
-
 #[cfg(test)]
 #[path = "live_rest_ext_tests.rs"]
 mod tests;

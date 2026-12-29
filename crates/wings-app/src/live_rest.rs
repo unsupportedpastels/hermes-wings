@@ -276,19 +276,6 @@ pub(crate) fn fetch_sessions_snapshot(c: &HttpProxyClient, profile: &str) -> Res
     proxy_get(c, "/api/sessions", Some(q), "sessions")
 }
 
-/// Reads durable pinned session IDs for `profile` via `fetch_sessions_snapshot`.
-pub(crate) fn fetch_pinned_sessions(
-    c: &HttpProxyClient,
-    profile: &str,
-) -> Result<HashSet<String>, String> {
-    let val = fetch_sessions_snapshot(c, profile)?;
-    Ok(extract_array(&val, "sessions")
-        .iter()
-        .filter(|r| r["pinned"].as_bool() == Some(true))
-        .filter_map(|r| non_empty_str(&r["id"]).or_else(|| non_empty_str(&r["session_id"])))
-        .collect())
-}
-
 /// Outcome error for optimistic-concurrency session mutations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SessionMutationError {

@@ -7,7 +7,6 @@ use crate::fixture_parse::{format_relative_time, row_from_session};
 use crate::globals::ProtocolClientGlobal;
 #[cfg(test)]
 use crate::live_rest::fetch_sessions_snapshot;
-use crate::prefs::{self, UiPrefs};
 use crate::workspace::{ConnectionMode, WingsWorkspace};
 use crate::workspace_mutations::norm_profile;
 use gpui::{Context, Div, Window};
@@ -19,6 +18,7 @@ use wings_protocol::core::subagents::{
 };
 use wings_protocol::core::types::SubagentSummary;
 use wings_protocol::core::{Client, Phase};
+#[cfg(test)]
 use wings_protocol::http_proxy::HttpProxyClient;
 use wings_protocol::sidebar_model::{
     ActiveProjectSummary as Aps, GroupBranchesOptions as Gbo, PortalBranchCluster as Pbc,
@@ -33,7 +33,7 @@ use wings_sidebar::subagent_popover::{
     sanitize_popover_px, should_show_subagent_popover,
 };
 use wings_sidebar::view::render_sidebar_with_search;
-use wings_ui::{PortalAccent, Theme};
+use wings_ui::Theme;
 #[path = "subagent_hover.rs"]
 mod hover;
 pub(crate) use hover::{
@@ -43,29 +43,10 @@ pub(crate) use hover::{
 pub(crate) use hover::{hover_hide_grace, hover_open_delay};
 const MAX_CACHED_PROFILES: usize = 32;
 const MAX_CACHED_SESSIONS: usize = 256;
-/// Retains a compile-time reference to `live_rest::fetch_pinned_sessions` (used by existing
-/// tests in `live_rest_tests` / `live_bridge_tests`) without issuing duplicate HTTP reads.
-const _: fn(&HttpProxyClient, &str) -> Result<HashSet<String>, String> =
-    crate::live_rest::fetch_pinned_sessions;
 type TaskBatch = (usize, Vec<Task>);
 type Dots = HashMap<String, Dot>;
 /// Expanded branch cluster root IDs keyed by `(profile, project_id)` (`None` = ungrouped).
 pub(crate) type ExpandedClusters = HashMap<(String, Option<String>), HashSet<String>>;
-/// Startup preferences decoded from a single [`prefs::load_startup_bundle`] disk read.
-pub(crate) type StartupPrefsTuple = (UiPrefs, PortalAccent, bool, Option<Vec<String>>);
-/// Loads startup UI preferences, accent, autopredict flag, and hidden status items once.
-pub(crate) fn load_startup_bundle(no_preset: bool) -> StartupPrefsTuple {
-    if !no_preset {
-        return (UiPrefs::default(), PortalAccent::default(), true, None);
-    }
-    let b = prefs::load_startup_bundle();
-    let raw = &b.raw;
-    let acc = raw.get(prefs::PORTAL_ACCENT_KEY).and_then(Value::as_str);
-    let accent = acc.and_then(prefs::parse_portal_accent).unwrap_or_default();
-    let ap_v = raw.get(prefs::COMPOSER_AUTOPREDICT_KEY);
-    let ap = ap_v.and_then(prefs::prefs_aux::parse_composer_autopredict_write);
-    (b.ui, accent, ap.unwrap_or(true), b.hidden_status_items)
-}
 /// Owner-scoped per-profile cache of parsed `GET /api/sessions?limit=100` rows, owned by
 /// `DirtyRefresh` inside `LiveState` so it clears on disconnect/reset and never leaks globally.
 #[derive(Clone, Debug, Default, PartialEq)]

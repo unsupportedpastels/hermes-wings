@@ -5,8 +5,9 @@ use std::net::TcpListener;
 use wings_protocol::api::Connection;
 use wings_protocol::http_proxy::HttpProxyClient;
 
-use super::{fetch_pinned_sessions, fetch_sessions_snapshot};
+use super::fetch_sessions_snapshot;
 use crate::install_test_guards;
+use crate::live_project::subagent_sidebar_sync::parse_sessions_snapshot;
 
 fn client_for(url: String) -> HttpProxyClient {
     let conn = Connection {
@@ -53,9 +54,10 @@ fn fetch_sessions_snapshot_and_pinned_delegate_identically() {
     let client = client_for(url);
 
     let snap_prof = fetch_sessions_snapshot(&client, "work space").expect("snapshot profile");
-    let pins_prof = fetch_pinned_sessions(&client, "work space").expect("pinned profile");
+    let pins_prof =
+        parse_sessions_snapshot(&fetch_sessions_snapshot(&client, "work space").unwrap()).0;
     let snap_blank = fetch_sessions_snapshot(&client, "   ").expect("snapshot blank");
-    let pins_blank = fetch_pinned_sessions(&client, "   ").expect("pinned blank");
+    let pins_blank = parse_sessions_snapshot(&fetch_sessions_snapshot(&client, "   ").unwrap()).0;
 
     assert_eq!(snap_prof, snap_blank);
     assert_eq!(snap_prof["total"], 4);
@@ -91,7 +93,9 @@ fn fetch_sessions_snapshot_and_pinned_propagate_same_errors() {
         "sessions request returned HTTP 503"
     );
     assert_eq!(
-        fetch_pinned_sessions(&client, "default").unwrap_err(),
+        fetch_sessions_snapshot(&client, "default")
+            .map(|snap| parse_sessions_snapshot(&snap))
+            .unwrap_err(),
         "sessions request returned HTTP 503"
     );
     assert_eq!(
@@ -99,7 +103,9 @@ fn fetch_sessions_snapshot_and_pinned_propagate_same_errors() {
         "invalid sessions response JSON"
     );
     assert_eq!(
-        fetch_pinned_sessions(&client, "").unwrap_err(),
+        fetch_sessions_snapshot(&client, "")
+            .map(|snap| parse_sessions_snapshot(&snap))
+            .unwrap_err(),
         "invalid sessions response JSON"
     );
     handle.join().expect("server thread");
