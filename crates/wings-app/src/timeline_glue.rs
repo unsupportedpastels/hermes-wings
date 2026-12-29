@@ -519,6 +519,8 @@ impl Element for TimelineRailOverlay {
                 prefix: &self.prefix,
                 loaded: entries,
             };
+            self.state
+                .follow_active(self.prefix.len() + entries.len(), window);
             build_timeline_rail_content(ticks, &self.state, &self.theme, cb)
         });
         let Some(outer) = outer else {

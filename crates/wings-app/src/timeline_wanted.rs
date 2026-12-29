@@ -1,11 +1,11 @@
 //! A message the reader asked for with a click. It stays wanted through a new connection, a
 //! window without focus, a running read of the whole chat and a rewritten chat, until the
 //! reader is there or was told why not.
-use super::{MARK, Navigation, Ws, current, drop_page, page, start};
+use super::{MARK, Ws, current, drop_page, page, start};
 use crate::workspace::workspace_scroll::{hold::can_auto_scroll, timeline_glue::jump_to_message};
 use crate::{globals::ProtocolClientGlobal as Pcg, workspace_actions::reply_glue};
 use gpui::{Context, Task};
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 use wings_protocol::core::history::timeline::{Mark, Read};
 use wings_shell::model::{ToastItem, ToastTone};
 use wings_transcript::{find::has_mounted_message_blocks, timeline_data::TIMELINE_ACTIVE_SLACK_PX};
@@ -26,9 +26,10 @@ pub(in super::super) struct Wanted {
     view: u64,
     session: String,
     row: u64,
-    /// The tick in the prompt index, to find it again after a rewrite renumbered the rows.
-    mark: Option<(usize, String)>,
-    relisted: bool,
+    /// The prompt as the index named it, to find it again after a rewrite renumbered the rows.
+    mark: Option<Mark>,
+    /// The new index, read page by page once the row is gone.
+    fresh: Option<Vec<Mark>>,
     _patience: Task<()>,
 }
 
@@ -66,7 +67,7 @@ pub(crate) fn gone(ws: &mut Ws, cx: &mut Context<Ws>) {
 /// Forgets a jump that has not arrived, with its read.
 pub(super) fn cancel(ws: &mut Ws) {
     ws.timeline.landing_on = None;
-    let relisting = ws.timeline.wanted.take().is_some_and(|w| w.relisted);
+    let relisting = ws.timeline.wanted.take().is_some_and(|w| w.fresh.is_some());
     let nav = &mut ws.timeline.navigation;
     if nav
         .reading
@@ -83,12 +84,15 @@ fn give_up(ws: &mut Ws, why: &str, cx: &mut Context<Ws>) {
 }
 
 pub(super) fn want(ws: &mut Ws, row: u64, cx: &mut Context<Ws>) {
+    let marks = &ws.timeline.navigation.marks;
+    let mark = marks.iter().find(|m| m.row == row).cloned();
+    want_mark(ws, row, mark, cx);
+}
+
+pub(super) fn want_mark(ws: &mut Ws, row: u64, mark: Option<Mark>, cx: &mut Context<Ws>) {
     let Some((view, session)) = displayed(ws).map(|(v, s)| (v, s.to_owned())) else {
         return elsewhere(ws, cx);
     };
-    let marks = &ws.timeline.navigation.marks;
-    let mark = marks.iter().position(|m| m.row == row);
-    let mark = mark.map(|at| (at, marks[at].preview.clone()));
     let patience = cx.spawn(async move |weak, cx| {
         cx.background_executor().timer(PATIENCE).await;
         let _ = weak.update(cx, |ws, cx| give_up(ws, SLOW, cx));
@@ -98,7 +102,7 @@ pub(super) fn want(ws: &mut Ws, row: u64, cx: &mut Context<Ws>) {
         session,
         row,
         mark,
-        relisted: false,
+        fresh: None,
         _patience: patience,
     });
     resolve(ws, cx);
@@ -145,7 +149,14 @@ pub(super) fn resolve(ws: &mut Ws, cx: &mut Context<Ws>) {
 }
 
 fn asked(read: Read) -> bool {
-    matches!(read, Read::Around(_) | Read::Index(None))
+    matches!(read, Read::Around(_) | Read::Index(_))
+}
+
+/// A new connection dropped the read: start again with the row.
+pub(super) fn restart(ws: &mut Ws) {
+    if let Some(wanted) = &mut ws.timeline.wanted {
+        wanted.fresh = None;
+    }
 }
 
 /// The tick that shows that something is being read for the reader.
@@ -160,40 +171,80 @@ pub(in super::super) fn loading(ws: &Ws) -> Option<String> {
     }
 }
 
-/// The page around the message could not be read. A compaction stores prompts again under new
-/// rows, so the index is read once more before giving up.
+/// The row of the message is gone. A compaction stores prompts again under new rows, so the
+/// index is read again before giving up.
 pub(super) fn missed(ws: &mut Ws, cx: &mut Context<Ws>) {
     let owner = ws.timeline.navigation.owner.clone();
     match (&mut ws.timeline.wanted, owner) {
-        (Some(wanted), Some(owner)) if !wanted.relisted && wanted.mark.is_some() => {
-            wanted.relisted = true;
+        (Some(wanted), Some(owner)) if wanted.fresh.is_none() && wanted.mark.is_some() => {
+            wanted.fresh = Some(Vec::new());
             start(ws, owner, Read::Index(None), vec![], None, cx);
         }
         _ => gone(ws, cx),
     }
 }
 
-/// Looks the message up in the index read by [`missed`], which replaces the old one.
-/// `Some(false)`: it has no new row.
-pub(super) fn relisted(ws: &mut Ws, marks: &[Mark]) -> Option<bool> {
-    let wanted = ws.timeline.wanted.as_mut().filter(|w| w.relisted)?;
-    let (at, preview) = wanted.mark.as_ref()?;
-    let same = marks
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.preview == *preview);
-    let found = same.min_by_key(|(i, _)| i.abs_diff(*at));
-    let moved = found.map(|(_, m)| m.row).filter(|row| *row != wanted.row);
-    wanted.row = moved.unwrap_or(wanted.row);
-    let nav = &mut ws.timeline.navigation;
-    *nav = Navigation {
-        last: nav.last.take(),
-        owner: nav.owner.take(),
-        generation: nav.generation,
-        started: true,
-        ..Default::default()
+/// Takes a page of the index read by [`missed`], and reads on until the message is found or the
+/// index ends. Hands the page back when it was asked for something else.
+pub(super) fn relisted(
+    ws: &mut Ws,
+    page: Vec<Mark>,
+    next: Option<u64>,
+    cx: &mut Context<Ws>,
+) -> Option<(Vec<Mark>, Option<u64>)> {
+    let Some(wanted) = &mut ws.timeline.wanted else {
+        return Some((page, next));
     };
-    Some(moved.is_some())
+    let Some(mut fresh) = wanted.fresh.take() else {
+        return Some((page, next));
+    };
+    let known: HashSet<_> = fresh.iter().map(|m| m.row).collect();
+    let old = fresh.len();
+    fresh.extend(page.into_iter().filter(|m| !known.contains(&m.row)));
+    let grew = fresh.len() > old && fresh.len() <= super::MAX_MARKS;
+    let more = next.filter(|_| grew);
+    let found = wanted
+        .mark
+        .as_ref()
+        .and_then(|mark| find(mark, &fresh, more.is_none(), &ws.timeline.navigation.marks));
+    let owner = ws.timeline.navigation.owner.clone();
+    if found.is_none()
+        && let (Some(after), Some(owner)) = (more, owner)
+    {
+        wanted.fresh = Some(fresh);
+        start(ws, owner, Read::Index(Some(after)), vec![], None, cx);
+        return None;
+    }
+    // A second miss of the found row ends in the notice, not in another round.
+    wanted.fresh = Some(Vec::new());
+    if let Some(row) = found {
+        wanted.row = row;
+    }
+    ws.timeline.navigation.replace(fresh, next);
+    if found.is_none() {
+        gone(ws, cx);
+    }
+    None
+}
+
+/// The row `mark` has in the index read so far, once that is certain. Two prompts that nothing
+/// tells apart are no answer: a jump to the wrong one looks like the right one.
+fn find(mark: &Mark, fresh: &[Mark], whole: bool, old: &[Mark]) -> Option<u64> {
+    let same: Vec<_> = if mark.sent.is_some() {
+        // Prompts sent at the same time are neighbors, and the next page may bring another one.
+        if !whole && fresh.last().is_some_and(|m| m.sent == mark.sent) {
+            return None;
+        }
+        fresh.iter().filter(|m| m.same_prompt(mark)).collect()
+    } else if whole && old.iter().filter(|m| m.preview == mark.preview).count() == 1 {
+        fresh.iter().filter(|m| m.preview == mark.preview).collect()
+    } else {
+        return None;
+    };
+    match same[..] {
+        [only] if only.row != mark.row => Some(only.row),
+        _ => None,
+    }
 }
 
 /// Goes to a message of the shown rows and stays with it until its real place is known.

@@ -29,7 +29,7 @@ pub(super) struct Navigation {
     // A retained mouse-down must not turn into an action in the next chat.
     pub(super) generation: u64,
     /// The prompt whose page is shown.
-    at: Option<u64>,
+    at: Option<(u64, Option<Mark>)>,
     /// The chat the ticks were last built for.
     last: Option<(u64, String)>,
     task: Option<Task<()>>,
@@ -81,6 +81,22 @@ impl Navigation {
         self.after = next;
         self.complete = next.is_none();
         self.range = None;
+    }
+
+    /// Puts a newer reading of the index in place of the old one. A reading that stopped early
+    /// keeps the ticks behind it: they are found again when they are clicked.
+    fn replace(&mut self, mut fresh: Vec<Mark>, mut next: Option<u64>) {
+        let mut old = std::mem::take(&mut self.marks);
+        if next.is_some()
+            && let Some(end) = fresh.last().and_then(|m| m.sent)
+            && let Some(at) = old.iter().position(|m| m.sent.is_some_and(|t| t > end))
+        {
+            fresh.extend(old.drain(at..));
+            next = self.after;
+        }
+        self.seen.clear();
+        self.cursors.clear();
+        self.extend(fresh, next);
     }
 }
 
@@ -177,7 +193,7 @@ pub(crate) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
         let chat = |o: &Option<Owner>| o.as_ref().map(|o| (o.scope.view, o.scope.session.clone()));
         let nav = &ws.timeline.navigation;
         let same = owner.is_none() || nav.last.is_none() || nav.last == chat(&owner);
-        let at = nav.at.filter(|_| same);
+        let at = nav.at.clone().filter(|_| same);
         ws.timeline.navigation = Navigation {
             last: chat(&owner).or_else(|| nav.last.clone()),
             owner: owner.clone(),
@@ -185,8 +201,9 @@ pub(crate) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
             ..Default::default()
         };
         // The page belonged to the old connection. The reader stays at its message.
-        if let Some(row) = at {
-            wanted::want(ws, row, cx);
+        wanted::restart(ws);
+        if let Some((row, mark)) = at {
+            wanted::want_mark(ws, row, mark, cx);
         }
     }
     wanted::resolve(ws, cx);
@@ -277,10 +294,8 @@ pub(super) fn start(
             let nav = &mut ws.timeline.navigation;
             match result {
                 Ok(Reply::Index(marks, next)) => {
-                    let found = wanted::relisted(ws, &marks);
-                    ws.timeline.navigation.extend(marks, next);
-                    if found == Some(false) {
-                        wanted::gone(ws, cx);
+                    if let Some((marks, next)) = wanted::relisted(ws, marks, next, cx) {
+                        ws.timeline.navigation.extend(marks, next);
                     }
                 }
                 Ok(Reply::Window(page)) => {
@@ -296,8 +311,11 @@ pub(super) fn start(
                         return;
                     };
                     wanted::cancel(ws);
-                    ws.timeline.navigation.at = match request {
-                        Read::Around(row) => Some(row),
+                    let nav = &mut ws.timeline.navigation;
+                    nav.at = match request {
+                        Read::Around(row) => {
+                            Some((row, nav.marks.iter().find(|m| m.row == row).cloned()))
+                        }
                         _ => None,
                     };
                     display.show(ws, &cx.global::<Pcg>().0);
@@ -319,16 +337,20 @@ pub(super) fn start(
                         }
                     }
                 }
-                Err(NOT_FOUND)
-                    if matches!(request, Read::Around(_)) && ws.timeline.wanted.is_some() =>
-                {
-                    wanted::missed(ws, cx);
+                Err(NOT_FOUND) if let Read::Around(row) = request => {
+                    if ws.timeline.wanted.is_none() {
+                        // Turning to the previous page asked for it.
+                        wanted::want(ws, row, cx);
+                    } else {
+                        wanted::missed(ws, cx);
+                    }
                 }
                 Err(_) => {
                     // A page that cannot be read says nothing about the index.
-                    nav.failed |= !matches!(request, Read::Around(_));
+                    let index = matches!(request, Read::Index(_));
+                    nav.failed |= index && ws.timeline.wanted.is_none();
                     nav.range = None;
-                    if ws.timeline.wanted.is_some() || matches!(request, Read::Newer { .. }) {
+                    if ws.timeline.wanted.is_some() || !index {
                         wanted::gone(ws, cx);
                     }
                 }

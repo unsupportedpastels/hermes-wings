@@ -1,10 +1,10 @@
 //! One tick of the thread timeline rail: press, keyboard, name, and the loading bar.
-use super::{TimelineState, build_timeline_bar};
+use super::{RAIL_MAX_SHARE, TimelineState, build_timeline_bar};
 use crate::model::{ActionHandler, TranscriptAction, on_click_action};
 use crate::timeline_data::{TIMELINE_RAIL_INSET_PX, TIMELINE_TICK_PITCH_PX, TimelineEntry};
 use gpui::{
     App, InteractiveElement, IntoElement, MouseButton, MouseUpEvent, ParentElement, Pixels, Point,
-    Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
+    Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, point,
 };
 use std::{rc::Rc, time::Duration};
 use wings_ui::scale::{design, px};
@@ -22,6 +22,56 @@ impl TimelineState {
     /// The tick whose message is being read.
     pub fn loading(&self) -> Option<String> {
         self.0.borrow().loading.clone()
+    }
+
+    /// Scrolls the rail so that `index` is on it, as little as possible.
+    fn bring(&self, index: usize, count: usize) -> Option<()> {
+        let s = self.0.borrow();
+        let all = count as f32 * TIMELINE_TICK_PITCH_PX;
+        let height = (s.pane_height? * RAIL_MAX_SHARE).clamp(TIMELINE_TICK_PITCH_PX, all);
+        let top = index as f32 * TIMELINE_TICK_PITCH_PX;
+        let at = -design(s.rail_scroll.offset().y);
+        let to = at.clamp((top + TIMELINE_TICK_PITCH_PX - height).max(0.0), top);
+        let to = to.min(all - height);
+        if to != at {
+            s.rail_scroll.set_offset(point(px(0.0), px(-to)));
+        }
+        Some(())
+    }
+
+    /// Keeps the active tick on a rail with more ticks than fit, unless the reader is using the
+    /// rail (`keepActiveInView` of `timeline-rail.tsx`). Only a change of the active tick, the
+    /// number of ticks or the height moves the rail.
+    pub fn follow_active(&self, count: usize, window: &Window) {
+        let mut s = self.0.borrow_mut();
+        let focused = s.keyboard.as_ref().is_some_and(|k| k.1.is_focused(window));
+        if !focused && let Some((at, _)) = s.keyboard.take() {
+            // The keys showed what this tick is.
+            s.hovered_index = s.hovered_index.filter(|h| *h != at || s.rail_hovered);
+        }
+        let now = (s.active_index, count, s.pane_height.unwrap_or(0.0));
+        let busy = s.rail_hovered || s.hovered_index.is_some() || focused;
+        if busy || s.followed == Some(now) {
+            return;
+        }
+        s.followed = Some(now);
+        drop(s);
+        self.bring(now.0, count);
+    }
+
+    /// Moves the focus to tick `to`, which may not be built yet.
+    fn focus(&self, to: usize, count: usize, window: &mut Window, cx: &mut App) {
+        let to = to.min(count.saturating_sub(1));
+        let kept = self.0.borrow_mut().keyboard.take().map(|k| k.1);
+        let handle = kept.unwrap_or_else(|| cx.focus_handle().tab_index(0).tab_stop(true));
+        {
+            let mut s = self.0.borrow_mut();
+            s.keyboard = Some((to, handle.clone()));
+            s.hovered_index = Some(to);
+        }
+        self.bring(to, count);
+        window.focus(&handle, cx);
+        window.refresh();
     }
 
     fn press(&self, id: &str, at: Point<Pixels>) {
@@ -52,7 +102,7 @@ pub(super) fn on_release(
 }
 
 pub(super) fn build(
-    index: usize,
+    (index, count): (usize, usize),
     entry: &TimelineEntry,
     look: (usize, Option<f32>, bool),
     state: &TimelineState,
@@ -70,6 +120,7 @@ pub(super) fn build(
         bar.into_any_element()
     };
     let (hovers, pressed, clicked) = (state.clone(), state.clone(), state.clone());
+    let keys = state.clone();
     let id = entry.id.clone();
     let jump = on_click_action(handler, TranscriptAction::JumpToMessage(entry.id.clone()));
     let mut tick = div()
@@ -80,7 +131,8 @@ pub(super) fn build(
         .role(Role::Button)
         .aria_label(entry.preview.clone())
         .aria_selected(index == active)
-        .tab_index(0)
+        .aria_position_in_set(index + 1)
+        .aria_size_of_set(count)
         .w_full()
         .h(px(TIMELINE_TICK_PITCH_PX))
         .pr(px(TIMELINE_RAIL_INSET_PX))
@@ -88,6 +140,10 @@ pub(super) fn build(
         .items_center()
         .justify_end()
         .cursor_pointer();
+    tick = match &state.0.borrow().keyboard {
+        Some((at, handle)) if *at == index => tick.track_focus(handle),
+        _ => tick.tab_index(0),
+    };
     if loading {
         tick = tick.aria_description(wings_i18n::generated::strings::COMMON_LOADING);
     }
@@ -108,12 +164,18 @@ pub(super) fn build(
             window.prevent_default();
             pressed.press(&id, event.position);
         })
-        .on_key_down(|event, window, cx| {
-            match event.keystroke.key.as_str() {
-                "up" => window.focus_prev(cx),
-                "down" => window.focus_next(cx),
-                _ => return,
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.modifiers.modified() {
+                return;
             }
+            let to = match event.keystroke.key.as_str() {
+                "up" => index.saturating_sub(1),
+                "down" => index + 1,
+                "home" => 0,
+                "end" => count,
+                _ => return,
+            };
+            keys.focus(to, count, window, cx);
             cx.stop_propagation();
         })
         .on_click(move |event, window, cx| {

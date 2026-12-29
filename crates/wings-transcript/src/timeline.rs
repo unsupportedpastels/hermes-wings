@@ -11,7 +11,7 @@ use std::rc::Rc;
 use wings_ui::scale::{design, px};
 
 use gpui::{
-    App, AvailableSpace, Bounds, Deferred, Div, Element, ElementId, GlobalElementId,
+    App, AvailableSpace, Bounds, Deferred, Div, Element, ElementId, FocusHandle, GlobalElementId,
     InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Point,
     ScrollHandle, SharedString, Size, Stateful, StatefulInteractiveElement, Style, Styled, Window,
     div, point, relative, size,
@@ -74,6 +74,10 @@ struct TimelineStateInner {
     /// Tick under the last press, and where that was.
     pressed: Option<(String, Point<Pixels>)>,
     loading: Option<String>,
+    /// The tick the arrow keys moved the focus to, and the focus itself.
+    keyboard: Option<(usize, FocusHandle)>,
+    /// Active tick, number of ticks and height of the rail when it was last scrolled for them.
+    followed: Option<(usize, usize, f32)>,
 }
 
 /// Shared interior-mutable hover, active, reveal, and preference state for [`render_timeline_rail`].
@@ -204,11 +208,14 @@ impl TimelineState {
         s.active_index = 0;
         s.pressed = None;
         s.loading = None;
+        s.keyboard = None;
+        s.followed = None;
         s.rail_hovered = false;
         s.revealed = false;
     }
 
-    pub(crate) fn rail_scroll(&self) -> ScrollHandle {
+    /// Where a rail with more ticks than fit is scrolled to.
+    pub fn rail_scroll(&self) -> ScrollHandle {
         self.0.borrow().rail_scroll.clone()
     }
 
@@ -458,7 +465,7 @@ pub(crate) fn build_timeline_strip(
     for idx in shown.clone() {
         let entry = entries.get(idx).expect("visible tick");
         let look = (active, hover_f, expanded);
-        let tick = tick::build(idx, entry, look, state, theme, handler);
+        let tick = tick::build((idx, entries.len()), entry, look, state, theme, handler);
         track = track.child(tick);
     }
     track = track.children(spacer(entries.len() - shown.end));
@@ -477,6 +484,8 @@ pub(crate) fn build_timeline_strip(
         .track_scroll(&rail_scroll)
         .opacity(opacity)
         .hover(|s| s.opacity(1.0))
+        .focusable()
+        .in_focus(|s| s.opacity(1.0))
         .on_mouse_down(gpui::MouseButton::Left, crate::model::stop_selection_press)
         .on_mouse_up(gpui::MouseButton::Left, tick::on_release(state, handler))
         .on_mouse_up_out(gpui::MouseButton::Left, tick::on_release(state, handler))

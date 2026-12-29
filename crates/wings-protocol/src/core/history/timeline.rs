@@ -124,10 +124,20 @@ pub enum Read {
     Detail(u64),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
     pub row: u64,
+    /// When the prompt was sent. A compaction stores a prompt again under a new row, but keeps this.
+    pub sent: Option<f64>,
     pub preview: String,
+}
+
+impl Mark {
+    /// Whether both name the same prompt, whatever row it is stored under. The text alone does
+    /// not tell: it is cut, and people write "continue" many times.
+    pub fn same_prompt(&self, other: &Self) -> bool {
+        self.sent.is_some() && self.sent == other.sent && self.preview == other.preview
+    }
 }
 
 pub struct Window {
@@ -284,7 +294,8 @@ impl Reader {
                         .chars()
                         .take(120)
                         .collect();
-                    marks.push(Mark { row, preview });
+                    let sent = entry["timestamp"].as_f64().filter(|t| *t > 0.0);
+                    marks.push(Mark { row, sent, preview });
                 }
                 let next = if p["has_more"].as_bool().ok_or(invalid)? {
                     Some(

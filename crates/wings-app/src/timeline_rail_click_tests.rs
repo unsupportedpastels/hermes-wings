@@ -14,7 +14,10 @@ fn turns(count: u64, tools: u64) -> Vec<Value> {
     };
     let mut rows = Vec::new();
     for turn in 0..count {
-        rows.push(json!({"id":next(),"role":"user","content":format!("ask {turn}")}));
+        rows.push(
+            json!({"id":next(),"role":"user","content":format!("ask {turn}"),
+            "timestamp":1_790_000_000.5 + turn as f64}),
+        );
         for tool in 0..tools {
             let call = format!("call-{turn}-{tool}");
             rows.push(
@@ -33,6 +36,14 @@ fn turns(count: u64, tools: u64) -> Vec<Value> {
     rows
 }
 
+/// `chat` after a compaction: every row from `from` on is stored again under a higher one.
+fn compacted(mut chat: Vec<Value>, from: usize) -> Vec<Value> {
+    for row in &mut chat[from..] {
+        row["id"] = (row["id"].as_u64().unwrap() + 50_000).into();
+    }
+    chat
+}
+
 /// A gateway that answers history reads of one stored chat, each on its own time.
 #[derive(Clone, Default)]
 struct Answers(std::sync::Arc<std::sync::Mutex<Script>>);
@@ -44,8 +55,10 @@ struct Script {
     slow: Duration,
     /// Status of the next reads around a prompt instead of an answer.
     refuse: Option<u16>,
-    /// A compaction stored every prompt again under this much higher a row.
-    moved: u64,
+    /// Holds pages of the prompt index back this long.
+    slow_index: Duration,
+    /// The chat as a rewrite left it.
+    rewritten: Option<Vec<Value>>,
 }
 
 fn serve(listener: TcpListener, chat: Vec<Value>, answers: Answers) {
@@ -67,24 +80,34 @@ fn serve(listener: TcpListener, chat: Vec<Value>, answers: Answers) {
                     rest.split(['&', ' ']).next().map(str::to_owned)
                 };
                 let num = |name: &str| arg(name).and_then(|n| n.parse::<usize>().ok());
-                let (slow, refuse, moved) = {
+                let (slow, refuse, rewritten, slow_index) = {
                     let mut script = answers.0.lock().unwrap();
                     script.asked.push(first.clone());
-                    (script.slow, script.refuse, script.moved)
+                    (
+                        script.slow,
+                        script.refuse,
+                        script.rewritten.clone(),
+                        script.slow_index,
+                    )
                 };
-                let mut chat = chat;
-                for row in &mut chat {
-                    row["id"] = (row["id"].as_u64().unwrap() + moved).into();
-                }
+                let chat = rewritten.unwrap_or(chat);
                 let limit = num("limit").unwrap_or(500);
                 let mut body = json!({"session_id":SID,"profile":PROFILE});
                 if first.contains("/timeline?") {
-                    let entries: Vec<_> = chat
+                    std::thread::sleep(slow_index);
+                    let mut entries: Vec<_> = chat
                         .iter()
                         .filter(|r| r["role"] == "user")
-                        .map(|r| json!({"row_id":r["id"],"preview":r["content"]}))
+                        .map(|r| json!({"row_id":r["id"],"timestamp":r["timestamp"],"preview":r["content"]}))
                         .collect();
-                    body["pagination"] = json!({"has_more":false,"next_cursor":null});
+                    if let Some(after) = num("after_row_id") {
+                        let at = entries.iter().position(|e| e["row_id"] == after).unwrap();
+                        entries.drain(..=at);
+                    }
+                    let more = entries.len() > limit;
+                    entries.truncate(limit);
+                    let next = more.then(|| entries[limit - 1]["row_id"].clone());
+                    body["pagination"] = json!({"has_more":more,"next_cursor":next});
                     body["entries"] = entries.into();
                 } else if first.contains("/messages/around?") {
                     std::thread::sleep(slow);
@@ -226,6 +249,38 @@ impl Rig {
         )
     }
 
+    /// Wheels the rail so that `tick` is on it, and answers where it is.
+    fn bring(&mut self, tick: usize) -> Point<Pixels> {
+        frames(&mut self.v, 1);
+        let rail = self.v.debug_bounds("thread-timeline").expect("rail");
+        let scrolled = |rig: &mut Self| {
+            let ws = rig.win.read_with(&rig.v, |ws, _| {
+                ws.workspace.transcript.timeline.rail_scroll().offset().y
+            });
+            design(ws.unwrap())
+        };
+        let (prefix, loaded) = self.ticks();
+        let (height, all) = (f32::from(rail.size.height), (prefix + loaded) as f32 * 7.);
+        let to = (tick as f32 * 7. - height / 2.).clamp(0., (all - height).max(0.));
+        let position = point(rail.right() - px(12.), rail.center().y);
+        self.v
+            .simulate_mouse_move(position, None, Modifiers::none());
+        // No further than the rail goes: the rest would scroll the chat.
+        let dy = -to.floor() - scrolled(self);
+        if dy != 0. {
+            self.v.simulate_event(gpui::ScrollEvent {
+                position,
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), px(dy))),
+                modifiers: Modifiers::none(),
+                touch_phase: gpui::TouchPhase::Moved,
+                source: gpui::ScrollSource::Pointer,
+            });
+            frames(&mut self.v, 1);
+        }
+        let top = tick as f32 * 7. + 3.5 + scrolled(self);
+        point(position.x, rail.origin.y + px(top))
+    }
+
     /// Hover, press, a small movement, release.
     fn press(&mut self, at: Point<Pixels>, held: impl FnOnce(&mut Self)) {
         self.v.simulate_mouse_move(at, None, Modifiers::none());
@@ -325,7 +380,7 @@ impl Rig {
     /// The tick of prompt `turn` out of `count`, clicked.
     fn click(&mut self, turn: usize, count: usize) {
         let (prefix, loaded) = self.ticks();
-        let at = self.tick(turn + prefix + loaded - count);
+        let at = self.bring(turn + prefix + loaded - count);
         self.press(at, |_| {});
     }
 
@@ -478,7 +533,7 @@ fn click_survives_a_new_connection_and_a_window_without_focus(cx: &mut TestAppCo
 #[gpui::test]
 fn click_finds_a_prompt_that_a_compaction_stored_again(cx: &mut TestAppContext) {
     let mut rig = Rig::new(cx, turns(16, 6));
-    rig.script(|s| s.moved = 5000);
+    rig.script(|s| s.rewritten = Some(compacted(turns(16, 6), 0)));
     rig.click(5, 16);
     rig.at("compaction", 5);
     rig.close();
@@ -585,3 +640,8 @@ fn click_works_from_an_older_page_to_every_other_place(cx: &mut TestAppContext) 
     }
     rig.close();
 }
+
+#[path = "timeline_keyboard_tests.rs"]
+mod keyboard;
+#[path = "timeline_rewrite_tests.rs"]
+mod rewrite;
