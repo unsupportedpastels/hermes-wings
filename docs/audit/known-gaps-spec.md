@@ -2,7 +2,7 @@
 
 This list compares Wings with Hermes Desktop at `584faaea58acf567bf1df268a33c3773f515804f`. It also records platform checks that still need a device or account. Closed numbers are never reused. `tools/parity_scan.py` reads the identifiers in this file, including the full dotted method names.
 
-**Item count:** 21 entries.
+**Item count:** 19 entries.
 
 ## Platform support and verification
 
@@ -24,17 +24,9 @@ Unsigned, per-user Inno Setup 6 installation, upgrade and removal were tested on
 
 Spelling suggestions require Enchant 2, Hunspell or Aspell and an installed dictionary. Wings does not bundle a dictionary. With the providers hidden in a test, chat still worked but there were no suggestions.
 
-### 26. macOS spellcheck
-
-Verify the composer’s suggestions and Add to Dictionary on macOS with `NSSpellChecker`. Both actions were exercised on Windows 11 in English.
-
 ### 27. Native notifications and embedded focus
 
 Check notification action callbacks and DOM window focus in the macOS webview. Focus events were observed in WebView2 and WebKitGTK, and inline preview messages reached the Windows InPrivate handler. These checks did not exercise a real vault account. See item 1 for audio.
-
-### 29. macOS page editing menu
-
-Check `contextMenuEdit` for Cut, Copy, Paste and Select All in a macOS embedded page. Those commands were exercised on Windows. Undo is a keyboard command, not an item in the page menu at this pin.
 
 ## Native UI and playback
 
