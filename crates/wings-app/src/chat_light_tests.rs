@@ -1,4 +1,102 @@
 use super::*;
+fn connected(cx: &mut TestAppContext, label: &str) -> Rig {
+    let first = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, label, vec![first], true);
+    rig.main
+        .update(cx, |root, _, cx| {
+            root.live.splits.as_mut().unwrap().host = Some(Default::default());
+            cx.notify();
+        })
+        .unwrap();
+    sync(cx, rig.main);
+    cx.update_global::<Pcg, _>(|g, _| {
+        while let Ok(cmd) = rig.wire.try_recv() {
+            if let Command::Rpc {
+                id, method, params, ..
+            } = cmd
+                && method == "session.resume"
+            {
+                let name = params["session_id"].as_str().unwrap();
+                let result = json!({"stored_session_id":name,"session_id":format!("rt:{name}"),
+                    "model":"test-model","messages":[{"role":"user","content":"Start"}]});
+                g.0.event(Event::Result {
+                    id,
+                    result: Ok(result),
+                });
+            }
+        }
+    });
+    sync(cx, rig.main);
+    rig
+}
+
+#[gpui::test]
+fn front_editor_owns_find_escape_and_the_return_from_settings(cx: &mut TestAppContext) {
+    use gpui::{Focusable, Modifiers, MouseButton, VisualTestContext};
+    use wings_shell::model::NavDestination;
+    let rig = connected(cx, "split-focus");
+    let [left, right] = rig
+        .main
+        .read_with(cx, |root, _| {
+            let host = root.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            ["a", "b"].map(|s| host.chat(root.live.tab_view_ids[s]))
+        })
+        .unwrap();
+    let mut vcx = VisualTestContext::from_window(rig.main.into(), cx);
+    let at = left.read_with(cx, |ws, _| ws.transcript_scroll.bounds().center());
+    vcx.simulate_mouse_move(at, None, Modifiers::none());
+    vcx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, _| {
+            assert_eq!(ws.front_chat(), Some(ws.live.tab_view_ids["a"]))
+        })
+        .unwrap();
+    rig.main
+        .update(cx, |ws, w, cx| {
+            crate::keymap_run::run_menu(ws, "composer.focus", w, cx)
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| assert!(left.read(cx).composer_input.focus_handle(cx).is_focused(w)));
+    let os = vcx.update(|_, cx| cx.platform_info().os);
+    let find = Keystroke::parse_with_os("secondary-f", os).unwrap();
+    cx.dispatch_keystroke(rig.main.into(), find);
+    cx.run_until_parked();
+    left.read_with(cx, |ws, _| assert!(ws.workspace.transcript.find.open));
+    right.read_with(cx, |ws, _| assert!(!ws.workspace.transcript.find.open));
+    rig.main
+        .update(cx, |root, w, cx| {
+            let ev = gpui::KeyDownEvent {
+                keystroke: Keystroke::parse("escape").unwrap(),
+                is_held: true,
+                prefer_character_input: false,
+            };
+            root.handle_key_down(&ev, w, cx);
+        })
+        .unwrap();
+    left.read_with(cx, |ws, _| assert!(ws.workspace.transcript.find.open));
+    press(cx, rig.main, "escape");
+    left.read_with(cx, |ws, _| assert!(!ws.workspace.transcript.find.open));
+    act(cx, rig.main, Act::SelectTab("b".into()));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| assert!(right.read(cx).composer_input.focus_handle(cx).is_focused(w)));
+    for target in [NavDestination::Settings, NavDestination::Chats] {
+        rig.main
+            .update(cx, |ws, w, cx| {
+                ws.navigate_to(target, std::time::Instant::now(), w, cx)
+            })
+            .unwrap();
+        vcx.run_until_parked();
+    }
+    rig.main
+        .read_with(cx, |ws, _| {
+            assert_eq!(ws.front_chat(), Some(ws.live.tab_view_ids["b"]))
+        })
+        .unwrap();
+    vcx.update(|w, cx| assert!(right.read(cx).composer_input.focus_handle(cx).is_focused(w)));
+}
 
 #[gpui::test]
 fn a_retained_command_needs_the_same_connection_epoch(cx: &mut TestAppContext) {
@@ -44,28 +142,7 @@ fn a_retained_command_needs_the_same_connection_epoch(cx: &mut TestAppContext) {
 fn an_effort_click_and_clipboard_toast_stay_with_their_owner(cx: &mut TestAppContext) {
     use wings_composer::model::{ComposerAction, EffortLevel};
     use wings_transcript::model::TranscriptAction;
-    let mut rig = launch(
-        cx,
-        "split-commands",
-        vec![divided(saved(&["a", "b"], 1, &[]), Edge::Right)],
-        true,
-    );
-    rig.main
-        .update(cx, |root, _, cx| {
-            root.live.splits.as_mut().unwrap().host = Some(Default::default());
-            cx.notify();
-        })
-        .unwrap();
-    sync(cx, rig.main);
-    cx.update_global::<Pcg,_>(|g,_|{
-        while let Ok(cmd)=rig.wire.try_recv(){
-            if let Command::Rpc{id,method,params,..}=cmd && method=="session.resume" {
-                let name=params["session_id"].as_str().unwrap();
-                g.0.event(Event::Result{id,result:Ok(json!({"stored_session_id":name,"session_id":format!("rt:{name}"),"model":"test-model","messages":[{"role":"user","content":"Start"}]}))});
-            }
-        }
-    });
-    sync(cx, rig.main);
+    let mut rig = connected(cx, "split-commands");
     let chat = rig
         .main
         .read_with(cx, |root, cx| {

@@ -131,6 +131,7 @@ impl WingsWorkspace {
                             }
                         });
                         self.sync_live_after(window, cx);
+                        self.on_front(cx, |chat, cx| chat.focus_composer(window, cx));
                     }
                 } else {
                     self.shell.select_tab(&id);

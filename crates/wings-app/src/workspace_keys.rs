@@ -164,6 +164,9 @@ impl WingsWorkspace {
             return crate::palette::key(self, ks, window, cx);
         }
         if key == "escape" && plain {
+            if event.is_held && self.front_pane(cx).is_some() {
+                return;
+            }
             return self.handle_escape(event.is_held, window, cx);
         }
         let popup_open = crate::menu_gate::any_popup_open(self, window, cx);
@@ -198,6 +201,13 @@ impl WingsWorkspace {
         }
         let bare_cmd = cmd_mod && !m.alt && !m.shift && !m.function;
         if bare_cmd && key.eq_ignore_ascii_case("l") {
+            if !popup_open
+                && self
+                    .on_front(cx, |chat, cx| chat.focus_composer_opt(Some(window), cx))
+                    .is_some()
+            {
+                return;
+            }
             if self.shell.active_nav == NavDestination::Chats
                 && self.composer_menu_clear()
                 && !self.connect_input_focused(window, cx)
@@ -207,6 +217,14 @@ impl WingsWorkspace {
             return;
         }
         if self.workspace.sidebar.project_menu.is_some() {
+            return;
+        }
+        if !popup_open
+            && !self.workspace.sidebar.search_focused
+            && self
+                .on_front(cx, |chat, cx| chat.handle_key_down(event, window, cx))
+                .is_some()
+        {
             return;
         }
         if !popup_open && find::try_key(self, event, window, cx) {
@@ -587,6 +605,12 @@ impl WingsWorkspace {
             if !is_held {
                 group_chat::stop_on_escape(self, cx);
             }
+            return;
+        }
+        if self
+            .on_front(cx, |chat, cx| chat.handle_escape(is_held, window, cx))
+            .is_some()
+        {
             return;
         }
         if !is_held && self.can_escape_cancel_turn(window, cx) {

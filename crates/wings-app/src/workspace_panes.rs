@@ -297,6 +297,14 @@ pub(super) fn capture_key(
         return;
     }
     let key = &event.keystroke;
+    if key.key == "escape"
+        && !key.modifiers.modified()
+        && event.is_held
+        && ws.front_pane(cx).is_some()
+    {
+        cx.stop_propagation();
+        return;
+    }
     let main_ime = ws.workspace.composer.completion_open
         && ws.composer_input.focus_handle(cx).is_focused(window)
         && ws.composer_input.read(cx).marked_range().is_some();
@@ -566,6 +574,12 @@ pub(crate) fn connect_stage(
 
 impl WingsWorkspace {
     pub(crate) fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .on_front(cx, |pane, cx| pane.focus_composer(window, cx))
+            .is_some()
+        {
+            return;
+        }
         self.pending_focus_root = false;
         self.workspace.sidebar.search_focused = false;
         self.workspace.composer.focused = true;

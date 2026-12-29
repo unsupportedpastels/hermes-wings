@@ -84,6 +84,31 @@ impl Drop for Slot {
 }
 
 impl Ws {
+    pub(crate) fn front_pane(&self, cx: &App) -> Option<Entity<Ws>> {
+        let host = self.live.splits.as_ref()?.host.as_ref()?;
+        if !self.shell.active_nav.is_native()
+            || crate::workspace_mutations::group_chat_glue::has_active_room(self)
+            || self.show_connect()
+        {
+            return None;
+        }
+        let slot = host.slots.get(&self.front_chat()?)?;
+        slot.owner
+            .current(self.live.connection_generation, cx)
+            .then(|| slot.chat.clone())
+    }
+    pub(crate) fn on_front<R>(
+        &self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut Self, &mut Context<Self>) -> R,
+    ) -> Option<R> {
+        let pane = self.front_pane(cx)?;
+        pane.update(cx, |chat, cx| {
+            let mut out = None;
+            chat.chat_action(cx, |chat, cx| out = Some(run(chat, cx)));
+            out
+        })
+    }
     /// The view shown by this window, not necessarily the app's selected tab.
     /// The window's navigation, status and secondary surfaces share this source.
     pub(crate) fn front_chat(&self) -> Option<u64> {

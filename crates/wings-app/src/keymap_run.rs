@@ -92,7 +92,11 @@ pub(crate) fn capture_key(
     }
     if !layer_blocks(ws)
         && ws.workspace.transcript.approval_ui.menu.is_none()
-        && crate::queue_glue::keys::walk(ws, event, window, cx)
+        && ws
+            .on_front(cx, |chat, cx| {
+                crate::queue_glue::keys::walk(chat, event, window, cx)
+            })
+            .unwrap_or_else(|| crate::queue_glue::keys::walk(ws, event, window, cx))
     {
         cx.stop_propagation();
         window.prevent_default();
@@ -134,7 +138,11 @@ fn text_inputs(ws: &WingsWorkspace) -> Vec<Entity<ComposerInput>> {
 
 /// An input method is composing text, so every key belongs to it.
 pub(crate) fn is_composing(ws: &WingsWorkspace, window: &Window, cx: &Cx<'_>) -> bool {
-    ws.browser_pane.tools.terminal_composing(window, cx)
+    ws.front_pane(cx).is_some_and(|p| {
+        text_inputs(p.read(cx))
+            .iter()
+            .any(|i| i.focus_handle(cx).is_focused(window) && i.read(cx).marked_range().is_some())
+    }) || ws.browser_pane.tools.terminal_composing(window, cx)
         || crate::tab_menu_glue::list_input_composing(window, cx)
         || text_inputs(ws).iter().any(|input| {
             input.focus_handle(cx).is_focused(window) && input.read(cx).marked_range().is_some()
@@ -294,7 +302,12 @@ fn may_run_while_typing(
             "conversation.scrollPageUp" | "conversation.scrollPageDown"
         );
     if pages {
-        return ws.composer_input.focus_handle(cx).is_focused(window)
+        return ws.front_pane(cx).is_some_and(|p| {
+            p.read(cx)
+                .composer_input
+                .focus_handle(cx)
+                .is_focused(window)
+        }) || ws.composer_input.focus_handle(cx).is_focused(window)
             || (wings_sidebar::row_gestures::clicked_row_focused(window, cx)
                 && !crate::menu_gate::any_blocking_surface(ws, window, cx));
     }
@@ -378,7 +391,18 @@ fn run(
         return run_nav(ws, id, window, cx);
     }
     if id.starts_with("composer.") {
+        if !matches!(id, "composer.voice" | "composer.dictate")
+            && let Some(used) =
+                ws.on_front(cx, |chat, cx| run_composer(chat, id, combo, window, cx))
+        {
+            return used;
+        }
         return run_composer(ws, id, combo, window, cx);
+    }
+    if id.starts_with("conversation.")
+        && let Some(used) = ws.on_front(cx, |chat, cx| run(chat, id, combo, window, cx))
+    {
+        return used;
     }
     match id {
         "agents.new" => return new_agent(ws, combo, cx),
@@ -425,7 +449,12 @@ fn run(
         "view.findInPage" if file_find::open(ws, window, cx) => {}
         "view.findInPage" => {
             file_find::close(ws, window, cx);
-            find::open_or_refocus(ws, window, cx);
+            if ws
+                .on_front(cx, |chat, cx| find::open_or_refocus(chat, window, cx))
+                .is_none()
+            {
+                find::open_or_refocus(ws, window, cx);
+            }
         }
         "view.findNext" if file_find::step(ws, true, window, cx) => {}
         "view.findPrevious" if file_find::step(ws, false, window, cx) => {}
@@ -668,6 +697,12 @@ fn close_tab(ws: &mut WingsWorkspace, window: &mut Window, cx: &mut Cx<'_>) {
 }
 
 fn step_find(ws: &mut WingsWorkspace, forward: bool, cx: &mut Cx<'_>) {
+    if ws
+        .on_front(cx, |chat, cx| step_find(chat, forward, cx))
+        .is_some()
+    {
+        return;
+    }
     if ws.workspace.transcript.find.open {
         find::step(ws, forward, cx);
     }
