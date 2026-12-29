@@ -101,3 +101,29 @@ fn one_press_of_escape_leaves_the_page_however_long_it_is(cx: &mut TestAppContex
         assert_eq!(rig.stops(), 0, "{what}: its repeats");
     }
 }
+
+#[gpui::test]
+fn cache_report_allows_the_panel_shortcut_but_owns_one_whole_escape_press(cx: &mut TestAppContext) {
+    for mac in [false, true] {
+        let mut rig = Rig::open(cx);
+        rig.mac = mac;
+        rig.fr.with(|ws, _, cx| {
+            ws.shell.hidden_items.clear();
+            ws.shell.status_bar.prompt_cache_label = Some("Cache cold".into());
+            ws.shell.status_bar.cache_miss = Some(Default::default());
+            cx.notify();
+        });
+        click(&mut rig, "portal-status-bar-prompt-cache");
+        assert!(rig.fr.vcx.debug_bounds("prompt-cache-miss-scope").is_some());
+        let before = rig.fr.with(|ws, _, _| ws.shell.overview_open);
+        rig.fr.key("secondary-j");
+        rig.fr
+            .with(|ws, _, _| assert_ne!(ws.shell.overview_open, before));
+        assert!(rig.fr.vcx.debug_bounds("chip-menu").is_some());
+        rig.escape(5);
+        assert!(rig.fr.vcx.debug_bounds("chip-menu").is_none());
+        assert_eq!(rig.stops(), 0);
+        rig.escape(1);
+        assert_eq!(rig.stops(), 1);
+    }
+}

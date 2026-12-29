@@ -195,3 +195,95 @@ fn missing_folder_reads_own_project_before_moving_and_keeps_a_bare_success(
         }
     }
 }
+
+#[gpui::test]
+fn the_bell_keeps_waits_and_notices_on_their_own_machines(cx: &mut TestAppContext) {
+    use crate::live_client::attention;
+    use crate::live_client::fleet_roster_fetch::fleet_sidebar_glue::fleet_machines::{
+        key,
+        tests::{list, machine, source},
+    };
+    let replies = |title| {
+        json!({
+            "session.active_list":{"sessions":[{"id":"same", "session_key":"same", "status":"waiting", "title":title}]},
+            "session.resume":{"session_id":"same","revision":1,"subscription_id":"sub","messages":[]},
+            "free_tier.status":{"has_guest":false,"profile":"default","notices":[{"id":"plan","title":title,"placement":"tray"}]}
+        })
+    };
+    let mut wire = Wire::open(cx, replies("Here"));
+    let mut lab = Peer::start(replies("There"));
+    let owner = key("bell-lab", "default");
+    wire.win
+        .update(&mut wire.cx, |ws, w, cx| {
+            ws.workspace.connection_id = "home".into();
+            ws.secondary
+                .upstream()
+                .with_store(|s| s.save_all(vec![machine("bell-lab", &lab.url)]))
+                .unwrap();
+            list(ws, &[source("home", true), source("bell-lab", true)]);
+            ws.live.last_phase = Some(Phase::Online);
+            attention::tick_at(ws, true, Instant::now(), None, w, cx);
+            ws.open_notifications(Instant::now(), w, cx);
+        })
+        .unwrap();
+    let title = |wire: &Wire| {
+        wire.win
+            .read_with(&wire.cx, |ws, _| {
+                ws.shell
+                    .free_tier_notice
+                    .as_ref()
+                    .map(|card| card.title.clone())
+            })
+            .unwrap()
+    };
+    wire.wait(|s| {
+        title(s).as_deref() == Some("Here")
+            && s.win
+                .read_with(&s.cx, |ws, _| ws.shell.agents_waiting == 2)
+                .unwrap()
+    });
+    let id = wire
+        .win
+        .read_with(&wire.cx, |ws, _| {
+            let waits = &ws.workspace.sidebar.waiting_chats;
+            assert!(
+                waits
+                    .iter()
+                    .any(|(p, row)| p == &owner && row.chat == "same")
+            );
+            assert!(
+                waits
+                    .iter()
+                    .any(|(p, row)| p == "default" && row.chat == "same")
+            );
+            ws.shell
+                .notification_items
+                .iter()
+                .find(|r| r.id.starts_with("waiting-") && r.id.contains("fleet"))
+                .unwrap()
+                .id
+                .clone()
+        })
+        .unwrap();
+    let button = format!("portal-notif-activate-{id}");
+    let at = wire.cx.debug_bounds(button.leak()).unwrap().center();
+    wire.cx.simulate_click(at, Default::default());
+    wire.wait(|_| !lab.calls("session.resume").is_empty());
+    wire.win
+        .update(&mut wire.cx, |ws, w, cx| {
+            ws.sync_from_client(w, cx);
+            assert_eq!(ws.workspace.active_profile, owner);
+            ws.open_notifications(Instant::now(), w, cx);
+        })
+        .unwrap();
+    wire.wait(|s| title(s).as_deref() == Some("There"));
+    assert!(wire.peer.calls("session.resume").is_empty());
+    assert_eq!(lab.calls("session.resume")[0]["profile"], "default");
+    for peer in [&mut wire.peer, &mut lab] {
+        assert_eq!(
+            peer.calls("free_tier.status"),
+            [json!({"profile":"default"})]
+        );
+        assert_eq!(peer.calls("session.active_list")[0]["profile"], "default");
+    }
+}

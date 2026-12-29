@@ -674,3 +674,27 @@ fn panels_markdown_disk_updates_keep_the_reader_and_active_match(cx: &mut TestAp
     v.simulate_keystrokes("shift-enter");
     assert!(has(&mut v, "file-line-5002"));
 }
+
+#[gpui::test]
+fn file_find_keeps_its_match_across_the_panel_shortcut(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    dir.write("where.md", "# One\n\nOne more\n");
+    let (win, mut v) = files_window(cx, &gateway, &dir);
+    open_md(&win, &mut v, &dir, "where.md");
+    v.simulate_keystrokes("secondary-f");
+    assert!(has(&mut v, "file-find"));
+    v.simulate_input("one");
+    v.simulate_keystrokes("secondary-g");
+    let front = |v: &mut Vcx| act(&win, v, |ws, _, _| ws.browser_pane.tools.front());
+    assert_eq!(front(&mut v), Some(Tool::Files));
+    v.simulate_keystrokes("secondary-j");
+    assert_eq!(front(&mut v), None);
+    v.simulate_keystrokes("secondary-j");
+    assert_eq!(front(&mut v), Some(Tool::Files));
+    assert!(has(&mut v, "file-find"));
+    act(&win, &mut v, |ws, _, _| {
+        let shown = state(ws).files.preview.as_ref().unwrap();
+        assert_eq!(shown.find.as_ref().unwrap().found.counter_label(), "2 / 2");
+        assert!(!ws.workspace.transcript.find.open);
+    });
+}

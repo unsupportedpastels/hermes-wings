@@ -692,3 +692,41 @@ fn focus_without_input_never_claims_a_session(cx: &mut gpui::TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui::test]
+fn an_embedded_page_never_claims_the_chat_behind_it(cx: &mut gpui::TestAppContext) {
+    use crate::workspace_actions::session_actions::session_move_fallback::wire::Wire;
+    let mut wire = Wire::open(cx, json!({}));
+    wire.cx.update(|_, cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            set_caps(&mut g.0, true, true);
+            set_session(&mut g.0, "behind");
+        });
+    });
+    wire.win
+        .update(&mut wire.cx, |ws, w, cx| {
+            ws.navigate_to(NavDestination::Settings, Instant::now(), w, cx);
+            assert!(!sync_workspace_at(ws, true, true, Instant::now(), w, cx));
+        })
+        .unwrap();
+    wire.cx.simulate_mouse_move(
+        gpui::point(gpui::px(24.), gpui::px(31.)),
+        None,
+        Default::default(),
+    );
+    wire.win
+        .update(&mut wire.cx, |ws, w, cx| {
+            let now = ws.live.presence.last_input.unwrap();
+            assert_eq!(ws.shell.active_nav, NavDestination::Settings);
+            assert!(sync_workspace_at(ws, true, true, now + ms(700), w, cx));
+            assert!(!sync_workspace_at(ws, true, true, now + ms(900), w, cx));
+        })
+        .unwrap();
+    wire.wait(|s| !s.peer.calls(CLIENT_ACTIVITY_METHOD).is_empty());
+    assert_eq!(
+        wire.peer.calls(CLIENT_ACTIVITY_METHOD),
+        [json!({
+            "basis":"page", "idle_seconds":0.7, "can_alert":true, "sessions":[]
+        })]
+    );
+}
