@@ -481,10 +481,11 @@ fn snapshot(ws: &Ws, bounds: Option<SavedWindowBounds>, client: &Client) -> Save
         ..SavedWindow::default()
     };
     let mut views = Vec::new();
+    let split = ws.live.splits.as_ref().is_some_and(|s| s.host.is_some());
     for tab in ws.shell.visual_tabs() {
         let view = ws.live.tab_view_ids.get(&tab.id);
         let open = client.tabs.iter().find(|t| Some(&t.view_id) == view);
-        let Some(mut keep) = open.and_then(|t| t.to_saved()) else {
+        let Some(mut keep) = open.and_then(|t| t.to_saved_for_layout(split)) else {
             continue;
         };
         // A new chat is named after its text, which may not come back.
@@ -497,10 +498,8 @@ fn snapshot(ws: &Ws, bounds: Option<SavedWindowBounds>, client: &Client) -> Save
         if ws.shell.is_tab_pinned(tab) {
             saved.pinned.push(saved.tabs.len());
         }
-        if ws.live.splits.is_some()
-            && let Some(view) = view
-        {
-            views.push(*view);
+        if ws.live.splits.is_some() {
+            views.extend(view.copied());
         }
         saved.tabs.push(keep);
     }

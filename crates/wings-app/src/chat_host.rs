@@ -300,6 +300,18 @@ impl Host {
                     continue;
                 }
             }
+            if !self.slots.contains_key(&view) {
+                let c = &mut cx.global_mut::<Pcg>().0;
+                if let Some(i) = c.index_of(view) {
+                    let tab = &mut c.tabs[i];
+                    if tab.chat.stored.is_empty()
+                        && tab.draft_key.is_empty()
+                        && !wings_protocol::remote_owner::is_remote(&tab.profile)
+                    {
+                        tab.own_draft_key();
+                    }
+                }
+            }
             let Some(owner) = Owner::of(
                 root.live.connection_generation,
                 &cx.global::<Pcg>().0,

@@ -28,8 +28,15 @@ impl Tab {
 
     /// What to save of this tab. `None` for an empty new chat.
     pub fn to_saved(&self) -> Option<SavedTab> {
+        self.to_saved_for_layout(false)
+    }
+
+    /// A split may have woken this tab before its draft journal is available.
+    /// Retain the named slot, even while it has no text. A flat window keeps
+    /// the ordinary policy for empty new chats.
+    pub fn to_saved_for_layout(&self, split: bool) -> Option<SavedTab> {
         let unsent = self.chat.stored.is_empty();
-        let empty = self.draft_key.is_empty() || !(self.asleep || self.has_draft());
+        let empty = self.draft_key.is_empty() || !(split || self.asleep || self.has_draft());
         // Another machine's chat needs its connection, which is not known this early.
         let far = crate::remote_owner::is_remote(&self.profile);
         if far || self.retired_replay || (unsent && empty) {

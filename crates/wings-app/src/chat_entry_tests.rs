@@ -115,3 +115,18 @@ fn sidebar_chat_to_left_edge_opens_beside_the_current_chat(cx: &mut TestAppConte
     );
     assert_eq!(asked(&mut rig), ["b"]);
 }
+#[gpui::test]
+fn a_visible_unsent_chat_keeps_its_name_while_the_journal_loads(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
+    let mut window = saved(&["a", "b", ""], 0, &[1]);
+    window.tabs[2].draft = "default:__new__:a".into();
+    let first = divided(window, Edge::Right);
+    let rig = launch(cx, "split-keep-unsent", vec![first], true);
+    sync(cx, rig.main);
+    cx.update(flush);
+    let back = tabs_file::load(&rig.dir.join("wings-tabs.json"));
+    let reopened = &back[GATEWAY][0];
+    assert_eq!(reopened.tabs.len(), 3);
+    assert_eq!(reopened.tabs[2].draft, "default:__new__:a");
+    assert!(arrangement(reopened).is_split());
+}
