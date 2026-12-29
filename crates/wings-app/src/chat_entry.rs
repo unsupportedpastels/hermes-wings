@@ -3,12 +3,18 @@
 use super::*;
 use wings_shell::tab_drag::{self, GroupDrop};
 
+#[path = "chat_split_menu.rs"]
+pub(crate) mod menu;
+
 pub(crate) struct SplitChats;
 impl Global for SplitChats {}
 
 pub(crate) fn watch(ws: &Ws, w: &Window, cx: &mut Context<Ws>) {
     if !cx.has_global::<SplitChats>() || !ws.is_live_mode() || ws.chat_owner.is_some() {
         return;
+    }
+    if !cx.has_global::<wings_sidebar::view::NewChatContext>() {
+        cx.set_global(wings_sidebar::view::NewChatContext(menu::open));
     }
     let weak = cx.weak_entity();
     tab_drag::watch_flat(w.window_handle().window_id(), cx, move |ids, cx| {

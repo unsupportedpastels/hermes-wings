@@ -636,6 +636,7 @@ impl Render for WingsWorkspace {
         let root = find_glue::attach(self, root, &theme, window, cx);
         let root = gc::attach_all_modals(self, root, &theme, cx);
         let root = crate::menu_gate::attach(root, cx);
+        let root = crate::window_tabs::splits::entry::menu::attach(self, root, cx);
         let root = crate::folder_picker::attach(self, root, &theme, cx);
         let root = crate::session_switcher::attach(self, root, window, cx);
         let root = fr::finish_render(self, root, &theme, window, cx);

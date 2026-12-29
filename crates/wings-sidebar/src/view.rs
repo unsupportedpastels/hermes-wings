@@ -53,6 +53,16 @@ use crate::subagent_popover::{
 #[cfg(test)]
 pub(crate) use search_row::{render_search_row_label, search_clear_action};
 
+/// Optional window-owned context menu for New chat. Kept out of the agent picker.
+pub struct NewChatContext(pub fn(&gpui::MouseDownEvent, &mut Window, &mut App));
+impl gpui::Global for NewChatContext {}
+
+fn new_chat_context(e: &gpui::MouseDownEvent, w: &mut Window, cx: &mut App) {
+    if let Some(open) = cx.try_global::<NewChatContext>().map(|menu| menu.0) {
+        open(e, w, cx);
+    }
+}
+
 #[path = "new_session.rs"]
 mod new_session;
 pub(crate) use new_session::new_session_keys;

@@ -130,3 +130,48 @@ fn a_visible_unsent_chat_keeps_its_name_while_the_journal_loads(cx: &mut TestApp
     assert_eq!(reopened.tabs[2].draft, "default:__new__:a");
     assert!(arrangement(reopened).is_split());
 }
+
+#[gpui::test]
+fn open_in_split_menu_defaults_to_right_and_keeps_the_unsent_slot(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, VisualTestContext};
+    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
+    let rig = launch(cx, "split-menu", vec![saved(&["a"], 0, &[])], true);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let button = v.debug_bounds("sidebar-new-chat").unwrap().center();
+    let none = Modifiers::none();
+    let open = |v: &mut VisualTestContext| {
+        v.simulate_mouse_move(button, None, none);
+        v.simulate_mouse_down(button, MouseButton::Right, none);
+        v.simulate_mouse_up(button, MouseButton::Right, none);
+        v.run_until_parked();
+        v.debug_bounds("new-chat-in-split")
+            .expect("Open in split")
+            .center()
+    };
+    let row = open(&mut v);
+    v.simulate_mouse_move(row, None, none);
+    v.run_until_parked();
+    for label in [
+        "new-split-Right",
+        "new-split-Down",
+        "new-split-Left",
+        "new-split-Up",
+    ] {
+        assert!(v.debug_bounds(label).is_some(), "{label}");
+    }
+    v.simulate_mouse_down(row, MouseButton::Left, none);
+    v.simulate_mouse_up(row, MouseButton::Left, none);
+    v.run_until_parked();
+    let back = cx.update(saved_now);
+    let first = &back[GATEWAY][0];
+    assert_eq!(first.tabs.len(), 2);
+    let layout = arrangement(first);
+    assert_eq!(layout.on_screen()[0], "default/a");
+    assert_eq!(layout.on_screen().len(), 2);
+    assert!(!first.tabs[1].draft.is_empty());
+    assert!(v.debug_bounds("new-chat-in-split").is_none());
+    open(&mut v);
+    press(cx, rig.main, "escape");
+    assert!(v.debug_bounds("new-chat-in-split").is_none());
+    assert_eq!(cx.update(saved_now)[GATEWAY][0].tabs.len(), 2);
+}

@@ -435,6 +435,7 @@ fn render_new_chat_main_button(
         .hover(move |s| s.bg(hover_bg))
         .active(move |s| s.bg(press_bg));
     el = el.debug_selector(|| "sidebar-new-chat".to_owned());
+    el = el.on_mouse_down(MouseButton::Right, super::new_chat_context);
     el = el.on_click(move |_, window, cx| {
         if let Some(ref state) = picker_state {
             close_picker(state, window, cx);
