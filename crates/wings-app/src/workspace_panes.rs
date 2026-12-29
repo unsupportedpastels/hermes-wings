@@ -284,7 +284,7 @@ pub(crate) fn keystroke_needs_root_notify(
 
 /// The popover captures these keys and changes its local selection before the
 /// field sees them. Leave both the list and the candidate untouched during IME.
-pub(super) fn capture_key(
+pub(crate) fn capture_key(
     ws: &mut WingsWorkspace,
     event: &gpui::KeyDownEvent,
     window: &mut Window,
@@ -332,7 +332,7 @@ pub(super) fn capture_key(
 }
 
 /// A retained popover row must not act on the next chat's list at the same index.
-pub(super) fn composer_callback(
+pub(crate) fn composer_callback(
     ws: &WingsWorkspace,
     cx: &Context<WingsWorkspace>,
 ) -> impl Fn(wings_composer::model::ComposerAction, &mut Window, &mut App) + 'static + use<> {
@@ -360,7 +360,7 @@ fn end_press(id: EntityId, cx: &mut App) -> bool {
     cx.has_global::<DraftPresses>() && cx.global_mut::<DraftPresses>().0.remove(&id).is_some()
 }
 
-fn track_draft_press(stage: Div, ws: &WingsWorkspace) -> Div {
+pub(crate) fn track_draft_press(stage: Div, ws: &WingsWorkspace) -> Div {
     let editor = ws.composer_input.downgrade();
     let id = editor.entity_id();
     stage
