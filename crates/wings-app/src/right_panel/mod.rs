@@ -108,7 +108,8 @@ pub(crate) struct Scope {
     tab: Option<String>,
     view: Option<(u64, u64)>,
     session_id: Option<String>,
-    local: bool,
+    // Host identity only. Whether this connection is local can change without a new tab.
+    remote: bool,
     pub(crate) cwd: Option<String>,
 }
 
@@ -136,7 +137,12 @@ impl Scope {
                 .into_iter()
                 .find(|s| !s.is_empty())
                 .cloned();
-            let cwd = client.0.tab_folder(owner);
+            // The status bar follows this window's projected chat, unlike the
+            // session-id-only project cache (which can name another agent).
+            let cwd = client
+                .0
+                .tab_folder(owner)
+                .or_else(|| ws.shell.status_bar.cwd.clone());
             return Self {
                 generation: ws.live.connection_generation,
                 connection: ws.workspace.connection_id.clone(),
@@ -147,13 +153,12 @@ impl Scope {
                 view: Some((vid, owner.binding)),
                 session_id,
                 cwd,
-                local: !wings_protocol::remote_owner::is_remote(&owner.profile)
-                    && otg::is_local_connection(ws)
-                    && client.0.gateway_url_for(owner).is_some_and(|url| {
+                remote: wings_protocol::remote_owner::is_remote(&owner.profile)
+                    || client.0.gateway_url_for(owner).is_none_or(|url| {
                         ws.secondary
                             .upstream()
                             .active_connection()
-                            .is_some_and(|a| a.url == url)
+                            .is_none_or(|a| a.url != url)
                     }),
             };
         }
@@ -174,7 +179,7 @@ impl Scope {
             saved: session.is_some(),
             view: view.map(|v| (v, 0)),
             session_id: session,
-            local: !foreign && otg::is_local_connection(ws),
+            remote: foreign,
             tab,
             cwd: cwd.filter(|c| !foreign && !c.trim().is_empty()),
         }
@@ -696,7 +701,13 @@ pub(crate) fn warn(ws: &mut Ws, title: &'static str, detail: Option<&str>, cx: &
 
 /// Returns `true` when the workspace folder is on this computer.
 pub(crate) fn is_local(ws: &Ws) -> bool {
-    otg::is_local_connection(ws) && ws.browser_pane.tools.scope().is_none_or(|s| s.local)
+    otg::is_local_connection(ws)
+        && !(ws.browser_pane.tools.covers_browser()
+            && ws
+                .browser_pane
+                .tools
+                .scope()
+                .is_some_and(|s| s.still_shown(ws) && s.remote))
 }
 
 #[cfg(test)]

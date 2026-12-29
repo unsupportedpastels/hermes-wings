@@ -119,7 +119,8 @@ impl Target {
         let scope = Scope::capture(ws, cx);
         let raw = raw_source(ws, cx, &scope, &source).unwrap_or_default();
         let mut path = resolve(&raw, scope.cwd.as_deref()).unwrap_or_default();
-        if scope.local
+        if !scope.remote
+            && panel::otg::is_local_connection(ws)
             && (path == "~" || path.starts_with("~/"))
             && let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         {
@@ -296,6 +297,7 @@ impl RenderOnce for Card {
         let opening = shown.is_some_and(|p| matches!(p.content, Content::Loading));
         let hide = shown.is_some();
         let t = self.theme;
+        let local_host = !target.scope.remote && panel::otg::is_local_connection(ws);
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hash = DefaultHasher::new();
         (
@@ -303,6 +305,7 @@ impl RenderOnce for Card {
             &target.scope,
             &target.source,
             &target.raw,
+            local_host,
         )
             .hash(&mut hash);
         let key = SharedString::from(format!("{}-{}", self.id, hash.finish()));
@@ -311,7 +314,7 @@ impl RenderOnce for Card {
             new = true;
             Buttons::default()
         });
-        if new && target.scope.local {
+        if new && local_host {
             classify(&target.entry.path, &ui, window, cx);
         }
         let Buttons {
