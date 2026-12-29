@@ -312,6 +312,15 @@ impl Element for ScrollViewport {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if cfg!(windows) && *fade_h > 0.0 {
+            #[cfg(test)]
+            LAST_FADE.set(self.bottom_fade.map(|bg| (*fade_h, bg)));
+            // Fade rows instead of painting a flat rectangle over the window backdrop.
+            let previous = ROW_FADE.replace(Some((bounds.bottom(), px(*fade_h))));
+            inner.paint(window, cx);
+            ROW_FADE.set(previous);
+            return;
+        }
         inner.paint(window, cx);
         if let Some(bg) = self.bottom_fade {
             #[cfg(test)]
@@ -339,6 +348,7 @@ enum FocusInner {
 }
 
 thread_local! {
+    static ROW_FADE: std::cell::Cell<Option<(Pixels, Pixels)>> = const { std::cell::Cell::new(None) };
     static ROW_KB_FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -487,7 +497,23 @@ impl Element for FocusObserver {
         window: &mut Window,
         cx: &mut App,
     ) {
-        child.paint(window, cx);
+        if cfg!(windows)
+            && let Some((bottom, height)) = ROW_FADE.get()
+            && bounds.center().y > bottom - height
+        {
+            let opacity = ((bottom - bounds.center().y) / height).clamp(0.0, 1.0);
+            div().opacity(opacity).interactivity().paint(
+                None,
+                None,
+                bounds,
+                None,
+                window,
+                cx,
+                |_, window, cx| child.paint(window, cx),
+            );
+        } else {
+            child.paint(window, cx);
+        }
         if let Some((color, corner)) = self.ring
             && handle.is_focused(window)
             && window.last_input_was_keyboard()
