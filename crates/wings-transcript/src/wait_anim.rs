@@ -227,7 +227,7 @@ pub(crate) fn scaffold_caret(group: SharedString, open: bool, rest: f32, theme: 
 
 /// Truncating single-line `12/16` tertiary scaffold metadata label.
 pub(crate) fn scaffold_meta_truncate(text: String, theme: &Theme) -> Div {
-    scaffold_meta_line(theme).child(SharedString::from(text))
+    scaffold_meta_line(theme).child(wings_ui::one_line(text))
 }
 
 /// The empty line [`scaffold_meta_truncate`] fills, for styled text.

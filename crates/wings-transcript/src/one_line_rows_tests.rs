@@ -94,6 +94,17 @@ fn line_breaks_do_not_make_a_row_taller(cx: &mut TestAppContext) {
             }),
         ),
         (
+            "delegated task",
+            Rc::new(move |t: &str| {
+                let row = crate::delegate_card::DelegateCardRow {
+                    goal: t.into(),
+                    ..Default::default()
+                };
+                let tool = crate::model::ToolCallItem::default();
+                crate::delegate_card::build_task_row(&tool, &row, &theme, &act()).into_any_element()
+            }),
+        ),
+        (
             "tool progress",
             Rc::new(move |t: &str| {
                 crate::tool_item::render_progress_label("a", t, &theme).into_any_element()
