@@ -16,9 +16,10 @@ use wings_ui::scale::px;
 
 use super::super::freshness::Stale;
 use super::super::view::action_button;
-use super::super::{Cx, Ws, run_project_job, state, warn};
-use super::api::{self, DiffScope, ShipInfo};
+use super::super::{Cx, Ws, state, warn};
+use super::api::{self, ShipInfo};
 use super::refresh as refresh_list;
+use super::run_project_job;
 use crate::globals::ProtocolClientGlobal;
 use crate::workspace_actions::browser_pane;
 
@@ -144,9 +145,7 @@ pub(super) fn refresh(ws: &mut Ws, cx: &mut Cx<'_>) {
 pub(super) fn commit(ws: &mut Ws, push: bool, cx: &mut Cx<'_>) {
     let text = message(ws, cx);
     let panel = &ws.browser_pane.tools;
-    let blocked = panel.review.ship.busy
-        || panel.review.files.is_empty()
-        || panel.saved.review.scope != DiffScope::Uncommitted;
+    let blocked = panel.review.ship.busy || panel.review.files.is_empty() || !panel.editable();
     let Some(repo) = repo(ws).filter(|_| !blocked && !text.is_empty()) else {
         return;
     };
@@ -239,6 +238,7 @@ fn ask_for_message(ws: &mut Ws, seq: u64, diff: String, recent: String, cx: &mut
     if !matches!(state(ws).review.ship.drafting, Some((id, _)) if id == seq) {
         return;
     }
+    let serial = state(ws).review.serial;
     let scope = ws.browser_pane.tools.scope().cloned();
     let Some(profile) = scope.as_ref().map(|c| c.profile.clone()) else {
         return;
@@ -256,10 +256,11 @@ fn ask_for_message(ws: &mut Ws, seq: u64, diff: String, recent: String, cx: &mut
     cx.spawn(async move |weak, cx| {
         let answer = reply.recv().await.unwrap_or_else(|_| Err(String::new()));
         let _ = weak.update(cx, |ws, cx| {
-            if scope
-                .as_ref()
-                .zip(ws.browser_pane.tools.scope())
-                .is_some_and(|(start, current)| start.same_project_binding(current))
+            if serial == state(ws).review.serial
+                && scope
+                    .as_ref()
+                    .zip(ws.browser_pane.tools.scope())
+                    .is_some_and(|(start, current)| start.same_project_binding(current))
             {
                 let text = answer.map(|v| v["text"].as_str().unwrap_or_default().to_owned());
                 finish_draft(ws, seq, text, cx);
@@ -327,9 +328,10 @@ pub(super) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Option<Div> {
             .text_color(theme.text_tertiary())
             .child(text)
     };
-    if panel.saved.review.scope != DiffScope::Uncommitted {
+    if !panel.editable() {
         return Some(note(s::STATUS_STACK_CODING_READ_ONLY_SCOPE));
     }
+    let serial = panel.review.serial;
     let ship = &panel.review.ship;
     let (input, _) = ship.input.as_ref()?;
     if panel.review.files.is_empty() {
@@ -389,7 +391,7 @@ pub(super) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Option<Div> {
             false,
             theme,
             cx,
-            |ws, _, cx| open_or_create_pr(ws, cx),
+            super::guard(serial, |ws, _, cx| open_or_create_pr(ws, cx)),
         ));
     let weak = cx.weak_entity();
     let hover = theme.text_primary();
@@ -405,7 +407,11 @@ pub(super) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Option<Div> {
         .hover(move |st| st.text_color(hover))
         .child(s::STATUS_STACK_CODING_AGENT_SHIP)
         .on_click(move |_, window, cx| {
-            let _ = weak.update(cx, |ws, cx| hand_to_agent(ws, window, cx));
+            let _ = weak.update(cx, |ws, cx| {
+                if super::current(ws, serial, cx) {
+                    hand_to_agent(ws, window, cx)
+                }
+            });
         });
     Some(
         div()
@@ -420,7 +426,13 @@ pub(super) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Option<Div> {
             .border_color(theme.border_hairline())
             .child(field)
             .child(commits)
-            .child(div().flex().items_center().child(agent).child(pr)),
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .when(panel.review.turn.is_none(), |row| row.child(agent))
+                    .child(pr),
+            ),
     )
 }
 
@@ -462,6 +474,7 @@ fn commit_button(
     cx: &Cx<'_>,
 ) -> AnyElement {
     let theme = crate::secondary_fallback::resolve_theme_with_skin(ws.theme, &ws.skin);
+    let serial = ws.browser_pane.tools.review.serial;
     let preferred = ws.browser_pane.tools.saved.review.push == push;
     let variant = if preferred {
         ButtonVariant::Primary
@@ -479,6 +492,9 @@ fn commit_button(
         .when(ready, |el| {
             el.on_click(move |_, _, cx| {
                 let _ = weak.update(cx, |ws, cx| {
+                    if !super::current(ws, serial, cx) {
+                        return;
+                    }
                     // The last choice becomes what the shortcut does.
                     state(ws).saved.review.push = push;
                     super::super::schedule_save(ws, cx);

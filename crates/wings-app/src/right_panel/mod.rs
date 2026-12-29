@@ -114,7 +114,20 @@ impl Scope {
         let tab = ws.shell.active_tab().map(|t| t.id.clone());
         let session = ws.workspace.active_session_id.clone();
         let id = session.clone().or_else(|| tab.clone()).unwrap_or_default();
-        let found = otg::resolve_session_terminal_target(ws, &id, cx);
+        let mut found = otg::resolve_session_terminal_target(ws, &id, cx);
+        // A stored ID can occur under several agents. Prefer the displayed
+        // view over a sidebar or project-cache hit for another agent.
+        if let Some((view, _, _)) = ws.live.last_timeline_rev
+            && let Some(client) = cx.try_global::<crate::globals::ProtocolClientGlobal>()
+            && let Some(shown) = client
+                .0
+                .tabs
+                .iter()
+                .find(|t| t.view_id == view && (t.chat.stored == id || t.chat.id == id))
+        {
+            found.profile = Some(shown.profile.clone());
+            found.cwd = shown.chat.cwd.clone();
+        }
         // A chat owned by another machine has no folder the connected gateway could serve.
         let foreign = otg::is_remote_session(&ws.workspace.sidebar, &id);
         let cwd = found.cwd.or_else(|| ws.shell.status_bar.cwd.clone());
@@ -495,12 +508,14 @@ fn follow_chat(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) {
     if !matches!(state(ws).layout.front, Some(Tool::Files | Tool::Review)) {
         state(ws).fresh.hide();
     }
+    review::retire_turn(ws, cx);
     // Runs every frame, so look up the folder only while a tool needs it.
     let settled = ws.browser_pane.tools.scope.as_ref();
     if !ws.browser_pane.tools.covers_browser() && settled.is_some_and(|s| s.still_shown(ws)) {
         return;
     }
     follow_scope(ws, cx);
+    review::retire_turn(ws, cx);
     match state(ws).layout.front {
         Some(Tool::Files) => files::sync(ws, window, cx),
         Some(Tool::Terminal) => terminal::sync(ws, window, cx),

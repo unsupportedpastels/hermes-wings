@@ -544,3 +544,12 @@ fn open_session_ref_scopes_remote_reuses_tabs_preserves_busy_queue_and_gone_draf
         "qualified @session:alpha/s-9 inside remote chat must open on remote machine, not home"
     );
 }
+
+#[test]
+fn new_file_counts_the_colored_lines_from_the_gateway() {
+    let raw = "┊ review diff\n\x1b[34ma/doc → b/doc\x1b[0m\n\x1b[36m@@ -0,0 +1,2 @@\x1b[0m\n\x1b[32m+one\x1b[0m\n\x1b[32m+two\x1b[0m";
+    let mut messages = turn(vec![edit("write_file", "doc", raw)]);
+    add_cards(&mut messages, false);
+    let file = &messages.last().unwrap().changed_files[0];
+    assert_eq!((file.added, file.removed), (2, 0));
+}

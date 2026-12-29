@@ -8,7 +8,7 @@ use crate::live_rest::percent_encode;
 use crate::live_rest_ext::{MAX_LARGE_JSON_BYTES, MAX_SMALL_JSON_BYTES, RestTarget, send_json};
 
 const MAX_FILES: usize = 20_000;
-const MAX_DIFF_LINES: usize = 50_000;
+pub(super) const MAX_DIFF_LINES: usize = 50_000;
 const MAX_LINE_CHARS: usize = 2_000;
 
 /// Which changes are listed.
@@ -69,15 +69,33 @@ pub(crate) struct ShipInfo {
 }
 
 fn get(t: &RestTarget, path: &str, pairs: &[(&str, &str)], cap: usize) -> Result<Value, String> {
-    let query: Vec<String> = pairs
+    let mut query: Vec<String> = pairs
         .iter()
         .map(|(k, v)| format!("{k}={}", percent_encode(v)))
         .collect();
+    query.extend(
+        t.profile
+            .as_deref()
+            .map(|p| format!("profile={}", percent_encode(p))),
+    );
     send_json(t, "GET", path, Some(query.join("&")), None, cap).map_err(|e| e.to_string())
 }
 
 fn post(t: &RestTarget, path: &str, body: &Value) -> Result<Value, String> {
-    send_json(t, "POST", path, None, Some(body), MAX_SMALL_JSON_BYTES).map_err(|e| e.to_string())
+    let profile = t
+        .profile
+        .as_deref()
+        .map(|p| format!("profile={}", percent_encode(p)));
+    send_json(t, "POST", path, profile, Some(body), MAX_SMALL_JSON_BYTES).map_err(|e| e.to_string())
+}
+
+/// Canonical path on the same machine as Review, including for linked folders.
+pub(super) fn identity(t: &RestTarget, path: &str) -> Option<(String, Option<String>)> {
+    let info = get(t, "/api/fs/stat", &[("path", path)], MAX_SMALL_JSON_BYTES).ok()?;
+    Some((
+        info["path"].as_str()?.to_owned(),
+        info["stamp"].as_str().map(str::to_owned),
+    ))
 }
 
 /// The repository holding `cwd`; every other request is made from its top folder.

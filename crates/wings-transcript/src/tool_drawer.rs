@@ -33,6 +33,15 @@ pub(crate) use tool_drawer_rich::{visit_drawer_search_text, visit_open_drawer};
 
 pub(crate) use actions::build_dismiss_button;
 pub use actions::tool_copy_payload;
+
+/// The gateway colors unified diffs for terminal display, including the line markers.
+pub fn clean_edit_diff(diff: &str) -> std::borrow::Cow<'_, str> {
+    if diff.contains('\x1b') {
+        tool_drawer_rich::strip_ansi_csi(diff).into()
+    } else {
+        diff.into()
+    }
+}
 pub use prefs::{ToolDrawerPrefs, count_diff_lines, set_tool_drawer_prefs, tool_drawer_prefs};
 pub(crate) use prefs::{build_diff_stats, diff_stats};
 

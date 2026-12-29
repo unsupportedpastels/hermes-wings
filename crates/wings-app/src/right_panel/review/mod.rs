@@ -5,6 +5,9 @@ pub(crate) mod api;
 mod menu;
 pub(crate) mod ship;
 mod tree;
+mod turn;
+mod turn_paths;
+pub(crate) use turn::open_at;
 pub(super) mod view;
 
 use std::collections::{HashMap, HashSet};
@@ -21,7 +24,7 @@ use super::confirm::{self, Action};
 use super::files::api::{Entry, join};
 use super::freshness::{self, Stale, parent, plain};
 use super::panel_sel::LazyLineColors;
-use super::{Cx, Tool, Ws, files, run_project_job, state, warn};
+use super::{Cx, Tool, Ws, files, state, warn};
 use crate::globals::ProtocolClientGlobal;
 use crate::live_rest_ext::RestTarget;
 
@@ -107,8 +110,9 @@ pub(crate) struct ReviewState {
     menu: Option<menu::Menu>,
     ship: ship::ShipState,
     scroll: gpui::UniformListScrollHandle,
-    /// A file the chat asked for, selected when the list arrives.
-    wanted: Option<String>,
+    pub(super) serial: u64,
+    turn: Option<turn::Turn>,
+    auto_scope: Option<DiffScope>,
 }
 
 impl ReviewState {
@@ -122,6 +126,7 @@ impl ReviewState {
             drafts.insert(project, text.to_owned());
         }
         *self = Self {
+            serial: self.serial.wrapping_add(1),
             drafts,
             ..Self::default()
         };
@@ -203,29 +208,39 @@ impl ReviewState {
     }
 }
 
-/// Commits that were checked out when each folder's latest turn began.
+/// The last baseline for each shown chat and its root. A later capture wins
+/// even if the previous turn's HEAD request is still in flight.
 #[derive(Default)]
 pub(crate) struct TurnBases {
     running: HashSet<u64>,
-    bases: Vec<(String, String)>,
+    bases: Vec<Base>,
+    seq: u64,
 }
-
+struct Base {
+    owner: super::Scope,
+    seq: u64,
+    root: Option<String>,
+    sha: Option<String>,
+}
 impl TurnBases {
-    fn get(&self, cwd: &str) -> Option<&str> {
+    fn for_scope(&self, owner: &super::Scope) -> Vec<(String, String)> {
         self.bases
             .iter()
-            .find(|(k, _)| k == cwd)
-            .map(|(_, v)| v.as_str())
-    }
-    fn set(&mut self, cwd: String, sha: String) {
-        self.bases.retain(|(k, _)| *k != cwd);
-        self.bases.push((cwd, sha));
-        let extra = self.bases.len().saturating_sub(MAX_TURN_BASES);
-        self.bases.drain(..extra);
+            .filter(|base| base.owner.same_chat(owner))
+            .flat_map(|base| {
+                base.owner
+                    .cwd
+                    .iter()
+                    .chain(base.root.iter())
+                    .filter_map(|dir| Some((dir.clone(), base.sha.clone()?)))
+            })
+            .collect()
     }
 }
 
-/// Notes the commit a chat starts its turn from, for the "Last turn" view.
+/// Record the displayed chat's start even when the user first opens Review
+/// after the agent has already committed. Never probe a background slot via
+/// the active connection.
 pub(super) fn watch_turns(ws: &mut Ws, cx: &mut Cx<'_>) {
     if !ws.is_live_mode() {
         return;
@@ -233,53 +248,72 @@ pub(super) fn watch_turns(ws: &mut Ws, cx: &mut Cx<'_>) {
     let Some(client) = cx.try_global::<ProtocolClientGlobal>() else {
         return;
     };
-    let busy = client.0.tabs.iter().filter(|t| t.chat.busy);
-    let running: HashSet<u64> = busy.map(|t| t.view_id).collect();
-    if running == ws.browser_pane.tools.turns.running {
-        return;
-    }
-    let panel = &ws.browser_pane.tools;
-    let visible = panel.front().is_some();
-    let started: Vec<(String, String, bool)> = client
+    let running: HashSet<_> = client
         .0
         .tabs
         .iter()
-        .filter(|t| running.contains(&t.view_id))
-        .filter(|t| !ws.browser_pane.tools.turns.running.contains(&t.view_id))
-        .filter_map(|t| {
-            let cwd = t.chat.cwd.as_deref()?.trim();
-            // Asked for only where it will be used: the shown chat, with Review open.
-            let shown = panel.scope().is_some_and(|c| c.is_chat(&t.chat.stored));
-            let wanted = shown && visible && panel.tabs().contains(&Tool::Review);
-            (!cwd.is_empty()).then(|| (cwd.to_owned(), t.profile.clone(), wanted))
-        })
+        .filter(|tab| tab.chat.busy)
+        .map(|tab| tab.view_id)
         .collect();
+    if ws.browser_pane.tools.turns.running == running {
+        return;
+    }
+    let owner = super::Scope::capture(ws, cx);
+    let started = client.0.tabs.iter().any(|tab| {
+        running.contains(&tab.view_id)
+            && !ws.browser_pane.tools.turns.running.contains(&tab.view_id)
+            && owner.is_chat(&tab.chat.stored)
+            && tab.profile == owner.profile
+    });
     state(ws).turns.running = running;
-    for (cwd, profile, wanted) in started {
-        // An older start would show more than the last turn.
-        state(ws).turns.bases.retain(|(k, _)| *k != cwd);
-        if wanted {
-            record_turn_base(ws, cwd, &profile, cx);
+    if started && let Some(cwd) = owner.cwd.as_ref() {
+        // A deliberately hidden panel is quiescent. Invalidate the preceding
+        // baseline; a card can still use Branch or its tool capture.
+        if state(ws).resume.is_some() {
+            state(ws)
+                .turns
+                .bases
+                .retain(|base| !base.owner.same_chat(&owner));
+        } else {
+            record_turn_base(ws, cwd.clone(), &owner.profile, cx);
         }
     }
 }
 
-fn record_turn_base(ws: &Ws, cwd: String, profile: &str, cx: &Cx<'_>) {
+fn record_turn_base(ws: &mut Ws, cwd: String, profile: &str, cx: &Cx<'_>) {
+    let owner = super::Scope::capture(ws, cx);
+    let turns = &mut state(ws).turns;
+    turns.bases.retain(|base| !base.owner.same_chat(&owner));
+    turns.seq += 1;
+    let seq = turns.seq;
+    turns.bases.push(Base {
+        owner,
+        seq,
+        root: None,
+        sha: None,
+    });
+    if turns.bases.len() > MAX_TURN_BASES {
+        turns.bases.remove(0);
+    }
     let Ok(Some(target)) = RestTarget::capture(ws, Some(profile), None) else {
         return;
     };
-    let wanted = cwd.clone();
-    let read = target
-        .clone()
-        .spawn_blocking("wings-turn-base", move |t| api::head(t, &wanted));
-    let Ok(reply) = read else { return };
+    let Ok(reply) = target.clone().spawn_blocking("wings-turn-base", move |t| {
+        let sha = api::head(t, &cwd)?;
+        Some((sha, api::repo(t, &cwd)))
+    }) else {
+        return;
+    };
     cx.spawn(async move |weak, cx| {
-        let Ok(Some(sha)) = reply.recv().await else {
+        let Ok(Some((sha, root))) = reply.recv().await else {
             return;
         };
         let _ = weak.update(cx, |ws, _| {
-            if !target.is_stale(ws) {
-                state(ws).turns.set(cwd, sha);
+            if !target.is_stale(ws)
+                && let Some(base) = state(ws).turns.bases.iter_mut().find(|b| b.seq == seq)
+            {
+                base.sha = Some(sha);
+                base.root = root;
             }
         });
     })
@@ -291,6 +325,12 @@ pub(super) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) {
     let generation = ws.live.connection_generation;
     let panel = state(ws);
     let review = &mut panel.review;
+    if review.turn.is_some() {
+        if review.repo.as_ref().is_some_and(Option::is_some) {
+            freshness::sync(ws, Tool::Review, window, cx);
+        }
+        return;
+    }
     let project = panel
         .scope
         .as_ref()
@@ -381,11 +421,15 @@ pub(super) fn read_stale(ws: &mut Ws, stale: &Stale, cx: &mut Cx<'_>) -> bool {
 fn base_for(ws: &Ws, scope: DiffScope) -> Option<String> {
     let panel = &ws.browser_pane.tools;
     let cwd = panel.review.cwd.as_deref()?;
-    let base = panel
+    if scope != DiffScope::LastTurn {
+        return None;
+    }
+    panel
         .turns
-        .get(cwd)
-        .filter(|_| scope == DiffScope::LastTurn);
-    base.map(str::to_owned)
+        .for_scope(panel.scope()?)
+        .into_iter()
+        .find(|(dir, _)| dir == cwd)
+        .map(|(_, sha)| sha)
 }
 
 /// Reads the list and the open diff again.
@@ -396,9 +440,13 @@ pub(super) fn refresh(ws: &mut Ws, cx: &mut Cx<'_>) {
 /// Reads the list again. The open diff follows its file, and is read again when `reload` is set
 /// or its file is listed differently.
 fn read_list(ws: &mut Ws, reload: bool, cx: &mut Cx<'_>) {
+    if state(ws).review.turn.is_some() && state(ws).review.repo.as_ref().is_none_or(Option::is_none)
+    {
+        return;
+    }
     freshness::note_read(ws, Tool::Review, cx);
     let now = cx.background_executor().now();
-    let scope = state(ws).saved.review.scope;
+    let scope = state(ws).review_scope();
     let base = base_for(ws, scope);
     let review = &mut state(ws).review;
     let Some(cwd) = review.cwd.clone() else {
@@ -428,17 +476,11 @@ fn read_list(ws: &mut Ws, reload: bool, cx: &mut Cx<'_>) {
             review.loading = false;
             // A folder that has since become a repository is looked up again next time.
             review.repo = Some(repo);
-            let wanted = review.wanted.take();
             match listed {
                 Ok(files) => (review.files, review.failed) = (files, None),
                 Err(e) => (review.files, review.failed) = (Vec::new(), Some(e)),
             }
-            let review = &state(ws).review;
-            let found = wanted.and_then(|path| find_change(&review.files, &path).cloned());
-            match found {
-                Some(change) => select(ws, change, cx),
-                None => follow_selection(ws, cx),
-            }
+            follow_selection(ws, cx);
         },
     );
     if !sent {
@@ -476,7 +518,7 @@ pub(super) fn clear_selection(ws: &mut Ws, cx: &mut Cx<'_>) {
 }
 
 fn load_diff(ws: &mut Ws, change: Change, cx: &mut Cx<'_>) {
-    let scope = state(ws).saved.review.scope;
+    let scope = state(ws).review_scope();
     let base = base_for(ws, scope);
     let review = &mut state(ws).review;
     let Some(repo) = review.repo.clone().flatten() else {
@@ -512,9 +554,10 @@ fn load_diff(ws: &mut Ws, change: Change, cx: &mut Cx<'_>) {
 
 pub(super) fn set_scope(ws: &mut Ws, scope: DiffScope, cx: &mut Cx<'_>) {
     let panel = state(ws);
-    if panel.saved.review.scope == scope {
+    if panel.review_scope() == scope {
         return;
     }
+    panel.review.auto_scope = None;
     panel.saved.review.scope = scope;
     (panel.review.files, panel.review.selected) = (Vec::new(), None);
     super::schedule_save(ws, cx);
@@ -544,7 +587,10 @@ pub(super) fn mutate(ws: &mut Ws, mutation: Mutation, file: Option<String>, cx: 
         Mutation::Revert => s::STATUS_STACK_CODING_REVERT,
     };
     let panel = state(ws);
-    let editable = panel.saved.review.scope == DiffScope::Uncommitted;
+    let editable = panel.editable()
+        && file
+            .as_ref()
+            .is_none_or(|path| panel.review.files.iter().any(|f| f.path == *path));
     let Some(repo) = panel.review.repo.clone().flatten().filter(|_| editable) else {
         return;
     };
@@ -608,33 +654,68 @@ pub(crate) fn toggle(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) {
     if ws.browser_pane.tools.front() == Some(Tool::Review) {
         super::close(ws, Tool::Review, window, cx);
     } else {
-        super::open(ws, Tool::Review, window, cx);
+        open_project(ws, window, cx);
     }
 }
 
-/// The change of `path`, which a tool may have named from the root, the repository or a subfolder.
-fn find_change<'a>(files: &'a [Change], path: &str) -> Option<&'a Change> {
-    let path = path.replace('\\', "/");
-    let path = path.trim_start_matches("./");
-    let under = |long: &str, short: &str| {
-        long.strip_suffix(short)
-            .is_some_and(|rest| rest.ends_with('/'))
-    };
-    let exact = files.iter().find(|f| f.path == path);
-    let inside = || files.iter().filter(|f| under(path, &f.path));
-    exact
-        .or_else(|| inside().max_by_key(|f| f.path.len()))
-        .or_else(|| files.iter().find(|f| under(&f.path, path)))
+/// A listener can still belong to the previous frame before the next draw.
+fn current(ws: &Ws, serial: u64, cx: &Cx<'_>) -> bool {
+    let panel = &ws.browser_pane.tools;
+    panel.front() == Some(Tool::Review)
+        && panel.review.serial == serial
+        && panel.scope() == Some(&super::Scope::capture(ws, cx))
+}
+fn guard(
+    serial: u64,
+    run: impl Fn(&mut Ws, &mut Window, &mut Cx<'_>) + 'static,
+) -> impl Fn(&mut Ws, &mut Window, &mut Cx<'_>) + 'static {
+    move |ws, w, cx| {
+        if current(ws, serial, cx) {
+            run(ws, w, cx);
+        }
+    }
 }
 
-/// Opens Review from the chat, at the diff of `path` when it is among the changes.
-pub(crate) fn open_at(ws: &mut Ws, path: Option<String>, window: &mut Window, cx: &mut Cx<'_>) {
+/// Jobs started in a previous repository must not complete in a later one,
+/// even when both openings are in the same chat and list sequence numbers repeat.
+fn run_project_job<T: Send + 'static>(
+    ws: &Ws,
+    cx: &Cx<'_>,
+    job: impl FnOnce(&RestTarget) -> T + Send + 'static,
+    done: impl FnOnce(&mut Ws, T, &mut Cx<'_>) + 'static,
+) -> bool {
+    let serial = ws.browser_pane.tools.review.serial;
+    super::run_project_job(ws, cx, job, move |ws, out, cx| {
+        if state(ws).review.serial == serial {
+            done(ws, out, cx);
+        }
+    })
+}
+
+pub(super) fn retire_turn(ws: &mut Ws, cx: &App) {
+    let panel = state(ws);
+    if let Some(turn) = &panel.review.turn
+        && (Some(&turn.owner) != panel.scope.as_ref()
+            || (turn.pending && panel.front() != Some(Tool::Review)))
+    {
+        panel.review.leave(cx);
+    }
+}
+
+pub(crate) fn open_project(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) {
+    if state(ws).review.turn.is_some() {
+        state(ws).review.leave(cx);
+    }
     super::open(ws, Tool::Review, window, cx);
-    let review = &mut state(ws).review;
-    review.wanted = path;
-    // Opening the tool may already have started the read that finds the file.
-    if review.wanted.is_some() && !review.loading {
-        refresh(ws, cx);
+}
+
+impl super::RightPanelState {
+    fn review_scope(&self) -> DiffScope {
+        self.review.auto_scope.unwrap_or(self.saved.review.scope)
+    }
+    fn editable(&self) -> bool {
+        self.review_scope() == DiffScope::Uncommitted
+            && self.review.repo.as_ref().is_some_and(Option::is_some)
     }
 }
 
@@ -642,3 +723,5 @@ pub(crate) fn open_at(ws: &mut Ws, path: Option<String>, window: &mut Window, cx
 mod diff_select_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turn_tests;

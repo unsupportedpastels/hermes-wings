@@ -29,7 +29,19 @@ const ROW_HEIGHT_PX: f32 = 24.0;
 const INDENT_PX: f32 = 12.0;
 const LINE_HEIGHT_PX: f32 = 18.0;
 
-pub(crate) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
+pub(crate) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> impl IntoElement {
+    // GPUI remembers a press by ID. A replacement repository must not inherit
+    // it, even when both have the same filename at the same position.
+    div()
+        .id((
+            "review-opening",
+            ws.browser_pane.tools.review.serial as usize,
+        ))
+        .size_full()
+        .child(render_body(ws, theme, cx))
+}
+
+fn render_body(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
     let review = &ws.browser_pane.tools.review;
     let weak = cx.weak_entity();
     let mut pane = div()
@@ -56,6 +68,39 @@ pub(crate) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
     if let Some(focus) = ws.browser_pane.tools.focus.as_ref() {
         pane = pane.track_focus(focus);
     }
+    if review.turn.is_some() && review.repo.as_ref().is_none_or(Option::is_none) {
+        let subtitle = format!(
+            "{} · {} · {}",
+            s::STATUS_STACK_CODING_SCOPE_LAST_TURN,
+            s::ASSISTANT_TOOL_OUTPUT_ALT,
+            s::ASSISTANT_APPROVAL_ACCESS_READ_ONLY
+        );
+        let pane = pane
+            .child(render_header(
+                s::STATUS_STACK_CODING_REVIEW,
+                Some(subtitle.into()),
+                vec![],
+                theme,
+            ))
+            .children(render_turn(ws, theme, cx));
+        if review.loading {
+            return pane.child(render_notice(s::COMMON_LOADING, None, None, theme));
+        }
+        if let Some(reason) = &review.failed {
+            return pane.child(render_notice(
+                s::RIGHT_SIDEBAR_UNREADABLE_TITLE,
+                Some(reason.clone().into()),
+                None,
+                theme,
+            ));
+        }
+        return pane.children(
+            review
+                .selected
+                .as_ref()
+                .map(|shown| render_diff(ws, shown, theme, cx)),
+        );
+    }
     let no_repo = review.cwd.is_none() || (review.repo == Some(None) && !review.loading);
     if no_repo {
         let title = if review.cwd.is_none() {
@@ -67,6 +112,7 @@ pub(crate) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
     }
     let pane = pane
         .child(render_title(ws, theme, cx))
+        .children(render_turn(ws, theme, cx))
         .child(render_scopes(ws, theme, cx))
         .child(render_list(ws, theme, cx))
         .children(
@@ -82,6 +128,7 @@ pub(crate) fn render(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
 fn render_title(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
     let panel = &ws.browser_pane.tools;
     let flat = panel.saved.review.flat;
+    let serial = panel.review.serial;
     let files = &panel.review.files;
     let mut actions = Vec::new();
     if !files.is_empty() {
@@ -100,7 +147,7 @@ fn render_title(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
             |ws, _, cx| super::toggle_layout(ws, cx),
         ));
     }
-    if !files.is_empty() && panel.saved.review.scope == DiffScope::Uncommitted {
+    if !files.is_empty() && panel.editable() {
         actions.push(action_button(
             "review-stage-all",
             Icon::Plus,
@@ -108,7 +155,9 @@ fn render_title(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
             false,
             theme,
             cx,
-            |ws, _, cx| super::mutate(ws, Mutation::Stage, None, cx),
+            super::guard(serial, |ws, _, cx| {
+                super::mutate(ws, Mutation::Stage, None, cx)
+            }),
         ));
         actions.push(action_button(
             "review-revert-all",
@@ -117,7 +166,9 @@ fn render_title(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
             false,
             theme,
             cx,
-            |ws, window, cx| super::ask_revert(ws, None, window, cx),
+            super::guard(serial, |ws, window, cx| {
+                super::ask_revert(ws, None, window, cx)
+            }),
         ));
     }
     actions.push(action_button(
@@ -129,11 +180,79 @@ fn render_title(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
         cx,
         |ws, _, cx| super::refresh(ws, cx),
     ));
-    render_header(s::STATUS_STACK_CODING_REVIEW, None, actions, theme)
+    let root = panel.review.turn.as_ref().and(panel.review.cwd.as_deref());
+    render_header(
+        s::STATUS_STACK_CODING_REVIEW,
+        root.map(|r| super::super::view::short_path(r, ws.browser_pane.width_px - 156.0)),
+        actions,
+        theme,
+    )
+}
+
+/// The turn remains navigable across repositories and files outside Git. The
+/// repository list and its controls, below, only describe the named root.
+fn render_turn(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Option<Div> {
+    let review = &ws.browser_pane.tools.review;
+    let turn = review.turn.as_ref()?;
+    let edits = turn.edits.clone();
+    let active = turn.active;
+    let serial = review.serial;
+    let count = edits.len();
+    let theme = *theme;
+    let list = cx.processor(move |_: &mut Ws, range: std::ops::Range<usize>, _, cx| {
+        range
+            .map(|i| {
+                let weak = cx.weak_entity();
+                let edit = &edits[i];
+                let path = edit.path.replace('\\', "/");
+                let (dir, name) = path.rsplit_once('/').unwrap_or(("", &path));
+                div()
+                    .id(("turn-file", i))
+                    .debug_selector(move || format!("turn-file-{i}"))
+                    .w_full()
+                    .h(px(ROW_HEIGHT_PX))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(6.0))
+                    .rounded(px(radius::PORTAL_RADIUS_CONTROL))
+                    .cursor_pointer()
+                    .text_size(px(fs::PORTAL_TYPE_META_SIZE))
+                    .text_color(theme.text_secondary())
+                    .when(active == Some(i), |row| row.bg(theme.selected()))
+                    .hover(move |s| s.bg(theme.row_hover()))
+                    .child(div().truncate().child(display_text(name, 512)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.text_tertiary())
+                            .child(display_text(dir, 512)),
+                    )
+                    .child(render_counts(
+                        edit.added as u64,
+                        edit.removed as u64,
+                        &theme,
+                    ))
+                    .on_click(move |_, window, cx| {
+                        let _ =
+                            weak.update(cx, |ws, cx| super::turn::pick(ws, i, serial, window, cx));
+                    })
+            })
+            .collect::<Vec<_>>()
+    });
+    Some(
+        div().flex_none().mx(px(12.0)).mb(px(8.0)).child(
+            uniform_list("turn-files", count, list)
+                .w_full()
+                .h(px(ROW_HEIGHT_PX * count.min(4) as f32)),
+        ),
+    )
 }
 
 fn render_scopes(ws: &Ws, theme: &Theme, cx: &Cx<'_>) -> Div {
-    let current = ws.browser_pane.tools.saved.review.scope;
+    let current = ws.browser_pane.tools.review_scope();
     let mut row = div()
         .flex_none()
         .mx(px(16.0))
@@ -260,7 +379,7 @@ fn render_row(ws: &Ws, row: &Row, theme: &Theme, cx: &Cx<'_>) -> AnyElement {
         Some(change) => status_glyph(change.status, theme),
         None => (Icon::Folder, theme.text_tertiary()),
     };
-    let editable = ws.browser_pane.tools.saved.review.scope == DiffScope::Uncommitted;
+    let editable = ws.browser_pane.tools.editable();
     let (hover, selector) = (theme.row_hover(), format!("review-row-{}", row.name));
     let row_id = SharedString::from(format!("review-row:{}", row.id));
     let group = SharedString::new_static("review-row");
@@ -329,7 +448,8 @@ fn render_row(ws: &Ws, row: &Row, theme: &Theme, cx: &Cx<'_>) -> AnyElement {
             .rounded_full()
             .bg(theme.status_success())
     });
-    let actions = editable.then(|| render_row_actions(&change, &group, theme, cx));
+    let serial = review.serial;
+    let actions = editable.then(|| render_row_actions(serial, &change, &group, theme, cx));
     let (weak, weak_menu, right) = (cx.weak_entity(), cx.weak_entity(), change.clone());
     let base = base
         .children(actions)
@@ -337,6 +457,9 @@ fn render_row(ws: &Ws, row: &Row, theme: &Theme, cx: &Cx<'_>) -> AnyElement {
         .children(staged_dot)
         .on_click(move |event: &ClickEvent, window, cx| {
             let _ = weak.update(cx, |ws, cx| {
+                if !super::current(ws, serial, cx) {
+                    return;
+                }
                 if let Some(focus) = state(ws).focus.clone() {
                     window.focus(&focus, cx);
                 }
@@ -350,7 +473,9 @@ fn render_row(ws: &Ws, row: &Row, theme: &Theme, cx: &Cx<'_>) -> AnyElement {
         .on_mouse_down(MouseButton::Right, move |event, _, cx| {
             cx.stop_propagation();
             let _ = weak_menu.update(cx, |ws, cx| {
-                menu::open(ws, right.clone(), event.position, cx)
+                if super::current(ws, serial, cx) {
+                    menu::open(ws, right.clone(), event.position, cx)
+                }
             });
         });
     gutter(base)
@@ -361,7 +486,13 @@ fn gutter(row: impl IntoElement) -> AnyElement {
     div().w_full().px(px(8.0)).child(row).into_any_element()
 }
 
-fn render_row_actions(change: &Change, group: &SharedString, theme: &Theme, cx: &Cx<'_>) -> Div {
+fn render_row_actions(
+    serial: u64,
+    change: &Change,
+    group: &SharedString,
+    theme: &Theme,
+    cx: &Cx<'_>,
+) -> Div {
     let (glyph, label) = if change.staged {
         (Icon::Close, s::STATUS_STACK_CODING_UNSTAGE)
     } else {
@@ -380,7 +511,9 @@ fn render_row_actions(change: &Change, group: &SharedString, theme: &Theme, cx: 
             false,
             theme,
             cx,
-            move |ws, _, cx| super::toggle_staged(ws, &stage, cx),
+            super::guard(serial, move |ws, _, cx| {
+                super::toggle_staged(ws, &stage, cx)
+            }),
         ))
         .child(action_button(
             "review-row-revert",
@@ -389,13 +522,15 @@ fn render_row_actions(change: &Change, group: &SharedString, theme: &Theme, cx: 
             false,
             theme,
             cx,
-            move |ws, window, cx| super::ask_revert(ws, Some(path.clone()), window, cx),
+            super::guard(serial, move |ws, window, cx| {
+                super::ask_revert(ws, Some(path.clone()), window, cx)
+            }),
         ))
 }
 
 fn render_diff(ws: &Ws, shown: &Selected, theme: &Theme, cx: &Cx<'_>) -> Div {
     let change = &shown.change;
-    let editable = ws.browser_pane.tools.saved.review.scope == DiffScope::Uncommitted;
+    let editable = ws.browser_pane.tools.editable();
     let stage = editable.then(|| {
         let (glyph, label) = if change.staged {
             (Icon::Close, s::STATUS_STACK_CODING_UNSTAGE)
@@ -410,7 +545,9 @@ fn render_diff(ws: &Ws, shown: &Selected, theme: &Theme, cx: &Cx<'_>) -> Div {
             false,
             theme,
             cx,
-            move |ws, _, cx| super::toggle_staged(ws, &change, cx),
+            super::guard(ws.browser_pane.tools.review.serial, move |ws, _, cx| {
+                super::toggle_staged(ws, &change, cx)
+            }),
         )
     });
     let bar = div()

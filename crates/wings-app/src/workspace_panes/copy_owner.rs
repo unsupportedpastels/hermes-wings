@@ -45,11 +45,13 @@ impl Owner {
         let weak = cx.weak_entity();
         move |action, window, cx| {
             let _ = weak.update(cx, |ws, cx| {
-                if matches!(action, CopyCode(_) | ReplyTo(_))
-                    && (self != Self::of(ws)
-                        || cx
-                            .try_global::<Press>()
-                            .is_some_and(|p| p.cancelled.get() == Some(self)))
+                if matches!(
+                    action,
+                    CopyCode(_) | ReplyTo(_) | TranscriptAction::OpenReview(_)
+                ) && (self != Self::of(ws)
+                    || cx
+                        .try_global::<Press>()
+                        .is_some_and(|p| p.cancelled.get() == Some(self)))
                 {
                     return;
                 }
@@ -63,7 +65,7 @@ impl Owner {
     // Listen on the window because the pinned prompt (`block_mouse_except_scroll`)
     // and deferred menus (`occlude`) clear `hitbox.is_hovered` on the transcript
     // behind them, which would skip `Div::capture_any_mouse_*`.
-    // Reject only CopyCode and ReplyTo in this dispatch, never other buttons or later keys.
+    // Reject only CopyCode, ReplyTo and OpenReview in this dispatch, never other buttons or later keys.
     pub(super) fn track(self, transcript: Div) -> Div {
         transcript.child(
             canvas(

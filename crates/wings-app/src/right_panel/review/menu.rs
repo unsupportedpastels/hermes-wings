@@ -135,7 +135,8 @@ pub(super) fn attach_menu(ws: &Ws, root: Div, theme: &Theme, cx: &Cx<'_>) -> Div
                 cx.notify();
             });
         });
-    let editable = panel.saved.review.scope == super::DiffScope::Uncommitted;
+    let serial = panel.review.serial;
+    let editable = panel.editable();
     for (i, group) in items(is_local(ws), editable).into_iter().enumerate() {
         if i > 0 {
             surface = surface.child(menu_separator(theme));
@@ -152,14 +153,22 @@ pub(super) fn attach_menu(ws: &Ws, root: Div, theme: &Theme, cx: &Cx<'_>) -> Div
                 .debug_selector(move || id.to_owned())
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    let _ = weak.update(cx, |ws, cx| run(ws, item, window, cx));
+                    let _ = weak.update(cx, |ws, cx| {
+                        if super::current(ws, serial, cx) {
+                            run(ws, item, window, cx)
+                        }
+                    });
                 });
             surface = surface.child(menu_nav::item(
                 "review-menu",
                 label,
                 hover,
                 move |window, cx| {
-                    let _ = weak_nav.update(cx, |ws, cx| run(ws, item, window, cx));
+                    let _ = weak_nav.update(cx, |ws, cx| {
+                        if super::current(ws, serial, cx) {
+                            run(ws, item, window, cx)
+                        }
+                    });
                 },
                 row,
             ));

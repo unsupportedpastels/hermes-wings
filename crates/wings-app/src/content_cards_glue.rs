@@ -4,7 +4,9 @@ use gpui::{Context, Div};
 use serde_json::Value;
 use wings_transcript::cards::{count_diff_lines, is_file_edit_tool};
 use wings_transcript::chat_cards::{ChangedFile, fold_review_notes};
-use wings_transcript::model::{MessageRole, ToolCallItem, ToolCallStatus, TranscriptMessage};
+#[cfg(test)]
+use wings_transcript::model::ToolCallItem;
+use wings_transcript::model::{MessageRole, ToolCallStatus, TranscriptMessage};
 use wings_ui::Theme;
 
 use crate::workspace::WingsWorkspace as Ws;
@@ -15,50 +17,84 @@ fn json(raw: Option<&String>) -> Value {
         .unwrap_or_default()
 }
 
-/// The file a tool call edited, as the tool named it.
-fn edited_path(tool: &ToolCallItem) -> Option<String> {
-    let first = |v: &Value, keys: &[&str]| {
-        let mut found = keys.iter().filter_map(|k| v[*k].as_str()).map(str::trim);
-        found.find(|p| !p.is_empty()).map(str::to_owned)
-    };
-    first(
-        &json(tool.args_json.as_ref()),
-        &["path", "file", "filepath"],
-    )
-    .or_else(|| {
-        first(
-            &json(tool.result_json.as_ref()),
-            &["path", "file", "filepath", "resolved_path"],
-        )
-    })
+/// Turn data is retained only while Review uses it. Don't duplicate the tool
+/// payloads in every cached transcript.
+#[derive(Default)]
+pub(crate) struct Edit {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+    pub elsewhere: bool,
+    pub diffs: Vec<String>,
 }
 
-/// One row per file `tools` edited, in first-touched order, with the changes of every edit summed.
-fn changed_files<'a>(tools: impl Iterator<Item = &'a ToolCallItem>) -> Vec<ChangedFile> {
-    let mut files: Vec<ChangedFile> = Vec::new();
-    for tool in tools {
-        let diff = tool.inline_diff.as_deref().filter(|d| !d.trim().is_empty());
-        let settled = tool.status != ToolCallStatus::Running && is_file_edit_tool(&tool.name);
-        let (Some(diff), true) = (diff, settled) else {
+fn edits(messages: &[TranscriptMessage], capture: bool) -> Vec<Edit> {
+    let start = messages
+        .iter()
+        .rposition(|m| m.role == MessageRole::User)
+        .map_or(0, |i| i + 1);
+    let mut files: Vec<Edit> = Vec::new();
+    let mut positions = std::collections::HashMap::new();
+    for tool in messages[start..].iter().flat_map(|m| &m.tool_calls) {
+        if matches!(tool.status, ToolCallStatus::Running | ToolCallStatus::Error)
+            || !is_file_edit_tool(&tool.name)
+        {
+            continue;
+        }
+        let result = json(tool.result_json.as_ref());
+        let Some(raw) = [
+            tool.inline_diff.as_deref(),
+            result["inline_diff"].as_str(),
+            result["diff"].as_str(),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|d| !d.trim().is_empty())
+        .or_else(|| {
+            (tool.name == "write_file" && result["bytes_written"].as_u64().is_some()).then_some("")
+        }) else {
             continue;
         };
-        let Some(path) = edited_path(tool) else {
+        let args = json(tool.args_json.as_ref());
+        let Some(path) = [
+            &result["resolved_path"],
+            &args["path"],
+            &args["file"],
+            &args["filepath"],
+            &result["path"],
+            &result["file"],
+            &result["filepath"],
+        ]
+        .into_iter()
+        .filter_map(Value::as_str)
+        .find(|s| !s.trim().is_empty()) else {
             continue;
         };
-        let (added, removed) = count_diff_lines(diff);
-        match files.iter_mut().find(|f| f.path == path) {
-            Some(file) => {
-                file.added += added;
-                file.removed += removed;
-            }
-            None => files.push(ChangedFile {
-                path,
-                added,
-                removed,
-            }),
+        let index = *positions.entry(path.to_owned()).or_insert_with(|| {
+            files.push(Edit {
+                path: path.into(),
+                ..Edit::default()
+            });
+            files.len() - 1
+        });
+        let file = &mut files[index];
+        let diff = wings_transcript::cards::clean_edit_diff(raw);
+        let (added, removed) = count_diff_lines(&diff);
+        file.added += added;
+        file.removed += removed;
+        file.elsewhere |= tool.local_device
+            || args["device"]
+                .as_str()
+                .is_some_and(|v| !matches!(v, "" | "agent"));
+        if capture {
+            file.diffs.push(diff.into_owned());
         }
     }
     files
+}
+
+pub(crate) fn turn_edits(messages: &[TranscriptMessage]) -> Vec<Edit> {
+    edits(messages, true)
 }
 
 /// Folds review rows, and closes the newest settled turn with the files it changed.
@@ -68,11 +104,14 @@ pub(crate) fn add_cards(messages: &mut Vec<TranscriptMessage>, busy: bool) {
     if busy || !last.is_some_and(|m| m.role == MessageRole::Assistant && !m.streaming) {
         return;
     }
-    let turn = messages
-        .iter()
-        .rposition(|m| m.role == MessageRole::User)
-        .map_or(0, |i| i + 1);
-    let files = changed_files(messages[turn..].iter().flat_map(|m| &m.tool_calls));
+    let files = edits(messages, false)
+        .into_iter()
+        .map(|e| ChangedFile {
+            path: e.path,
+            added: e.added,
+            removed: e.removed,
+        })
+        .collect();
     if let Some(last) = messages.last_mut() {
         last.changed_files = files;
     }

@@ -53,7 +53,8 @@ pub use tool_cards_view::render_interactive_tool_card;
 #[cfg(test)]
 pub(crate) use tool_drawer::build_tool_drawer_body;
 pub use tool_drawer::{
-    ToolDrawerPrefs, count_diff_lines, set_tool_drawer_prefs, tool_copy_payload, tool_drawer_prefs,
+    ToolDrawerPrefs, clean_edit_diff, count_diff_lines, set_tool_drawer_prefs, tool_copy_payload,
+    tool_drawer_prefs,
 };
 #[cfg(test)]
 pub(crate) use tool_row_face::tool_title_color;

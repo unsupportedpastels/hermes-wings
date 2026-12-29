@@ -190,7 +190,7 @@ pub(crate) fn handle(
         StatusAction::OpenWorktree(path) => git::open_chat_in(ws, path, window, cx),
         StatusAction::OpenReview => {
             if let Some(window) = window {
-                right_panel::review::open_at(ws, None, window, cx);
+                right_panel::review::open_project(ws, window, cx);
             }
         }
     }

@@ -112,6 +112,7 @@ impl Action {
 pub(crate) struct Confirm {
     action: Action,
     scope: Option<Scope>,
+    review_serial: Option<u64>,
 }
 
 pub(crate) fn ask(ws: &mut Ws, action: Action, window: &mut Window, cx: &mut Cx<'_>) {
@@ -119,6 +120,7 @@ pub(crate) fn ask(ws: &mut Ws, action: Action, window: &mut Window, cx: &mut Cx<
     window.focus(&focus, cx);
     let panel = state(ws);
     panel.confirm = Some(Confirm {
+        review_serial: matches!(action, Action::Revert(_)).then_some(panel.review.serial),
         action,
         scope: panel.scope.clone(),
     });
@@ -138,7 +140,12 @@ pub(crate) fn answer(ws: &mut Ws, agreed: bool, cx: &mut Cx<'_>) {
     };
     cx.notify();
     let bound = !matches!(confirm.action, Action::Restart(_));
-    if !agreed || (bound && confirm.scope != panel.scope) {
+    if !agreed
+        || (bound && confirm.scope != panel.scope)
+        || confirm
+            .review_serial
+            .is_some_and(|s| s != panel.review.serial)
+    {
         return;
     }
     match confirm.action {

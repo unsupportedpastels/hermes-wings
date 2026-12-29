@@ -364,6 +364,7 @@ fn render_changed_files(
         let tip_theme = *theme;
         div()
             .id(id(&i.to_string()))
+            .debug_selector(|| format!("changed-file-{i}"))
             .flex()
             .flex_none()
             .items_center()
@@ -427,6 +428,7 @@ fn render_changed_files(
                     head.child(
                         div()
                             .id(id("review"))
+                            .debug_selector(|| "changed-review".to_owned())
                             .flex_none()
                             .cursor_pointer()
                             .text_color(faint)
