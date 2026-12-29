@@ -350,7 +350,7 @@ pub(crate) fn attach(
             }
         })
         .role(Role::Button)
-        .aria_label(row.title.clone())
+        .aria_label(crate::rows::row_meta::spoken_name(row))
         .tab_index(0)
         .focus_visible(move |s| s.border_color(ring))
         .on_click(move |event: &ClickEvent, window, cx| {

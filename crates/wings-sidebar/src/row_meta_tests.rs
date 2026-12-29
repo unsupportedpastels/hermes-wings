@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{IntoElement, SharedString, Styled, TextAlign, TextOverflow, WhiteSpace, px, relative};
+use gpui::{IntoElement, SharedString, Styled, TextAlign, WhiteSpace, px, relative};
 use wings_i18n::generated::strings;
 use wings_tokens::generated::spacing;
 use wings_ui::Theme;
@@ -199,13 +199,11 @@ fn live_status_suppresses_pinned_agent_and_time_without_time_min_width() {
             let mut seg = render_row_meta_status(status, &theme);
             let s = seg.style();
             assert_eq!(s.text.color, Some(want_color));
-            assert_eq!(s.min_size.width, Some(px(0.0).into()));
+            // The title gives way, never the label: "10 subagents" cut short is another number.
+            assert_eq!(s.flex_shrink, Some(0.0));
             assert_ne!(s.min_size.width, Some(px(ROW_META_TIME_MIN_W_PX).into()));
             assert_eq!(s.text.white_space, Some(WhiteSpace::Nowrap));
-            assert_eq!(
-                s.text.text_overflow,
-                Some(TextOverflow::Truncate("…".into()))
-            );
+            assert_eq!(s.text.text_overflow, None);
             assert_eq!(s.text.text_align, Some(TextAlign::Right));
             drop(seg.into_any_element());
 
@@ -217,13 +215,14 @@ fn live_status_suppresses_pinned_agent_and_time_without_time_min_width() {
                 &theme,
             );
             assert_eq!(container.style().text.color, Some(want_color));
-            assert_eq!(container.style().max_size.width, Some(relative(0.5).into()));
+            assert_eq!(container.style().max_size.width, None);
             drop(container.into_any_element());
         }
 
         let mut idle =
             render_row_meta_with_status(Some("Hermes"), "1h", None, group.clone(), &theme);
         assert_eq!(idle.style().text.color, Some(theme.sidebar_meta()));
+        assert_eq!(idle.style().max_size.width, Some(relative(0.5).into()));
         drop(idle.into_any_element());
     }
 }

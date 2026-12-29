@@ -7,6 +7,7 @@
 use std::sync::{Arc, LazyLock, OnceLock};
 use wings_ui::scale::px;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Div, FontFeatures, Hsla, InteractiveElement, IntoElement, ParentElement, Rgba,
     SharedString, Styled, div, hsla, relative,
@@ -266,6 +267,20 @@ pub(crate) fn resolve_row_meta_status(row: &ChatRowModel) -> Option<RowMetaStatu
     Some(RowMetaStatus { label, tone })
 }
 
+/// What a screen reader says for a chat: its name, then its state in the words the row shows
+/// (`simplified-session-list.tsx:820`, `session-status-dot.tsx:30-92`).
+pub(crate) fn spoken_name(row: &ChatRowModel) -> String {
+    let state = match row.effective_dot_state() {
+        SessionDotState::Idle => None,
+        SessionDotState::NeedsInput => Some(strings::SIDEBAR_ROW_NEEDS_INPUT),
+        SessionDotState::Unread => Some(strings::SIDEBAR_ROW_FINISHED_UNREAD),
+        SessionDotState::Draft => Some(strings::SIDEBAR_ROW_DRAFT_SESSION),
+        _ => resolve_row_meta_status(row).map(|status| status.label),
+    };
+    let title = row.display_title();
+    state.map_or_else(|| title.to_owned(), |state| format!("{title}, {state}"))
+}
+
 /// Resolves the foreground/fill token for a sidebar status indicator.
 pub(crate) fn status_indicator_color(kind: StatusIndicatorKind, theme: &Theme) -> Option<Hsla> {
     match kind {
@@ -361,10 +376,11 @@ pub(crate) fn render_row_meta_pair(agent: &str, relative_time: &str) -> Div {
 /// Renders the live trailing status label without the `<time>` `24px` minimum-width squeeze.
 pub(crate) fn render_row_meta_status(status: RowMetaStatus<'_>, theme: &Theme) -> Div {
     let text = TrackedDisplayText::new(status.label.to_owned(), ROW_META_TRACKING_PX);
+    // Cut short, "10 subagents" would name another number of them: the title gives way instead.
     div()
-        .min_w_0()
+        .debug_selector(|| "sidebar-row-status".into())
+        .flex_none()
         .whitespace_nowrap()
-        .truncate()
         .text_right()
         .text_size(px(font_size::PORTAL_SIDEBAR_CAPTION))
         .line_height(px(line_height_px::PORTAL_SIDEBAR_LABEL_LINE))
@@ -383,7 +399,7 @@ pub(crate) fn render_row_meta_with_status(
     let meta_color = status.map_or(RowMetaTone::Muted, |s| s.tone).color(theme);
     let row_el = div()
         .flex_none()
-        .max_w(relative(0.5))
+        .when(status.is_none(), |el| el.max_w(relative(0.5)))
         .flex()
         .items_center()
         // 28e866ada7:portal-sidebar.css:1027,1048-1052: `max-width: 50%`, `gap: 0.375rem` (6px).
@@ -457,3 +473,7 @@ pub(crate) fn project_row_icon(name: Option<&str>) -> Icon {
 #[cfg(test)]
 #[path = "row_meta_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "row_status_tests.rs"]
+mod row_status_tests;
