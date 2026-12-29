@@ -78,3 +78,50 @@ fn a_link_that_is_not_allowed_gets_no_dialog(cx: &mut TestAppContext) {
     let title = win.read_with(cx, |ws, _| ws.shell.toasts[0].title.clone());
     assert_eq!(title.unwrap(), "Blocked link");
 }
+
+#[test]
+fn a_panicking_opener_fails_alone() {
+    let queue = launcher(LAUNCH_WAIT);
+    let broken = submit(&queue, || -> u8 { panic!("synthetic handler fault") });
+    assert!(broken.recv_blocking().is_err());
+    for n in 0..3 {
+        assert_eq!(submit(&queue, move || n).recv_blocking(), Ok(n));
+    }
+}
+
+#[test]
+fn a_hanging_opener_does_not_hold_later_ones() {
+    let queue = launcher(Duration::from_millis(50));
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let hung = submit(&queue, move || held.recv().is_ok());
+    let (tell, heard) = std::sync::mpsc::channel();
+    let later = submit(&queue, move || tell.send("later"));
+    let got = heard.recv_timeout(Duration::from_secs(5));
+    // Its own answer still counts when it comes.
+    release.send(()).expect("still waiting");
+    assert_eq!(hung.recv_blocking(), Ok(true));
+    assert_eq!(got, Ok("later"));
+    assert!(later.recv_blocking().is_ok());
+}
+
+#[test]
+fn openers_run_one_at_a_time_in_click_order() {
+    let queue = launcher(LAUNCH_WAIT);
+    let (tell, heard) = std::sync::mpsc::channel();
+    let waiting: Vec<_> = (0..12u64)
+        .map(|n| {
+            let tell = tell.clone();
+            submit(&queue, move || {
+                tell.send((n, "start")).expect("open");
+                std::thread::sleep(Duration::from_millis(12 - n));
+                tell.send((n, "end")).expect("open");
+            })
+        })
+        .collect();
+    waiting
+        .iter()
+        .for_each(|w| w.recv_blocking().expect("done"));
+    let seen: Vec<_> = heard.try_iter().collect();
+    let want: Vec<_> = (0..12).flat_map(|n| [(n, "start"), (n, "end")]).collect();
+    assert_eq!(seen, want);
+}

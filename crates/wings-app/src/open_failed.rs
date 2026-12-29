@@ -1,6 +1,10 @@
 //! The dialog for a link or file this computer cannot open, with the whole address to copy
 //! (`components/external-open-failed-dialog.tsx`).
 
+use std::sync::OnceLock;
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::time::Duration;
+
 use gpui::accesskit::Role;
 use gpui::{
     ClipboardItem, Context, Div, InteractiveElement, MouseButton, ParentElement, SharedString,
@@ -19,25 +23,47 @@ use crate::workspace::WingsWorkspace;
 
 type Cx<'a> = Context<'a, WingsWorkspace>;
 
+type Job = Box<dyn FnOnce() + Send>;
+
+/// How long the next link waits for a handler that has not answered.
+const LAUNCH_WAIT: Duration = Duration::from_secs(10);
+
 // Shell handlers can pump messages. Keep the OS call off the window thread, in
 // click order. Only owned data crosses threads, never the window or its context.
 pub(crate) fn launch<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> async_channel::Receiver<T> {
-    type Job = Box<dyn FnOnce() + Send>;
-    static QUEUE: std::sync::OnceLock<std::sync::mpsc::SyncSender<Job>> =
-        std::sync::OnceLock::new();
-    let queue = QUEUE.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<Job>(32);
-        let _ = std::thread::Builder::new()
-            .name("wings-launch".into())
-            .spawn(move || {
-                for job in rx {
+    static QUEUE: OnceLock<SyncSender<Job>> = OnceLock::new();
+    submit(QUEUE.get_or_init(|| launcher(LAUNCH_WAIT)), work)
+}
+
+/// Runs jobs one after another, each on a thread of its own: a panic ends only its job, and one
+/// that does not return holds the next for `wait` at most.
+fn launcher(wait: Duration) -> SyncSender<Job> {
+    let (tx, rx) = sync_channel::<Job>(32);
+    let _ = std::thread::Builder::new()
+        .name("wings-launch".into())
+        .spawn(move || {
+            for job in rx {
+                let (done, ended) = sync_channel::<()>(1);
+                let run = move || {
+                    let _done = done;
                     job();
+                };
+                let name = "wings-open-link".to_owned();
+                if std::thread::Builder::new().name(name).spawn(run).is_ok() {
+                    // Closes when the job returns or panics.
+                    let _ = ended.recv_timeout(wait);
                 }
-            });
-        tx
-    });
+            }
+        });
+    tx
+}
+
+fn submit<T: Send + 'static>(
+    queue: &SyncSender<Job>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> async_channel::Receiver<T> {
     let (tx, rx) = async_channel::bounded(1);
     // A full or disconnected queue drops the sender, just like a failed worker.
     let _ = queue.try_send(Box::new(move || {
