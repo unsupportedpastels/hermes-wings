@@ -87,8 +87,15 @@ fn target(ws: &Ws) -> Option<RestTarget> {
     RestTarget::capture(ws, None, None).ok().flatten()
 }
 
+// The gateway resolves the agent from the query, not the HTTP client's
+// default. Use the same captured owner for branch lists and checkout writes.
+fn agent(t: &RestTarget) -> String {
+    let name = crate::workspace_mutations::norm_profile(t.profile.as_deref().unwrap_or_default());
+    format!("profile={}", percent_encode(name))
+}
+
 fn get(t: &RestTarget, route: &str, folder: &str) -> Fetched {
-    let query = Some(format!("path={}", percent_encode(folder)));
+    let query = Some(format!("path={}&{}", percent_encode(folder), agent(t)));
     let route = format!("/api/git/{route}");
     send_json(t, "GET", &route, query, None, MAX_STANDARD_JSON_BYTES).map_err(|e| e.to_string())
 }
@@ -96,7 +103,14 @@ fn get(t: &RestTarget, route: &str, folder: &str) -> Fetched {
 /// Creates a worktree. A gateway without the route says what to do about it.
 fn add_worktree(t: &RestTarget, body: &Value) -> Fetched {
     let route = "/api/git/worktree/add";
-    let made = send_json(t, "POST", route, None, Some(body), MAX_STANDARD_JSON_BYTES);
+    let made = send_json(
+        t,
+        "POST",
+        route,
+        Some(agent(t)),
+        Some(body),
+        MAX_STANDARD_JSON_BYTES,
+    );
     made.map_err(|error| match &error {
         RestError::HttpStatus { detail, .. }
             if error.is_missing_route()
@@ -110,8 +124,15 @@ fn add_worktree(t: &RestTarget, body: &Value) -> Fetched {
 
 fn post(t: &RestTarget, route: &str, body: &Value) -> Fetched {
     let route = format!("/api/git/{route}");
-    send_json(t, "POST", &route, None, Some(body), MAX_STANDARD_JSON_BYTES)
-        .map_err(|e| e.to_string())
+    send_json(
+        t,
+        "POST",
+        &route,
+        Some(agent(t)),
+        Some(body),
+        MAX_STANDARD_JSON_BYTES,
+    )
+    .map_err(|e| e.to_string())
 }
 
 pub(super) fn sync(ws: &mut Ws, look: Look, cx: &mut Cx<'_>) {
@@ -563,15 +584,32 @@ pub(crate) fn open_checkout(ws: &mut Ws, path: String, window: &mut Window, cx: 
     let Some((target, _)) = here(ws).filter(|_| ws.is_live_online(cx)) else {
         return;
     };
-    let before = cx.update_global::<Pcg, _>(|g, _| {
+    // A worker can return after another window selected its own agent.
+    // Activate this view before assigning a folder to the next draft; the
+    // client's next_directory belongs to the active agent slot.
+    let Some(view) = ws.front_chat() else { return };
+    let Some(before) = cx.update_global::<Pcg, _>(|g, _| {
+        let c = &mut g.0;
+        let tab = &c.tabs[c.index_of(view)?];
+        if c.phase_for(tab) != wings_protocol::core::Phase::Online
+            || c.gateway_url_for(tab)
+                .is_some_and(|url| url != target.client.connection().url)
+            || crate::workspace_mutations::norm_profile(&tab.profile)
+                != crate::workspace_mutations::norm_profile(&ws.workspace.active_profile)
+        {
+            return None;
+        }
+        crate::live_client::helpers::focus_view_guard(c, view)?;
         let directory = ProjectDirectory {
             gateway: target.client.connection().url.clone(),
-            profile: g.0.profile().to_owned(),
+            profile: c.profile().to_owned(),
             path,
         };
-        g.0.next_directory.replace(directory)
-    });
-    ws.start_new_chat(window, cx);
+        Some(c.next_directory.replace(directory))
+    }) else {
+        return;
+    };
+    ws.start_checkout_chat(window, cx);
     cx.update_global::<Pcg, _>(|g, _| g.0.next_directory = before);
     cx.notify();
 }

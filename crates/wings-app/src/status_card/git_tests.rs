@@ -178,8 +178,8 @@ impl Rig {
     }
 }
 
-const STATUS: &str = "GET /api/git/status?path=%2Fsrv%2Fwings";
-const WORKTREES: &str = "GET /api/git/worktrees?path=%2Fsrv%2Fwings";
+const STATUS: &str = "GET /api/git/status?path=%2Fsrv%2Fwings&profile=default";
+const WORKTREES: &str = "GET /api/git/worktrees?path=%2Fsrv%2Fwings&profile=default";
 
 #[gpui::test]
 fn one_read_per_arrival_and_finished_turn_and_none_in_between(cx: &mut TestAppContext) {
@@ -224,7 +224,7 @@ fn switching_branch_asks_the_gateway_then_reads_again(cx: &mut TestAppContext) {
     rig.seen();
     rig.act(StatusAction::SwitchBranch("main".into()));
     let body = json!({ "path": "/srv/wings", "branch": "main" });
-    let switch = format!("POST /api/git/branch/switch {body}");
+    let switch = format!("POST /api/git/branch/switch?profile=default {body}");
     assert_eq!(rig.seen(), [switch.as_str(), STATUS, WORKTREES]);
 }
 
@@ -248,7 +248,9 @@ fn a_new_worktree_opens_a_chat_there_with_the_draft(cx: &mut TestAppContext) {
     rig.win.update(&mut rig.vcx, submit).unwrap();
     let body = json!({ "path": "/srv/wings", "branch": "new", "name": "new", "base": "main" });
     let seen = rig.seen();
-    let add = seen.iter().find_map(|line| line.rsplit_once("add "));
+    let add = seen
+        .iter()
+        .find_map(|line| line.rsplit_once("add?profile=default "));
     let (route, sent) = add.unwrap();
     assert_eq!(route, "POST /api/git/worktree/");
     assert_eq!(serde_json::from_str::<Value>(sent).unwrap(), body);
@@ -329,8 +331,8 @@ fn switching_back_to_opened_chat_reuses_git_status_until_reconnect_or_tool_finis
     assert_eq!(
         rig.seen(),
         [
-            "GET /api/git/status?path=%2Fsrv%2Fother",
-            "GET /api/git/worktrees?path=%2Fsrv%2Fother",
+            "GET /api/git/status?path=%2Fsrv%2Fother&profile=default",
+            "GET /api/git/worktrees?path=%2Fsrv%2Fother&profile=default",
         ]
     );
     rig.project(|c| c.tabs[0].chat.cwd = Some("/srv/wings".into()));

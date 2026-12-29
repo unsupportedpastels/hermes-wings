@@ -308,6 +308,12 @@ impl WingsWorkspace {
         cx.notify();
     }
     pub(crate) fn start_new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_chat(window, cx, true);
+    }
+    pub(crate) fn start_checkout_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_chat(window, cx, false);
+    }
+    fn start_chat(&mut self, window: &mut Window, cx: &mut Context<Self>, use_default: bool) {
         self.workspace.sidebar.close_filter_menu();
         self.cancel_voice();
         if self.is_live_mode() {
@@ -315,7 +321,7 @@ impl WingsWorkspace {
                 self.push_toast("Connect to a Hermes server first", None, ToastTone::Neutral);
                 return cx.notify();
             }
-            if crate::default_agent::open_for_new_chat(self, window, cx) {
+            if use_default && crate::default_agent::open_for_new_chat(self, window, cx) {
                 return;
             }
             self.flush_live_draft_now(cx);

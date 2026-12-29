@@ -13,7 +13,7 @@ use git::tests::Rig;
 
 const KEY: &str = "secondary-shift-b";
 const REMAP: &str = "secondary-shift-y";
-const BASES: &str = "GET /api/git/base-branches?path=%2Fsrv%2Fwings";
+const BASES: &str = "GET /api/git/base-branches?path=%2Fsrv%2Fwings&profile=default";
 
 fn update<R>(rig: &mut Rig, f: impl FnOnce(&mut Ws, &mut Window, &mut Cx<'_>) -> R) -> R {
     rig.win.update(&mut rig.vcx, f).unwrap()
@@ -212,7 +212,7 @@ fn only_the_selected_project_with_a_current_cached_repo_can_replace_a_missing_cw
     press(
         &mut rig,
         KEY,
-        &["GET /api/git/base-branches?path=%2Fsrv%2Fnested"],
+        &["GET /api/git/base-branches?path=%2Fsrv%2Fnested&profile=default"],
     );
     let draft = dialog(&mut rig, "/srv/nested");
     update(&mut rig, |ws, _, cx| ws.project_client_now(cx));
@@ -228,7 +228,10 @@ fn only_the_selected_project_with_a_current_cached_repo_can_replace_a_missing_cw
 fn modal_and_marked_input_keep_their_keys_and_only_enter_confirms(cx: &mut TestAppContext) {
     let mut rig = mounted(cx);
     rig.act(StatusAction::ConvertBranch);
-    assert_eq!(rig.seen(), ["GET /api/git/branches?path=%2Fsrv%2Fwings"]);
+    assert_eq!(
+        rig.seen(),
+        ["GET /api/git/branches?path=%2Fsrv%2Fwings&profile=default"]
+    );
     press(&mut rig, KEY, &[]);
     assert!(update(&mut rig, |ws, _, _| ws
         .status_card
@@ -261,7 +264,7 @@ fn modal_and_marked_input_keep_their_keys_and_only_enter_confirms(cx: &mut TestA
     let body = json!({"base":"main", "branch":"full", "name":"full", "path":"/srv/wings"});
     assert_eq!(posts.len(), 1);
     let sent = posts[0]
-        .strip_prefix("POST /api/git/worktree/add ")
+        .strip_prefix("POST /api/git/worktree/add?profile=default ")
         .unwrap();
     assert_eq!(serde_json::from_str::<Value>(sent).unwrap(), body);
     assert!(rig.vcx.debug_bounds("worktree-low-disk").is_some());
@@ -307,4 +310,35 @@ fn escape_dismisses_the_dialog_before_the_narrow_sidebar(cx: &mut TestAppContext
         .sheet
         .is_none()
         && ws.composer_input.focus_handle(cx).is_focused(w)));
+}
+
+#[gpui::test]
+fn a_worktree_chat_uses_the_confirming_windows_agent(cx: &mut TestAppContext) {
+    let mut rig = mounted(cx);
+    project_cwd(&mut rig, Some("/srv/wings"));
+    let _commands = select_elsewhere(&mut rig);
+    rig.seen();
+    rig.vcx.simulate_keystrokes(KEY);
+    rig.wait();
+    dialog(&mut rig, "/srv/wings");
+    rig.vcx.simulate_keystrokes("n e w enter");
+    let calls = rig.seen();
+    let agent = update(&mut rig, |_, _, cx| {
+        let c = &cx.global::<Pcg>().0;
+        c.tabs.iter().find_map(|t| {
+            let d = t.draft_directory.as_ref()?;
+            (d.path == "/srv/wings/.worktrees/new").then(|| (t.profile.clone(), d.profile.clone()))
+        })
+    });
+    assert_eq!(
+        agent,
+        Some(("default".into(), "default".into())),
+        "{calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|s| s.starts_with("POST /api/git/worktree/add?profile=default ")),
+        "{calls:?}"
+    );
 }

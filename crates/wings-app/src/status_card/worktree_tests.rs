@@ -7,8 +7,8 @@ use super::super::git::tests::Rig;
 use super::super::{Cx, Ws};
 use super::*;
 
-const BASES: &str = "GET /api/git/base-branches?path=%2Fsrv%2Fwings";
-const BRANCHES: &str = "GET /api/git/branches?path=%2Fsrv%2Fwings";
+const BASES: &str = "GET /api/git/base-branches?path=%2Fsrv%2Fwings&profile=default";
+const BRANCHES: &str = "GET /api/git/branches?path=%2Fsrv%2Fwings&profile=default";
 
 fn click(rig: &mut Rig, selector: &'static str) {
     let _ = rig.vcx.refresh();
@@ -67,7 +67,9 @@ fn open(cx: &mut TestAppContext) -> Rig {
 /// The bodies of the worktree requests, without what every one carries.
 fn added(rig: &mut Rig) -> Vec<Value> {
     let seen = rig.seen();
-    let sent = seen.iter().filter_map(|line| line.rsplit_once("add "));
+    let sent = seen
+        .iter()
+        .filter_map(|line| line.rsplit_once("add?profile=default "));
     sent.map(|(_, body)| serde_json::from_str(body).unwrap())
         .collect()
 }
@@ -126,7 +128,7 @@ fn another_project_brings_its_own_branches(cx: &mut TestAppContext) {
     click(&mut rig, "worktree-project");
     check_picker(&mut rig);
     click(&mut rig, "worktree-row-site");
-    let site = "GET /api/git/base-branches?path=%2Fsrv%2Fsite";
+    let site = "GET /api/git/base-branches?path=%2Fsrv%2Fsite&profile=default";
     assert_eq!(rig.seen(), [site]);
     keys(&mut rig, "enter");
     let sent = added(&mut rig);
