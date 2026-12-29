@@ -182,6 +182,19 @@ class InstallWindowsTests(unittest.TestCase):
         res.stderr = res.stderr.replace("\r\n", "\n")
         return res
 
+    def modules_of_version_7(self) -> str:
+        """The module path that a program started from PowerShell 7 hands on. Version 5.1 looks there
+        first, finds these commands in a module it cannot load, and does without them."""
+        name = "Microsoft.PowerShell.Utility"
+        folder = self.root / "seven" / "Modules"
+        (folder / name).mkdir(parents=True)
+        commands = "', '".join(("Add-Type", "ConvertFrom-Json", "Get-FileHash", "New-Object", "Select-Object", "Sort-Object",
+                                "Write-Output", "Write-Warning"))
+        (folder / name / f"{name}.psd1").write_text(
+            "@{ ModuleVersion = '7.0'; PowerShellVersion = '3.0'; CompatiblePSEditions = @('Core'); "
+            f"FunctionsToExport = @(); CmdletsToExport = @('{commands}') }}", encoding="utf-8")
+        return str(folder)
+
     def old_app(self, folder: Path | None = None) -> None:
         folder = folder or self.app
         (folder / "dist-webapp").mkdir(parents=True)
@@ -224,6 +237,25 @@ class InstallWindowsTests(unittest.TestCase):
         self.assertNotIn("curl", self.called())
         self.assertNotIn("pages ", self.called())
         self.assertFalse((self.clone / "target").exists())
+
+    def test_a_start_from_a_program_of_powershell_7_works(self) -> None:
+        modules = self.modules_of_version_7()
+        res = self.install(PSModulePath=modules)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assert_app("new")
+
+        # The build script is also run on its own.
+        shutil.copytree(self.app, self.root / "target" / "release")
+        res = subprocess.run(
+            [self.shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(TOOLS_DIR / "win-build-wings.ps1"),
+             "-SkipBuild", "-Zip", "-CargoTargetDir", str(self.root / "target"), "-OutDir", str(self.root / "out")],
+            env={**self.env, "PSModulePath": modules}, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, errors="replace", check=False, timeout=180,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        exe = hashlib.sha256(self.stand_in.read_bytes()).hexdigest()
+        self.assertIn(f"{exe}  {EXE}\n", (self.root / "out" / "SHA256SUMS.txt").read_text(encoding="utf-8"))
+        self.assertEqual(len(list(self.root.glob("HermesWings-*.zip.sha256"))), 1)
 
     def test_everything_missing_is_listed_before_any_work(self) -> None:
         remove(self.root / "rustup")

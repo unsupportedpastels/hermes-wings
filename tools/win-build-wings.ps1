@@ -84,6 +84,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# Started by a program that itself came from PowerShell 7, version 5.1 looks for its own commands in
+# the modules of version 7 and does not find Get-FileHash. Programs started here inherit this order.
+if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath" }
 
 $ExecutableName = 'hermes-wings.exe'
 $UninstallScriptName = 'win-uninstall-wings.ps1'

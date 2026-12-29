@@ -10,6 +10,9 @@ param([string]$Dest, [switch]$DryRun, [switch]$KeepBuild, [switch]$Open, [switch
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# Started by a program that itself came from PowerShell 7, version 5.1 looks for its own commands in
+# the modules of version 7 and does not find Get-FileHash. Programs started here inherit this order.
+if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath" }
 
 $Usage = @'
 Usage: powershell -ExecutionPolicy Bypass -File tools\install.ps1 [OPTIONS]
