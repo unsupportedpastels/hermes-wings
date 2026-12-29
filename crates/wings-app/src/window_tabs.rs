@@ -533,8 +533,7 @@ pub(crate) fn handles(cx: &App) -> Vec<WindowHandle<Ws>> {
     windows.filter_map(|w| w.downcast::<Ws>()).collect()
 }
 
-/// A window that closes while others stay open takes its tabs along. Chats that are working or
-/// wait for an answer move to the main window. The last window keeps its tabs for the next start.
+/// Keep working and unfinished chats in the main window.
 pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
     let Some(ws) = window.root::<Ws>().flatten() else {
         return;
@@ -563,14 +562,16 @@ pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
         .collect();
     state.windows.remove(at);
     state.closed.insert(own);
+    let next = state.windows[0].window;
     let stays = state.windows.iter().find_map(|e| e.shown);
     state.prune_main();
     state.save_seq += 1;
+    let keep = crate::workspace::chat_host::work::hand_over(&ws, next, cx);
     cx.update_global::<Pcg, _>(|g, _| {
         if let Some(stays) = stays {
             let _ = focus_view_guard(&mut g.0, stays);
         }
-        close_views(&mut g.0, to_close.into_iter());
+        close_views(&mut g.0, to_close.into_iter().filter(|v| !keep.contains(v)));
     });
     if current(cx)
         && let Some((path, text)) = to_write(cx)
@@ -579,7 +580,6 @@ pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Closes tabs that are not on screen, so no sleeping neighbor wakes up.
 fn close_views(client: &mut Client, views: impl Iterator<Item = u64>) {
     let shown = client.tabs.get(client.selected).map(|t| t.view_id);
     for view in views.filter(|v| Some(*v) != shown) {

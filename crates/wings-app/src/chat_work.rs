@@ -118,14 +118,74 @@ pub(super) fn sync(root: &mut Ws, cx: &mut Context<Ws>) {
     cache
         .hidden
         .retain(|_, w| w.owner.same_binding(root.live.connection_generation, cx));
-    if root.live.splits.is_none()
-        && root.shell.active_nav.is_native()
-        && let Some(view) = super::super::draft_store::displayed_view_id(root)
-        && let Some(work) = cache.hidden.remove(&view)
-    {
-        work.restore(root, cx);
-    }
     if !cache.hidden.is_empty() {
         root.live.pane_inputs = Some(cache);
     }
+}
+// Do this on the actual flat frame, not halfway through tab selection when
+// the draft and the projected transcript can still name different chats.
+pub(crate) fn before_frame(root: &mut Ws, cx: &mut Context<Ws>) {
+    if root.live.pane_inputs.is_none()
+        || root.live.splits.is_some()
+        || !root.shell.active_nav.is_native()
+    {
+        return;
+    }
+    sync(root, cx);
+    if let Some(view) = super::super::draft_store::displayed_view_id(root)
+        && root
+            .live
+            .last_timeline_rev
+            .is_some_and(|(v, _, _)| v == view)
+        && let Some(work) = root
+            .live
+            .pane_inputs
+            .as_mut()
+            .and_then(|cache| cache.hidden.remove(&view))
+    {
+        work.restore(root, cx);
+    }
+}
+
+/// On window close keep the same protocol tabs, as for a running turn.
+/// Transfer plain editor state to the remaining main window. It can take
+/// delivery only after it has projected that exact view, never by chat ID.
+pub(crate) fn hand_over(ws: &Entity<Ws>, next: gpui::EntityId, cx: &mut App) -> Vec<u64> {
+    let mut work = ws.update(cx, |root, cx| {
+        collapse(&mut root.live);
+        sync(root, cx);
+        root.live
+            .pane_inputs
+            .take()
+            .map(|c| c.hidden)
+            .unwrap_or_default()
+    });
+    let mut keep: Vec<_> = work.keys().copied().collect();
+    if !work.is_empty() {
+        for win in crate::window_tabs::handles(cx) {
+            if win
+                .update(cx, |target, _, cx| {
+                    if cx.entity_id() != next {
+                        return false;
+                    }
+                    let cache = target.live.pane_inputs.get_or_insert_with(Default::default);
+                    cache.hidden.extend(work.drain());
+                    cx.notify();
+                    true
+                })
+                .unwrap_or_default()
+            {
+                break;
+            }
+        }
+    }
+    let client = &cx.global::<Pcg>().0;
+    keep.extend(
+        client
+            .tabs
+            .iter()
+            .filter(|t| t.queue.editing.is_some())
+            .map(|t| t.view_id),
+    );
+    keep
 }

@@ -525,6 +525,7 @@ impl Render for WingsWorkspace {
         sss::sync_hover_for_render(self, client);
         let _ = self.sync_live_attachment_chips(cx);
         self.sync_live_draft(cx);
+        chat_host::work::before_frame(self, cx);
         clarify::sync(self, window, cx);
         crate::prompt_glue::sync(self, window, cx);
         find_glue::sync_for_render(self, window, cx);
