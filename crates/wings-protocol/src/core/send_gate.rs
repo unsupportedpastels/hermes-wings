@@ -116,6 +116,23 @@ pub struct Held {
 }
 
 impl Held {
+    /// Messages still awaiting the loader or a handler, in display order.
+    pub fn waiting_ids(&self) -> Vec<String> {
+        self.sends
+            .iter()
+            .map(|s| s.id.clone())
+            .chain(self.asking.iter().map(|a| a.id.clone()))
+            .collect()
+    }
+
+    /// Only the first visible, unanswered message can leave. Never skip an earlier row.
+    pub fn skippable(&self) -> Option<&str> {
+        if let Some(head) = self.sends.first() {
+            return (head.passed.is_none() && head.preview().is_some()).then_some(&head.id);
+        }
+        self.asking.as_ref().map(|a| a.id.as_str())
+    }
+
     /// Whether queue entry `id` is waiting for its answer.
     pub fn is_asking(&self, id: &str) -> bool {
         self.asking.as_ref().is_some_and(|a| a.id == id)
@@ -560,6 +577,37 @@ impl Client {
             (last.attachments, last.reply_to) = (files.to_vec(), reply_to.cloned());
         }
         Some(held)
+    }
+
+    /// Explicit permission for just this waiting row in this view. Forget the question before
+    /// releasing it, so neither a late handler answer nor another click can repeat the send.
+    pub fn send_without_plugins(&mut self, view: u64, id: &str) {
+        let Some(index) = self.index_of(view) else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        let held = &mut tab.queue.held;
+        if held.skippable() != Some(id) {
+            return;
+        }
+        if let Some(send) = held.sends.first_mut() {
+            send.asked = None;
+            send.passed = Some(Passed {
+                text: send.text.clone(),
+                ..Passed::default()
+            });
+            self.advance_sends();
+        } else if held.is_asking(id)
+            && let Some(entry) = tab.queue.entries.iter().find(|e| e.id == id)
+        {
+            let text = entry.text.clone();
+            self.with_tab(index, |c| {
+                c.answer_entry(Answer::Send(Passed {
+                    text,
+                    ..Passed::default()
+                }))
+            });
+        }
     }
 
     /// Takes a waiting message back. It returns to the composer exactly as it was, or next to a

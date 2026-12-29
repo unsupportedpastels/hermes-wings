@@ -708,6 +708,7 @@ impl ComposerState {
             | CA::CancelQueuedEdit
             | CA::ToggleQueuedExpand(_)
             | CA::ResumeQueue
+            | CA::SendWithoutPlugins(_, _)
             | CA::SendQueuedNow(_)
             | CA::SteerQueuedMessage(_)
             | CA::DeliverNextQueued

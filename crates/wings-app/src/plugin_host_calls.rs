@@ -72,9 +72,10 @@ pub(super) fn handle(
     }
     let p = &message["payload"];
     let id = text(p, "id").to_owned();
+    super::log::progress(p, cx);
     let answer = match text(p, "op") {
         "ready" => {
-            with(cx, |h| h.running.iter_mut().for_each(|r| r.ready = true));
+            super::log::ready(cx);
             learned(ws, true, window, cx);
             send::pump(cx);
             // By now an agent may have asked for this computer here: its card stays in sight.

@@ -290,6 +290,7 @@ fn queue_edit_lock_paused_resume_and_expand_actions() {
             card_waiting: false,
             full: false,
             waiting: Vec::new(),
+            ..QueueUiState::default()
         },
         queued_messages: vec![q_edit, q_other, q_steering],
         ..ComposerState::default()
@@ -311,6 +312,37 @@ fn queue_edit_lock_paused_resume_and_expand_actions() {
     // Parked header exposes Resume accessory alongside ToggleQueueSection.
     assert!(acts.contains(&ComposerAction::ResumeQueue));
     assert!(acts.contains(&ComposerAction::ToggleQueueSection));
+}
+
+#[test]
+fn a_slow_plugin_offers_a_single_send_and_cancel_even_when_collapsed() {
+    let mut state = ComposerState {
+        queue_ui: QueueUiState {
+            waiting: vec!["first".into(), "second".into()],
+            skip_plugins: Some("first".into()),
+            ..QueueUiState::default()
+        },
+        queued_messages: vec![
+            item("first", "one", 0, false),
+            item("second", "two", 0, false),
+        ],
+        ..ComposerState::default()
+    };
+    let actions = |state: &ComposerState| {
+        record_click_actions(|| render_queue_section(state, 120.0, &Theme::dark(), &noop_handler()))
+            .1
+    };
+    let send = |id: &str| ComposerAction::SendWithoutPlugins(7, id.into());
+    assert!(!actions(&state).contains(&send("first")));
+    state.queue_ui.plugin_delay = Some((7, "Filter".into()));
+    for expanded in [false, true] {
+        state.queue_expanded = expanded;
+        let buttons = actions(&state);
+        assert!(buttons.contains(&send("first")) && !buttons.contains(&send("second")));
+        for id in ["first", "second"] {
+            assert!(buttons.contains(&ComposerAction::RemoveQueuedMessage(id.into())));
+        }
+    }
 }
 
 #[test]

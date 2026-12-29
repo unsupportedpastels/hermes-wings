@@ -236,6 +236,8 @@ pub struct Client {
     group_changes: Vec<(u64, group_push::GroupChange)>,
     agent_notes: plugin_calls::AgentNotes,
     send_gate: send_gate::SendGate,
+    /// A slow plugin, or an empty name while discovery is still under way.
+    pub waiting_for_plugin: Option<String>,
     outside_texts: send_gate::OutsideTexts,
     next_ask: u64,
     pub dismissed_deliveries: std::collections::HashSet<String>,

@@ -22,6 +22,7 @@ pub(super) fn is_waiting(state: &ComposerState, item: &QueuedMessageItem) -> boo
 pub(super) fn render_waiting_row(
     idx: usize,
     item: &QueuedMessageItem,
+    ui: &super::QueueUiState,
     theme: &Theme,
     handler: &ActionHandler,
 ) -> Stateful<Div> {
@@ -58,8 +59,8 @@ pub(super) fn render_waiting_row(
         .line_height(px(lh::PORTAL_BREADCRUMB_LINE))
         .text_color(theme.text_primary().opacity(SECTION_LABEL_OPACITY))
         .child(single_line_preview(&item.preview, item.attachment_count));
-    row_flex()
-        .id(SharedString::from(format!("composer-waiting-{idx}")))
+    let row = row_flex()
+        .id(SharedString::from(format!("composer-waiting-{}", item.id)))
         .flex_none()
         .w_full()
         .min_w_0()
@@ -67,9 +68,45 @@ pub(super) fn render_waiting_row(
         .gap(px(6.0))
         .px(px(6.0))
         .py(px(2.0))
-        .debug_selector(|| "composer-waiting-row".to_owned())
+        .debug_selector(|| "composer-waiting-row".to_owned());
+    let Some((view, name)) = &ui.plugin_delay else {
+        return row
+            .child(text)
+            .children(attachment_count_label(item.attachment_count))
+            .child(note.child(s::BOTS_GROUP_SENDING))
+            .child(cancel);
+    };
+    let skip = (ui.skip_plugins.as_deref() == Some(&item.id)).then(|| {
+        small(theme.badge_neutral_ink())
+            .id(SharedString::from(format!("composer-skip-{}", item.id)))
+            .px(px(6.0))
+            .py(px(1.0))
+            .rounded(px(radius::PORTAL_RADIUS_CONTROL))
+            .bg(theme.badge_neutral_fill())
+            .cursor_pointer()
+            .hover(move |st| st.bg(hover))
+            .on_mouse_down(MouseButton::Left, stop_mouse_down)
+            .on_click(on_click_action(
+                handler,
+                ComposerAction::SendWithoutPlugins(*view, item.id.clone()),
+            ))
+            .debug_selector(|| "composer-skip-plugins".to_owned())
+            .child(wings_i18n::stop::SEND_WITHOUT_PLUGINS)
+    });
+    let summary = row_flex()
+        .w_full()
         .child(text)
-        .children(attachment_count_label(item.attachment_count))
-        .child(note.child(s::BOTS_GROUP_SENDING))
-        .child(cancel)
+        .children(attachment_count_label(item.attachment_count));
+    let reason = note
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(wings_i18n::stop::waiting_for_plugin(name));
+    let actions = row_flex()
+        .w_full()
+        .gap(px(6.0))
+        .child(reason)
+        .children(skip)
+        .child(cancel);
+    row.flex_col().gap(px(2.0)).child(summary).child(actions)
 }

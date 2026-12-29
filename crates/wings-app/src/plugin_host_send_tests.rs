@@ -50,6 +50,61 @@ fn waiting(live: &mut Live) -> Vec<String> {
 }
 
 #[gpui::test]
+fn a_stalled_loader_without_message_plugins_releases_the_draft(cx: &mut TestAppContext) {
+    let mut live = starting(cx);
+    let disk = crate::plugin_host::store::tests::Disk::new();
+    disk.plugin("plain");
+    let found = crate::plugin_host::store::scan_in(&disk.root, &disk.config, "");
+    live.edit(|ws, window, cx| crate::plugin_host::apply(ws, found, window, cx));
+    enter(&mut live, "early");
+    assert!(sent(&mut live).is_empty());
+    live.wait(Duration::from_secs(5));
+    assert_eq!(sent(&mut live), [(json!("early"), Value::Null)]);
+    live.report(json!({ "op": "ready" }));
+    assert!(sent(&mut live).is_empty());
+}
+
+#[gpui::test]
+fn a_possible_handler_waits_for_ready_or_an_explicit_click(cx: &mut TestAppContext) {
+    use crate::plugin_host::{apply, log, store};
+    let mut live = starting(cx);
+    let disk = store::tests::Disk::new();
+    let file = disk.plugin("filter");
+    std::fs::write(file, "const area = 'composer.middleware'").unwrap();
+    let found = store::scan_in(&disk.root, &disk.config, "");
+    log::LINES.take();
+    live.edit(|ws, window, cx| {
+        apply(ws, found, window, cx);
+        log::watch_start(7, cx);
+        log::progress(
+            &json!({"op":"bridge", "method":"readPluginSourceTicket", "args":["private"]}),
+            cx,
+        );
+    });
+    enter(&mut live, "first");
+    enter(&mut live, "second");
+    live.wait(Duration::from_secs(11));
+    assert!(sent(&mut live).is_empty());
+    let ui = live.edit(|ws, _, _| ws.workspace.composer.queue_ui.clone());
+    let (view, name) = ui.plugin_delay.unwrap();
+    assert_eq!(name, "filter");
+    assert_eq!(ui.skip_plugins.as_ref(), ui.waiting.first());
+    let click = ComposerAction::SendWithoutPlugins(view, ui.waiting[0].clone());
+    live.edit(|ws, _, cx| ws.handle_composer_action(click.clone(), cx));
+    assert_eq!(sent(&mut live), [(json!("first"), Value::Null)]);
+    live.edit(|ws, _, cx| ws.handle_composer_action(click, cx));
+    assert!(sent(&mut live).is_empty());
+    live.report(json!({"op":"contributions", "middleware":1, "middlewareBy":["filter"]}));
+    live.report(json!({"op":"ready"}));
+    let questions = asked(&live);
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0]["draft"]["text"], "second");
+    let lines = log::LINES.take().join(" ");
+    assert!(lines.contains("after 10 s: reading or starting a plugin"));
+    assert!(lines.contains("ready after") && !lines.contains("private"));
+}
+
+#[gpui::test]
 fn a_slow_handler_is_waited_for_and_never_blocks_typing(cx: &mut TestAppContext) {
     let mut live = with_middleware(cx);
     enter(&mut live, "my password is hunter2");

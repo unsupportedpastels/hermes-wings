@@ -24,6 +24,74 @@ thread_local! {
     pub(super) static LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Only static step names leave the loader. No request arguments, filenames or source text.
+pub(super) struct Startup {
+    started: std::time::Instant,
+    step: &'static str,
+}
+
+impl Default for Startup {
+    fn default() -> Self {
+        Self {
+            started: std::time::Instant::now(),
+            step: "waiting for the first loader request",
+        }
+    }
+}
+
+pub(super) fn progress(p: &Value, cx: &mut App) {
+    if p["op"] != "bridge" || get(cx).is_none_or(|h| h.running.as_ref().is_none_or(|r| r.ready)) {
+        return;
+    }
+    let step = match p["method"].as_str() {
+        Some("desktopPluginsRoot") => "resolving the plugin folder",
+        Some("readDir") => "listing plugin files",
+        Some("readFileText") => "reading package details",
+        Some("readPluginSourceTicket") => "reading or starting a plugin",
+        Some("watchPreviewFile") => "watching a plugin file",
+        // The root watch starts independently of the scan.
+        _ => return,
+    };
+    with(cx, |h| {
+        if let Some(run) = &mut h.running {
+            run.startup.step = step;
+        }
+    });
+}
+
+pub(super) fn watch_start(id: u64, cx: &mut App) {
+    let timer = cx.background_executor().timer(Duration::from_secs(10));
+    cx.spawn(async move |cx| {
+        timer.await;
+        cx.update(|cx| {
+            if let Some(run) = get(cx)
+                .and_then(|h| h.running.as_ref())
+                .filter(|r| r.id == id && !r.ready)
+            {
+                write(
+                    &format!(
+                        "plugin page still starting after 10 s: {}",
+                        run.startup.step
+                    ),
+                    cx,
+                );
+            }
+        });
+    })
+    .detach();
+}
+
+pub(super) fn ready(cx: &mut App) {
+    let elapsed = with(cx, |h| {
+        let run = h.running.as_mut().filter(|r| !r.ready)?;
+        run.ready = true;
+        Some(run.startup.started.elapsed().as_millis())
+    });
+    if let Some(ms) = elapsed {
+        write(&format!("the plugin page is ready after {ms} ms"), cx);
+    }
+}
+
 /// Adds a line to the app log, off the UI thread.
 pub(super) fn write(line: &str, cx: &App) {
     let line = sanitize_error_message(line, &[]);
@@ -42,7 +110,13 @@ fn describe(record: &Record, choice: Option<bool>) -> String {
     let id = &record.id;
     match (record.status.as_str(), choice) {
         ("error", _) => {
-            let error = record.error.as_deref().unwrap_or("unknown error");
+            // An exception can quote source text, a path or data from the plugin.
+            let error = match record.error.as_deref() {
+                Some(s) if s.starts_with("Unexpected token") => "Unexpected token",
+                Some(s) if s.starts_with("import timed out") => "import timed out",
+                Some(s) if s.starts_with("unsupported import") => "unsupported import",
+                _ => "plugin error",
+            };
             format!("{id} did not load: {error}")
         }
         ("disabled", Some(false)) => format!("{id} is off: switched off by the user"),

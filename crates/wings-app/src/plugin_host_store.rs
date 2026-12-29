@@ -84,6 +84,8 @@ impl Found {
 pub(super) struct Found {
     /// Folders of plugins that are on, or may be.
     pub(super) runnable: BTreeSet<String>,
+    /// A file that could register a message handler. Only used while waiting for the page.
+    pub(super) possible_handler: Option<String>,
     /// Those of them that had a message handler.
     pub(super) guards: Guards,
     /// Those the user was told about.
@@ -214,6 +216,20 @@ fn all_quiet(
     Some((quiet, records))
 }
 
+/// This is a hint for a slow first scan, never evidence against a known handler.
+/// Use the same confinement and size limit as the page. Uncertainty means wait.
+fn may_handle_messages(root: &Path, folder: &str) -> Option<bool> {
+    let path = root.join(folder).join(PLUGIN_FILE);
+    let source = plugins::validate_plugin_source_in(root, path.to_str()?).ok()?;
+    let (file, size) = themes::open_regular_readonly(&source.canonical_path).ok()?;
+    if size != source.byte_size {
+        return None;
+    }
+    let mut text = String::new();
+    let read = file.take(size + 1).read_to_string(&mut text).ok()?;
+    (read as u64 == size).then(|| text.contains("middleware"))
+}
+
 pub(super) fn scan_in(root: &Path, config: &Path, context: &str) -> Found {
     let decisions = load_decisions_in(config);
     let known = known::read(config);
@@ -233,6 +249,10 @@ pub(super) fn scan_in(root: &Path, config: &Path, context: &str) -> Found {
     let key = quiet_key(context, &storage);
     let quiet = all_quiet(&folders, &known, &decisions, key).filter(|_| !runnable.is_empty());
     Found {
+        possible_handler: runnable
+            .iter()
+            .find(|name| may_handle_messages(root, name).unwrap_or(true))
+            .cloned(),
         guards: guards
             .map(|(name, k)| (name.clone(), k.id.clone()))
             .collect(),

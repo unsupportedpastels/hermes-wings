@@ -89,6 +89,7 @@ struct Running {
     id: u64,
     origin: String,
     ready: bool,
+    startup: log::Startup,
     /// Whether the document lives in the transparent layer above the chat.
     floats: bool,
 }
@@ -153,6 +154,7 @@ pub(crate) struct PluginHost {
     /// Whether plugins had `composer.middleware` when the document last ran.
     had_middleware: Option<bool>,
     observing: bool,
+    delay: send::Delay,
 }
 
 impl Default for PluginHost {
@@ -196,6 +198,7 @@ impl Default for PluginHost {
             sent_shown: false,
             had_middleware: None,
             observing: false,
+            delay: send::Delay::default(),
         }
     }
 }
@@ -426,6 +429,7 @@ fn apply(ws: &mut WingsWorkspace, found: store::Found, window: &mut Window, cx: 
     let decisions = json!(found.decisions);
     let running = with(cx, |host| {
         host.root_watch.clone_from(&found.root_watch);
+        host.delay.possible.clone_from(&found.possible_handler);
         known::update_guards(host, &found.runnable, &found.guards);
         host.noticed.extend(found.noticed.iter().cloned());
         // A changed choice is a reason to try once more.
@@ -544,6 +548,7 @@ fn start(ws: &mut WingsWorkspace, decisions: Value, window: &mut Window, cx: &mu
             id,
             origin,
             ready: false,
+            startup: log::Startup::default(),
             floats,
         });
         host.owner = Some(owner);
@@ -557,6 +562,7 @@ fn start(ws: &mut WingsWorkspace, decisions: Value, window: &mut Window, cx: &mu
     log::write("the plugin page started", cx);
     listen(id, rx, window, cx);
     watch_over(id, window, cx);
+    log::watch_start(id, cx);
 }
 
 /// Creates the document in the transparent layer, where the platform has one.

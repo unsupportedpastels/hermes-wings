@@ -204,6 +204,15 @@ pub(crate) fn handle_queue_action(
                 cx.notify();
             }
         }
+        CA::SendWithoutPlugins(view, id) if live => {
+            let ui = &ws.workspace.composer.queue_ui;
+            if ui.plugin_delay.as_ref().is_some_and(|(v, _)| *v == view) && ui.waiting.contains(&id)
+            {
+                cx.update_global::<Pcg, _>(|g, _| g.0.send_without_plugins(view, &id));
+                ws.project_client_now(cx);
+                cx.notify();
+            }
+        }
         CA::RemoveQueuedMessage(id) if live => {
             if crate::queue_glue::resolve_unknown_queued(ws, &id, cx) {
                 return true;

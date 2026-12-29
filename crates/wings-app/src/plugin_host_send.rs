@@ -14,6 +14,51 @@ use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::live_client::live_pump::sync_for_window;
 use crate::workspace::WingsWorkspace;
 
+/// The grace period is for discovery only, never a deadline for a handler.
+#[derive(Default)]
+pub(super) struct Delay {
+    pub(super) possible: Option<String>,
+    timer: Option<gpui::Task<()>>,
+    slow: bool,
+    cleared_page: Option<u64>,
+}
+
+fn track(waiting: bool, cx: &mut App) {
+    if get(cx).is_none_or(|h| h.delay.timer.is_some() == waiting) {
+        return;
+    }
+    let timer = waiting.then(|| {
+        let after = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(3));
+        cx.spawn(async move |cx| {
+            after.await;
+            cx.update(|cx| {
+                with(cx, |host| {
+                    host.delay.slow = true;
+                    host.delay.cleared_page = host.running.as_ref().map(|run| run.id);
+                });
+                pump(cx);
+            });
+        })
+    });
+    with(cx, |h| {
+        h.delay.timer = timer;
+        h.delay.slow = false;
+    });
+}
+
+fn waiting_for(host: &PluginHost) -> Option<String> {
+    if !host.delay.slow {
+        return None;
+    }
+    let name = super::known::missing_guard(host)
+        .or_else(|| host.contributions.middleware_by.first().map(String::as_str))
+        .or(host.delay.possible.as_deref())
+        .unwrap_or_default();
+    Some(name.chars().filter(|c| !c.is_control()).take(32).collect())
+}
+
 /// What is known about handlers right now.
 pub(super) fn gate(host: &PluginHost) -> SendGate {
     let missing = super::known::missing_guard(host).is_some();
@@ -26,7 +71,18 @@ pub(super) fn gate(host: &PluginHost) -> SendGate {
     }
     match &host.running {
         _ if host.checking || host.waiting => SendGate::Wait,
-        Some(running) if !running.ready => SendGate::Wait,
+        Some(running) if !running.ready => {
+            if (host.delay.slow || host.delay.cleared_page == Some(running.id))
+                && host.guards.is_empty()
+                && host.had_middleware != Some(true)
+                && host.contributions.middleware == 0
+                && host.delay.possible.is_none()
+            {
+                SendGate::Open
+            } else {
+                SendGate::Wait
+            }
+        }
         // It should run but does not, for instance after a failed load.
         Some(_) if missing => SendGate::Wait,
         None if missing && host.unavailable => SendGate::Shut,
@@ -44,16 +100,23 @@ pub(super) fn observe(cx: &mut App) {
 
 /// Brings the client's gate in line with the host, and asks the document what is new.
 pub(super) fn pump(cx: &mut App) {
+    track(
+        cx.try_global::<Pcg>().is_some_and(|g| g.0.has_waiting()),
+        cx,
+    );
     let (Some(host), Some(client)) = (get(cx), cx.try_global::<Pcg>()) else {
         return;
     };
     let gate = gate(host);
-    if client.0.send_gate() == gate && !client.0.has_asks() {
+    let reason = waiting_for(host);
+    if client.0.send_gate() == gate && client.0.waiting_for_plugin == reason && !client.0.has_asks()
+    {
         return;
     }
     // With nothing waiting, a change of the gate changes nothing on screen.
     let waiting = client.0.has_waiting();
     let asks = cx.update_global::<Pcg, _>(|g, _| {
+        g.0.waiting_for_plugin = reason;
         g.0.set_send_gate(gate);
         g.0.take_asks()
     });

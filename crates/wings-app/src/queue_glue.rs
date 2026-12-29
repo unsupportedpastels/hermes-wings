@@ -14,8 +14,7 @@ use crate::prompt_suggestion_glue::sync_composer_input_suggestion;
 use crate::subagent_glue::SubagentPollState;
 use crate::workspace::WingsWorkspace;
 use crate::workspace::draft_store::displayed_view_id;
-use crate::workspace_actions::reply_glue;
-use crate::workspace_actions::session_actions::prompt_history_glue;
+use crate::workspace_actions::{reply_glue, session_actions::prompt_history_glue};
 
 #[path = "queue_glue_hold.rs"]
 mod hold;
@@ -43,6 +42,7 @@ pub(crate) fn is_queue_action(action: &ComposerAction) -> bool {
             | ComposerAction::ToggleQueuedExpand(_)
             | ComposerAction::ResumeQueue
             | ComposerAction::SteerQueuedMessage(_)
+            | ComposerAction::SendWithoutPlugins(_, _)
             | ComposerAction::SendQueuedNow(_)
             | ComposerAction::DeliverNextQueued
             | ComposerAction::DrainNextQueued
@@ -134,15 +134,6 @@ pub(crate) fn project_queued_messages(tab: &Tab) -> Vec<QueuedMessageItem> {
     out
 }
 
-/// Rows that wait for plugins before they are sent.
-fn waiting_ids(tab: &Tab) -> Vec<String> {
-    let held = &tab.queue.held;
-    let entries = tab.queue.entries.iter().map(|e| &e.id);
-    let asking = entries.filter(|id| held.is_asking(id));
-    let sends = held.sends.iter().map(|h| &h.id);
-    sends.chain(asking).cloned().collect()
-}
-
 /// Returns `true` when the ghost `Steer` button should be mounted for `tab` (including offline
 /// so it renders disabled without shifting layout, matching Desktop `portal-actions.tsx:94`).
 pub(crate) fn can_steer_ui(client: &Client, tab: &Tab) -> bool {
@@ -159,7 +150,12 @@ pub(crate) fn project_queue_ui(client: &Client, tab: &Tab) -> QueueUiState {
         can_steer_draft: hold::can_steer_ui(client, tab, tab.pending_reply().is_some()),
         card_waiting: tab.secret_waiting || !tab.chat.questions.is_empty(),
         full: hold::queue_blocked(client, tab),
-        waiting: waiting_ids(tab),
+        waiting: tab.queue.held.waiting_ids(),
+        skip_plugins: tab.queue.held.skippable().map(str::to_owned),
+        plugin_delay: client
+            .waiting_for_plugin
+            .clone()
+            .map(|name| (tab.view_id, name)),
     }
 }
 

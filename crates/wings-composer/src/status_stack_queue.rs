@@ -60,6 +60,9 @@ pub struct QueueUiState {
     pub full: bool,
     /// Rows held until plugins have looked at them.
     pub waiting: Vec<String>,
+    /// View and plugin name while a send is taking longer than usual.
+    pub plugin_delay: Option<(u64, String)>,
+    pub skip_plugins: Option<String>,
 }
 
 /// Compact queued user prompt projected from `wings_protocol::core::queue::QueuedPrompt`.
@@ -465,7 +468,8 @@ fn render_queue_panel(
             .enumerate()
             .map(|(idx, item)| {
                 if is_waiting(state, item) {
-                    return render_waiting_row(idx, item, theme, handler).into_any_element();
+                    return render_waiting_row(idx, item, &state.queue_ui, theme, handler)
+                        .into_any_element();
                 }
                 render_queue_row(idx, item, state.busy, editing_any, theme, handler)
                     .into_any_element()
@@ -501,7 +505,8 @@ fn render_queue_panel(
             .filter(|(_, item)| item.is_lost || is_waiting(state, item))
             .map(|(idx, item)| {
                 if is_waiting(state, item) {
-                    return render_waiting_row(idx, item, theme, handler).into_any_element();
+                    return render_waiting_row(idx, item, &state.queue_ui, theme, handler)
+                        .into_any_element();
                 }
                 render_queue_row(idx, item, state.busy, editing_any, theme, handler)
                     .into_any_element()

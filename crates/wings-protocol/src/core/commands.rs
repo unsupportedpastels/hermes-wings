@@ -79,6 +79,7 @@ impl Client {
             group_changes: vec![],
             agent_notes: Default::default(),
             send_gate: Default::default(),
+            waiting_for_plugin: None,
             outside_texts: Default::default(),
             next_ask: 0,
             dismissed_deliveries: Default::default(),

@@ -115,6 +115,7 @@ fn starting_in(
                 id: 7,
                 origin: "http://127.0.0.1:1".into(),
                 ready: false,
+                startup: super::log::Startup::default(),
                 floats: false,
             });
             (host.owner, host.next_id) = (Some(owner), 8);
@@ -648,6 +649,8 @@ fn the_app_log_explains_plugins_without_their_words(cx: &mut TestAppContext) {
     let record = |id: &str, status: &str| json!({ "id": id, "name": id, "status": status });
     let mut pack = record("pack", "disabled");
     pack["packageName"] = json!("pack");
+    let mut thrown = record("thrown", "error");
+    thrown["error"] = json!("private exception: /path/to/data");
     let mut broken = record("broken", "error");
     broken["error"] = json!("Unexpected token at https://u:pw@x.test/a?token=abc");
     let loading: Vec<_> = ["plain", "chosen"].map(|id| record(id, "disabled")).into();
@@ -658,6 +661,7 @@ fn the_app_log_explains_plugins_without_their_words(cx: &mut TestAppContext) {
         record("refused", "disabled"),
         record("shy", "disabled"),
         pack,
+        thrown,
         broken,
     ];
     live.report(json!({ "op": "inventory", "records": records }));

@@ -60,6 +60,7 @@ pub enum ComposerAction {
     QueueDraft,
     SteerDraft,
     RemoveQueuedMessage(String),
+    SendWithoutPlugins(u64, String),
     EditQueuedMessage(String),
     SaveQueuedEdit,
     CancelQueuedEdit,

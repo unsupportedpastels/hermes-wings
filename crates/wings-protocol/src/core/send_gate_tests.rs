@@ -80,6 +80,30 @@ fn a_send_waits_as_long_as_it_takes() {
 }
 
 #[test]
+fn bypass_is_bound_to_this_view_and_question_even_when_the_handler_answers_late() {
+    for queued in [false, true] {
+        let (mut c, mut rx) = gated();
+        c.chat.busy = queued;
+        assert!(say(&mut c, "first"));
+        c.chat.busy = false;
+        c.maybe_auto_drain();
+        let question = ask(&mut c);
+        let id = c.queue.held.skippable().unwrap().to_owned();
+        let view = c.view_id;
+        c.new_tab();
+        let other = c.view_id;
+        c.send_without_plugins(other, &id);
+        assert!(sent(&mut rx).is_empty());
+        c.send_without_plugins(view, &id);
+        assert_eq!(sent(&mut rx), one("prompt.submit", "first"));
+        c.send_without_plugins(view, &id);
+        c.answer_ask(question.seq, pass("late"));
+        assert!(sent(&mut rx).is_empty());
+        assert_eq!(c.send_gate(), SendGate::Ask);
+    }
+}
+
+#[test]
 fn cancelling_returns_the_message_and_ignores_the_late_answer() {
     let (mut c, mut rx) = gated();
     say(&mut c, "  my words ");
