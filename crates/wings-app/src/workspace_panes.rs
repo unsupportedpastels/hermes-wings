@@ -591,6 +591,9 @@ impl WingsWorkspace {
     pub(crate) fn show_connect(&self) -> bool {
         self.is_live_mode()
             && self.connection_mode != ConnectionMode::Connected
+            // The card belongs to the window; a pane keeps its own composer.
+            && self.chat_owner.is_none()
+            && !self.split_has_text()
             && self.workspace.transcript.messages.is_empty()
             && !self.workspace.transcript.session_loading
     }

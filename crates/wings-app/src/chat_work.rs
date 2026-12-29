@@ -36,7 +36,7 @@ impl Work {
     }
 
     fn restore(self, ws: &mut Ws, cx: &mut Context<Ws>) {
-        if !self.owner.same_binding(ws.live.connection_generation, cx)
+        if self.owner.fit(ws.live.connection_generation, cx) != Fit::Same
             || super::super::draft_store::displayed_view_id(ws) != Some(self.owner.view)
         {
             return;
@@ -52,16 +52,20 @@ impl Work {
             find_glue::apply_query(ws, self.query, false, cx);
         }
         for ((card, q), text) in self.answers {
+            // The question itself can come back later than its chat.
+            let kept = &mut ws.workspace.transcript.clarify_drafts;
+            kept.insert((card.clone(), q.clone()), text.clone());
             crate::clarify_input_glue::apply_draft_change(ws, &card, &q, &text);
         }
         cx.notify();
     }
 }
 
-pub(super) fn park(root: &mut Ws, slot: &Slot, cx: &mut Context<Ws>) {
+/// `false` when the view shows another chat now: its text goes with it.
+pub(super) fn park(root: &mut Ws, slot: &Slot, cx: &mut Context<Ws>) -> bool {
     let owner = &slot.owner;
-    if !owner.current(root.live.connection_generation, cx) {
-        return;
+    if owner.fit(root.live.connection_generation, cx) == Fit::Other {
+        return false;
     }
     if let Some(work) = slot
         .chat
@@ -73,6 +77,7 @@ pub(super) fn park(root: &mut Ws, slot: &Slot, cx: &mut Context<Ws>) {
             .hidden
             .insert(owner.view, work);
     }
+    true
 }
 
 pub(super) fn restore(root: &mut Ws, slot: &Slot, cx: &mut Context<Ws>) {
@@ -106,7 +111,7 @@ pub(super) fn sync(root: &mut Ws, cx: &mut Context<Ws>) {
     if let Some(host) = cache.retiring.take() {
         for slot in host.slots.values() {
             let owner = &slot.owner;
-            if owner.same_binding(root.live.connection_generation, cx)
+            if owner.fit(root.live.connection_generation, cx) != Fit::Other
                 && let Some(work) = slot
                     .chat
                     .update(cx, |chat, cx| Work::take(chat, owner.clone(), cx))
@@ -117,7 +122,7 @@ pub(super) fn sync(root: &mut Ws, cx: &mut Context<Ws>) {
     }
     cache
         .hidden
-        .retain(|_, w| w.owner.same_binding(root.live.connection_generation, cx));
+        .retain(|_, w| w.owner.fit(root.live.connection_generation, cx) != Fit::Other);
     if !cache.hidden.is_empty() {
         root.live.pane_inputs = Some(cache);
     }
@@ -137,11 +142,11 @@ pub(crate) fn before_frame(root: &mut Ws, cx: &mut Context<Ws>) {
             .live
             .last_timeline_rev
             .is_some_and(|(v, _, _)| v == view)
-        && let Some(work) = root
-            .live
-            .pane_inputs
-            .as_mut()
-            .and_then(|cache| cache.hidden.remove(&view))
+        && let Some(work) = root.live.pane_inputs.as_mut().and_then(|cache| {
+            let owner = &cache.hidden.get(&view)?.owner;
+            (owner.fit(root.live.connection_generation, cx) == Fit::Same)
+                .then(|| cache.hidden.remove(&view))?
+        })
     {
         work.restore(root, cx);
     }
@@ -154,6 +159,7 @@ pub(crate) fn hand_over(ws: &Entity<Ws>, next: gpui::EntityId, cx: &mut App) -> 
     let mut work = ws.update(cx, |root, cx| {
         collapse(&mut root.live);
         sync(root, cx);
+        root.sync_live_draft(cx);
         root.live
             .pane_inputs
             .take()

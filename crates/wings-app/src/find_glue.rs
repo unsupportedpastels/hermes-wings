@@ -81,7 +81,7 @@ impl FindScope {
             conn_gen: ws.live.connection_generation,
             // A dropped socket does not replace the mounted live transcript.
             // Setup, empty chats and changes of owner still invalidate Find.
-            mode: if ws.workspace.transcript.busy
+            mode: if !ws.workspace.transcript.messages.is_empty()
                 && ws.workspace.active_session_id.is_some()
                 && matches!(ws.live.last_phase, Some(Phase::Lost | Phase::Connecting))
                 && ws.is_live_mode()

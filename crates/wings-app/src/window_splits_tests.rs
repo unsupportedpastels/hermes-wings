@@ -3,6 +3,8 @@ use super::*;
 mod entry;
 #[path = "chat_light_tests.rs"]
 mod light;
+#[path = "chat_recover_tests.rs"]
+mod recover;
 #[path = "chat_unfinished_tests.rs"]
 mod unfinished;
 

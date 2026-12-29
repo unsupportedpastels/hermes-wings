@@ -10,6 +10,8 @@ use gpui::{
 use std::collections::HashMap;
 #[path = "chat_groups.rs"]
 pub(crate) mod groups;
+#[path = "chat_missing.rs"]
+mod missing;
 #[path = "chat_work.rs"]
 pub(crate) mod work;
 use std::rc::Rc;
@@ -28,8 +30,20 @@ pub(crate) struct Owner {
     epoch: u128,
     gateway: String,
     agent: String,
+    /// The stored chat, or the draft of one that was not sent yet.
+    chat: String,
     pub(crate) view: u64,
 }
+
+/// Whether text typed for an owner still has its place.
+#[derive(Clone, Copy, PartialEq)]
+enum Fit {
+    Same,
+    /// The same chat, while its agent has no address.
+    Away,
+    Other,
+}
+
 impl Owner {
     fn of(
         generation: u64,
@@ -48,14 +62,39 @@ impl Owner {
             epoch: client.pane_connection_epoch(tab),
             gateway: client.gateway_url_for(tab)?.into(),
             agent: tab.profile.clone(),
+            chat: if tab.chat.stored.is_empty() {
+                tab.draft_key.clone()
+            } else {
+                tab.chat.stored.clone()
+            },
             view,
         })
     }
-    pub(crate) fn current(&self, generation: u64, cx: &App) -> bool {
-        !self.retired.get() && self.same_binding(generation, cx)
+    /// A reconnect advances the binding and the epoch of a chat that is still
+    /// the same one. Neither says whose text it is, so compare what does.
+    fn fit(&self, generation: u64, cx: &App) -> Fit {
+        let Some(c) = cx.try_global::<Pcg>().map(|g| &g.0) else {
+            return Fit::Other;
+        };
+        let Some(tab) = c.index_of(self.view).and_then(|i| c.tabs.get(i)) else {
+            return Fit::Other;
+        };
+        let chat = if self.chat.is_empty() {
+            tab.chat.stored.is_empty() && tab.draft_key.is_empty()
+        } else {
+            tab.owns_session(&self.chat) || tab.draft_key == self.chat
+        };
+        if generation != self.generation || tab.profile != self.agent || !chat {
+            return Fit::Other;
+        }
+        match c.gateway_url_for(tab) {
+            Some(url) if url == self.gateway => Fit::Same,
+            Some(_) => Fit::Other,
+            None => Fit::Away,
+        }
     }
-    fn same_binding(&self, generation: u64, cx: &App) -> bool {
-        if generation != self.generation {
+    pub(crate) fn current(&self, generation: u64, cx: &App) -> bool {
+        if self.retired.get() || generation != self.generation {
             return false;
         }
         let Some(c) = cx.try_global::<Pcg>().map(|g| &g.0) else {
@@ -79,6 +118,10 @@ pub(crate) struct Host {
     slots: HashMap<u64, Slot>,
     reading: HashMap<u64, workspace_scroll::Bookmark>,
     focus: std::cell::OnceCell<FocusHandle>,
+    /// Chats that stayed away after "Retry".
+    tried: std::collections::HashSet<u64>,
+    /// Some pane has something to read, also while its connection is gone.
+    filled: bool,
 }
 struct Slot {
     chat: Entity<Ws>,
@@ -98,19 +141,30 @@ impl Ws {
         let host = self.live.splits.as_ref()?.host.as_ref()?;
         Some(host.slots.get(&self.front_chat()?)?.chat.entity_id())
     }
+    /// Panes own the editors, also while a page or a room covers them.
+    pub(crate) fn split_mounted(&self) -> bool {
+        self.live.splits.as_ref().is_some_and(|l| l.host.is_some())
+    }
     /// During reconnect a split is still on screen but its editor may be
     /// retired. A missing editor is not permission to use the flat input.
     pub(crate) fn showing_split(&self) -> bool {
-        self.live
-            .splits
-            .as_ref()
-            .is_some_and(|layout| layout.host.is_some())
+        self.split_mounted()
             && self.shell.active_nav.is_native()
             && !crate::workspace_mutations::group_chat_glue::has_active_room(self)
             && !self.show_connect()
     }
     pub(crate) fn split_rebinding(&self, cx: &App) -> bool {
         self.showing_split() && self.front_pane(cx).is_none()
+    }
+    /// The front pane has no editor at all, not even a retired one.
+    pub(crate) fn front_missing(&self) -> bool {
+        self.showing_split() && self.front_editor_id().is_none()
+    }
+    /// The connect card replaces every chat. Next to one that can be read,
+    /// an empty chat shows its own connection state instead.
+    pub(crate) fn split_has_text(&self) -> bool {
+        let host = self.live.splits.as_ref().and_then(|l| l.host.as_ref());
+        host.is_some_and(|h| h.filled)
     }
     pub(crate) fn front_pane(&self, cx: &App) -> Option<Entity<Ws>> {
         if !self.showing_split() {
@@ -293,6 +347,33 @@ impl Slot {
             _toasts,
         }
     }
+    /// Keep the editor of the same chat across a reconnect, as a flat window
+    /// does. Handlers painted for the old binding stay retired.
+    fn rebind(&mut self, root: &Ws, cx: &mut Context<Ws>) -> bool {
+        let generation = root.live.connection_generation;
+        if self.owner.fit(generation, cx) != Fit::Same {
+            return false;
+        }
+        let c = &cx.global::<Pcg>().0;
+        let old = &self.owner;
+        let Some(owner) = Owner::of(
+            generation,
+            c,
+            old.view,
+            old.window.clone(),
+            old.chrome.clone(),
+        ) else {
+            return false;
+        };
+        self.owner.retired.set(true);
+        self.chat.update(cx, |ws, cx| {
+            ws.chat_owner = Some(Box::new(owner.clone()));
+            cx.notify();
+        });
+        self.owner = owner;
+        self.drawn = None;
+        true
+    }
     fn sync(&mut self, root: &Ws, cx: &mut Context<Ws>) {
         let view = self.owner.view;
         let c = &cx.global::<Pcg>().0;
@@ -342,15 +423,14 @@ impl Host {
             .into_iter()
             .filter_map(|s| s.parse::<u64>().ok())
             .collect();
+        let generation = root.live.connection_generation;
         self.slots.retain(|v, s| {
-            if !s.owner.current(root.live.connection_generation, cx) {
-                return false;
-            }
-            if ids.contains(v) {
+            if ids.contains(v) && (s.owner.current(generation, cx) || s.rebind(root, cx)) {
                 return true;
             }
-            work::park(root, s, cx);
-            if let Some(mark) = workspace_scroll::Bookmark::capture(s.chat.read(cx)) {
+            if work::park(root, s, cx)
+                && let Some(mark) = workspace_scroll::Bookmark::capture(s.chat.read(cx))
+            {
                 self.reading.insert(*v, mark);
             }
             false
@@ -407,6 +487,11 @@ impl Host {
                 slot.chat.update(cx, |ws, _| mark.apply(ws));
             }
         }
+        self.tried.retain(|view| !self.slots.contains_key(view));
+        self.filled = self.slots.values().any(|slot| {
+            let page = &slot.chat.read(cx).workspace.transcript;
+            page.session_loading || !page.messages.is_empty()
+        });
     }
 }
 
@@ -444,21 +529,27 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
     let mut bodies = HashMap::new();
     for pane in tree.panes() {
         let view = tree.chat_of(pane.active())?.parse::<u64>().ok()?;
-        let slot = host.slots.get(&view)?;
-        slot.sync_preferences(ws, cx);
-        slot.sync_voice(ws, cx);
-        let (bar, bounds) = groups::header(ws, tree, pane, &slot.owner, cx)?;
-        let owner = slot.owner.clone();
-        let child = slot
-            .chat
-            .clone()
-            .cached(StyleRefinement::default().size_full());
+        // One chat that cannot open is no reason to take the others away.
+        let slot = host.slots.get(&view);
+        let owner = slot.map(|s| s.owner.clone());
+        let (bar, bounds) = groups::header(ws, tree, pane, view, owner.as_ref(), cx)?;
+        let child = if let Some(slot) = slot {
+            slot.sync_preferences(ws, cx);
+            slot.sync_voice(ws, cx);
+            slot.chat
+                .clone()
+                .cached(StyleRefinement::default().size_full())
+                .into_any_element()
+        } else {
+            missing::body(view, host.tried.contains(&view), &ws.theme, cx)
+        };
         let body = div()
             .id(("chat-slot", view))
             .size_full()
             .debug_selector(move || format!("chat-slot-{view}"))
             .capture_any_mouse_down(cx.listener(move |ws, _, w, cx| {
-                if !owner.current(ws.live.connection_generation, cx) {
+                let generation = ws.live.connection_generation;
+                if owner.as_ref().is_some_and(|o| !o.current(generation, cx)) {
                     return;
                 }
                 if let Some((id, _)) = ws.live.tab_view_ids.iter().find(|(_, v)| **v == view)
@@ -499,6 +590,27 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
             .child(frame)
             .into_any_element(),
     )
+}
+
+/// The front pane for the floating panel. The window itself is not drawn
+/// then, so bring over what its frame would have.
+pub(crate) fn for_panel(ws: &Ws, cx: &mut Context<Ws>) -> Option<Entity<Ws>> {
+    let pane = ws.front_pane(cx)?;
+    let host = ws.live.splits.as_ref()?.host.as_ref()?;
+    let slot = host.slots.get(&ws.front_chat()?)?;
+    slot.sync_preferences(ws, cx);
+    slot.sync_voice(ws, cx);
+    Some(pane)
+}
+
+pub(crate) fn missing_front(ws: &Ws, cx: &Context<Ws>) -> AnyElement {
+    let host = ws.live.splits.as_ref().and_then(|l| l.host.as_ref());
+    match (host, ws.front_chat()) {
+        (Some(host), Some(view)) if ws.front_missing() => {
+            missing::body(view, host.tried.contains(&view), &ws.theme, cx)
+        }
+        _ => div().into_any_element(),
+    }
 }
 
 pub(super) fn render_leaf(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) -> AnyElement {

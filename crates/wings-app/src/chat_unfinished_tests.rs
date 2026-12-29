@@ -65,7 +65,7 @@ fn stacking_keeps_an_inline_edit_and_find_without_reusing_the_editor(cx: &mut Te
         assert_eq!(ws.find.input.read(cx).text(), "needle");
     });
 }
-fn resume(rig: &mut Rig, cx: &mut TestAppContext) {
+pub(super) fn resume(rig: &mut Rig, cx: &mut TestAppContext) {
     cx.update_global::<Pcg, _>(|g, _| {
         while let Ok(cmd) = rig.wire.try_recv() {
             if let Command::Rpc {

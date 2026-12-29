@@ -7,8 +7,10 @@ use wings_shell::model::{ShellAction, ShellActionHandler};
 use wings_shell::split_layout::{Pane, PaneId, SplitLayout};
 use wings_shell::tab_bar::{GroupChrome, render_chat_group};
 
-fn current(ws: &Ws, epoch: u64, pane: PaneId, owner: &Owner, cx: &App) -> bool {
-    if !ws.shell.active_nav.is_native() || !owner.current(ws.live.connection_generation, cx) {
+/// `owner` is absent while the chat has no editor. Its tab still works.
+fn current(ws: &Ws, epoch: u64, pane: PaneId, view: u64, owner: Option<&Owner>, cx: &App) -> bool {
+    let generation = ws.live.connection_generation;
+    if !ws.shell.active_nav.is_native() || owner.is_some_and(|o| !o.current(generation, cx)) {
         return false;
     }
     let Some(layout) = &ws.live.splits else {
@@ -18,7 +20,7 @@ fn current(ws: &Ws, epoch: u64, pane: PaneId, owner: &Owner, cx: &App) -> bool {
     let active = tree.pane(pane).and_then(|p| tree.chat_of(p.active()));
     layout.host.is_some()
         && tree.epoch() == epoch
-        && active.and_then(|id| id.parse().ok()) == Some(owner.view)
+        && active.and_then(|id| id.parse().ok()) == Some(view)
 }
 
 fn close(ws: &mut Ws, pane: PaneId, window: &mut Window, cx: &mut Context<Ws>) {
@@ -41,6 +43,7 @@ fn close(ws: &mut Ws, pane: PaneId, window: &mut Window, cx: &mut Context<Ws>) {
     if ws.live.splits.as_ref().is_some_and(|l| !l.tree.is_split()) {
         super::work::collapse(&mut ws.live);
         super::work::sync(ws, cx);
+        ws.sync_live_draft(cx);
     }
     window_tabs::keep(ws, window, cx);
     cx.notify();
@@ -50,7 +53,8 @@ pub(super) fn header(
     ws: &Ws,
     tree: &SplitLayout,
     pane: &Pane,
-    owner: &Owner,
+    view: u64,
+    owner: Option<&Owner>,
     cx: &Context<Ws>,
 ) -> Option<(Div, wings_shell::split_frame::SplitArea)> {
     let (leading, trailing) = tree.corners();
@@ -73,10 +77,10 @@ pub(super) fn header(
         })
         .collect::<Option<_>>()?;
     let weak = cx.weak_entity();
-    let old = owner.clone();
+    let old = owner.cloned();
     let close = Rc::new(move |window: &mut Window, cx: &mut App| {
         let _ = weak.update(cx, |ws, cx| {
-            if current(ws, epoch, id, &old, cx) {
+            if current(ws, epoch, id, view, old.as_ref(), cx) {
                 close(ws, id, window, cx);
             }
         });
@@ -87,23 +91,23 @@ pub(super) fn header(
         close,
     };
     let weak = cx.weak_entity();
-    let old = owner.clone();
+    let old = owner.cloned();
     let expected: Vec<_> = state
         .tabs
         .iter()
         .map(|t| (t.id.clone(), ws.live.tab_view_ids[&t.id]))
         .collect();
-    let bounds =
-        ws.live
-            .splits
-            .as_ref()?
-            .host
-            .as_ref()?
-            .zones
-            .add(epoch, owner.view, expected.clone());
+    let bounds = ws
+        .live
+        .splits
+        .as_ref()?
+        .host
+        .as_ref()?
+        .zones
+        .add(epoch, view, expected.clone());
     let on_action: ShellActionHandler = Rc::new(move |action, window, cx| {
         let _ = weak.update(cx, |ws, cx| {
-            if current(ws, epoch, id, &old, cx)
+            if current(ws, epoch, id, view, old.as_ref(), cx)
                 && expected
                     .iter()
                     .all(|(key, v)| ws.live.tab_view_ids.get(key) == Some(v))
