@@ -442,6 +442,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
 
+      - name: Check linked Rust notices for Linux, macOS and Windows
+        run: python3 -IB tools/rust_notices.py --check
+
       - name: Build workspace docs
         env:
           RUSTDOCFLAGS: "-D warnings"

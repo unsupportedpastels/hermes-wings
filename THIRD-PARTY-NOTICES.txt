@@ -14,24 +14,41 @@ offers a choice of licenses, the one named here is the one used.
   7. License texts
 
 ==============================================================================
-1. Rust crates linked into the program (506)
+1. Rust crates linked into the program (494)
 ==============================================================================
 
 From Cargo.lock, for macOS, Windows and Linux. Crates that only run while building (build scripts,
 macros, tests) are not in the program and not listed.
+WebKitGTK and other system libraries are loaded from the system and are not included in Wings.
 
 accesskit 0.24.1
   License: MIT [T1] (the package itself holds no license text)
   Source: https://github.com/AccessKit/accesskit
   Copyright (c) The AccessKit contributors
+accesskit_atspi_common 0.19.1
+  License: MIT AND BSD-3-Clause [T1, T48] (the package itself holds no license text; only on Linux)
+  Source: https://github.com/AccessKit/accesskit
+  Copyright 2022 The AccessKit Authors. All rights reserved.
+  Copyright 2017 The Chromium Authors. All rights reserved.
+  Copyright 2023 The AccessKit Authors. All rights reserved.
+  Copyright 2024 The AccessKit Authors. All rights reserved.
+  Copyright 2026 The AccessKit Authors. All rights reserved.
 accesskit_consumer 0.38.0
-  License: MIT [T1] (the package itself holds no license text; only on Windows and macOS)
+  License: MIT [T1] (the package itself holds no license text)
   Source: https://github.com/AccessKit/accesskit
   Copyright (c) The AccessKit contributors
 accesskit_macos 0.26.3
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/AccessKit/accesskit
   Copyright (c) The AccessKit contributors
+accesskit_unix 0.22.1
+  License: MIT [T1] (the package itself holds no license text; only on Linux)
+  Source: https://github.com/AccessKit/accesskit
+  Copyright 2022 The AccessKit Authors. All rights reserved.
+  Copyright 2026 The AccessKit Authors. All rights reserved.
+  Copyright 2024 The AccessKit Authors. All rights reserved.
+  Copyright 2023 The AccessKit Authors. All rights reserved.
+  Copyright 2024 Zeeshan Ali Khan.
 accesskit_windows 0.34.0
   License: MIT [T1] (the package itself holds no license text; only on Windows)
   Source: https://github.com/AccessKit/accesskit
@@ -48,33 +65,17 @@ aes 0.9.4
   Source: https://github.com/RustCrypto/block-ciphers
   Copyright (c) 2018-2024 The RustCrypto Project Developers
   Copyright (c) 2018 Artyom Pavlov
+ahash 0.8.17
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/tkaitchuck/ahash
+  Copyright (c) 2018 Tom Kaitchuck
 aho-corasick 1.1.5
   License: MIT [T1]
   Source: https://github.com/BurntSushi/aho-corasick
   Copyright (c) 2015 Andrew Gallant
-aligned 0.4.3
-  License: MIT [T1]
-  Source: https://github.com/rust-embedded-community/aligned
-  Copyright (c) 2017 Jorge Aparicio
-aligned-vec 0.6.4
-  License: MIT [T1]
-  Source: https://github.com/sarah-ek/aligned-vec/
-  Copyright (c) 2022 sarah
-alloca 0.4.0
-  License: MIT [T1]
-  Source: https://github.com/playXE/alloca-rs
-  Copyright (c) 2021 Adel Prokurov
 allocator-api2 0.2.22
-  License: MIT [T1] (only on Windows and macOS)
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/zakarumych/allocator-api2
-anes 0.1.6
-  License: MIT [T1] (the package itself holds no license text)
-  Source: https://github.com/zrzka/anes-rs
-  Copyright (c) Robert Vojta
-anstyle 1.0.15
-  License: MIT [T1]
-  Source: https://github.com/rust-cli/anstyle
-  Copyright (c) Individual contributors
 anyhow 1.0.105
   License: MIT [T1]
   Source: https://github.com/dtolnay/anyhow
@@ -85,14 +86,27 @@ arrayvec 0.7.9
   License: MIT [T1]
   Source: https://github.com/bluss/arrayvec
   Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
-as-slice 0.2.1
-  License: MIT [T1]
-  Source: https://github.com/japaric/as-slice
-  Copyright (c) 2018 Jorge Aparicio
+as-raw-xcb-connection 1.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/psychon/as-raw-xcb-connection
+  Copyright 2019 as-raw-xcb-connection Contributers
+ash 0.38.0+1.3.281
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/ash-rs/ash
+  Copyright (c) 2016 ASH
+ashpd 0.13.13
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/bilelmoussaoui/ashpd
+  Copyright (c) 2020 Bilal Elmoussaoui
+  Copyright (C) 2024-2025 GNOME Foundation
 ashpd 0.14.3
   License: MIT [T1] (only on Linux)
   Source: https://github.com/bilelmoussaoui/ashpd
   Copyright (c) 2020 Bilal Elmoussaoui
+async-broadcast 0.7.2
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smol-rs/async-broadcast
+  Copyright (c) 2020 Yoshua Wuyts
 async-channel 2.5.0
   License: MIT [T1]
   Source: https://github.com/smol-rs/async-channel
@@ -124,23 +138,21 @@ async-signal 0.2.15
 async-task 4.8.0
   License: MIT [T1]
   Source: https://github.com/smol-rs/async-task
-atomic 0.5.3
-  License: MIT [T1]
-  Source: https://github.com/Amanieu/atomic-rs
-  Copyright (c) 2016 The Rust Project Developers
 atomic-waker 1.1.2
   License: MIT [T1]
   Source: https://github.com/smol-rs/atomic-waker
-av-scenechange 0.14.1
-  License: MIT [T1]
-  Source: https://github.com/rust-av/av-scenechange
-  Copyright (c) 2019 Multimedia and Rust
-av1-grain 0.2.5
-  License: BSD-2-Clause [T5]
-  Source: https://github.com/rust-av/av1-grain
-avif-serialize 0.8.9
-  License: BSD-3-Clause [T6]
-  Source: https://github.com/kornelski/avif-serialize
+atspi 0.29.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/odilia-app/atspi
+  Copyright (c) 2022 Tait Hoyem <tait@tait.tech>
+atspi-common 0.13.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/odilia-app/atspi
+  Copyright (c) 2022 Tait Hoyem <tait@tait.tech>
+atspi-proxies 0.13.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/odilia-app/atspi
+  Copyright (c) 2022 Tait Hoyem <tait@tait.tech>
 backtrace 0.3.77
   License: MIT [T1]
   Source: https://github.com/rust-lang/backtrace-rs
@@ -154,11 +166,11 @@ base64 0.23.1
   Source: https://github.com/marshallpierce/rust-base64
   Copyright (c) 2025 Alice Maz, Marshall Pierce
 bit-set 0.11.1
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/contain-rs/bit-vec
   Copyright (c) 2023 The Rust Project Developers
 bit-vec 0.10.2
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/contain-rs/bit-vec
   Copyright (c) 2023 The Rust Project Developers
 bit_field 0.10.4
@@ -169,10 +181,6 @@ bitflags 2.13.2
   License: MIT [T1]
   Source: https://github.com/bitflags/bitflags
   Copyright (c) 2014 The Rust Project Developers
-bitstream-io 4.10.0
-  License: MIT [T1]
-  Source: https://github.com/tuffy/bitstream-io
-  Copyright (c) 2017 Brian Langenberger
 block-buffer 0.10.4
   License: MIT [T1]
   Source: https://github.com/RustCrypto/utils
@@ -185,10 +193,6 @@ block-padding 0.4.2
   License: MIT [T1] (only on Linux)
   Source: https://github.com/RustCrypto/utils
   Copyright (c) 2018-2025 The RustCrypto Project Developers
-block2 0.5.1
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
-  Source: https://github.com/madsmtm/objc2
-  Copyright (c) Steven Sheldon, Mads Marquart
 block2 0.6.2
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/madsmtm/objc2
@@ -196,9 +200,6 @@ block2 0.6.2
 blocking 1.7.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/smol-rs/blocking
-borsh 1.9.0
-  License: MIT [T1]
-  Source: https://github.com/near/borsh-rs
 bytemuck 1.25.2
   License: Apache-2.0 [T2]
   Source: https://github.com/Lokathor/bytemuck
@@ -214,17 +215,14 @@ bytes 1.12.2
   License: MIT [T1]
   Source: https://github.com/tokio-rs/bytes
   Copyright (c) 2018 Carl Lerche
-c-enum 0.2.3
-  License: MIT [T1] (only on Linux)
-  Source: https://github.com/Phantomical/c-enum
 calloop 0.14.5
   License: MIT [T1] (only on Linux)
   Source: https://github.com/Smithay/calloop
   Copyright (c) 2018 Victor Berger
-cast 0.3.0
-  License: MIT [T1]
-  Source: https://github.com/japaric/cast.rs
-  Copyright (c) 2014-2017 Jorge Aparicio
+calloop-wayland-source 0.4.2
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/calloop-wayland-source
+  Copyright (c) 2023 Kirill Chibisov
 cbc 0.2.1
   License: MIT [T1] (only on Linux)
   Source: https://github.com/RustCrypto/block-modes
@@ -234,39 +232,17 @@ cfg-if 1.0.5
   License: MIT [T1]
   Source: https://github.com/rust-lang/cfg-if
   Copyright (c) 2014 Alex Crichton
-chacha20 0.10.2
-  License: MIT [T1]
-  Source: https://github.com/RustCrypto/stream-ciphers
-  Copyright (c) 2019-2026 The RustCrypto Project Developers
-ciborium 0.2.2
-  License: Apache-2.0 [T2]
-  Source: https://github.com/enarx/ciborium
-ciborium-io 0.2.2
-  License: Apache-2.0 [T2]
-  Source: https://github.com/enarx/ciborium
-ciborium-ll 0.2.2
-  License: Apache-2.0 [T2]
-  Source: https://github.com/enarx/ciborium
 cipher 0.5.2
   License: MIT [T1] (only on Linux)
   Source: https://github.com/RustCrypto/traits
   Copyright (c) 2016-2025 RustCrypto Developers
-clap 4.6.10
-  License: MIT [T1]
-  Source: https://github.com/clap-rs/clap
-  Copyright (c) Individual contributors
-clap_builder 4.6.10
-  License: MIT [T1]
-  Source: https://github.com/clap-rs/clap
-  Copyright (c) Individual contributors
-clap_lex 1.1.2
-  License: MIT [T1]
-  Source: https://github.com/clap-rs/clap
-  Copyright (c) Individual contributors
 cmov 0.5.4
   License: MIT [T1] (only on Linux)
   Source: https://github.com/RustCrypto/utils
   Copyright (c) 2022-2026 The RustCrypto Project Developers
+codespan-reporting 0.13.1
+  License: Apache-2.0 [T2] (only on Linux)
+  Source: https://github.com/brendanzab/codespan
 color_quant 1.1.0
   License: MIT [T1]
   Source: https://github.com/image-rs/color_quant
@@ -286,6 +262,10 @@ const-oid 0.10.3
   License: MIT [T1] (only on Linux)
   Source: https://github.com/RustCrypto/formats
   Copyright (c) 2020-2026 The RustCrypto Project Developers
+const-random 0.1.20
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/tkaitchuck/constrandom
+  Copyright (c) 2016 Amanieu d'Antras
 cookie 0.18.4
   License: MIT [T1]
   Source: https://github.com/SergioBenitez/cookie-rs
@@ -316,13 +296,17 @@ core-text 21.0.0
   Source: https://github.com/servo/core-foundation-rs
   Copyright (c) 2012-2013 Mozilla Foundation
 core_detect 1.0.0
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/thomcc/core_detect
   Copyright (c) 2017-2020 The Rust Project Developers
 core_maths 0.1.1
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/robertbastian/core_maths
   Copyright (c) 2024 Robert Bastian
+cosmic-text 0.19.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/pop-os/cosmic-text
+  Copyright (c) 2022 System76
 cpubits 0.1.1
   License: MIT [T1] (only on Linux)
   Source: https://github.com/RustCrypto/utils
@@ -339,23 +323,11 @@ crc32fast 1.5.6
   License: MIT [T1]
   Source: https://github.com/srijs/rust-crc32fast
   Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
-criterion 0.8.2
-  License: MIT [T1]
-  Source: https://github.com/criterion-rs/criterion.rs
-  Copyright (c) 2014 Jorge Aparicio
-criterion-plot 0.8.2
-  License: MIT [T1]
-  Source: https://github.com/criterion-rs/criterion.rs
-  Copyright (c) 2014 Jorge Aparicio
 crossbeam-deque 0.8.8
   License: MIT [T1]
   Source: https://github.com/crossbeam-rs/crossbeam
   Copyright (c) 2019 The Crossbeam Project Developers
 crossbeam-epoch 0.9.21
-  License: MIT [T1]
-  Source: https://github.com/crossbeam-rs/crossbeam
-  Copyright (c) 2019 The Crossbeam Project Developers
-crossbeam-queue 0.3.14
   License: MIT [T1]
   Source: https://github.com/crossbeam-rs/crossbeam
   Copyright (c) 2019 The Crossbeam Project Developers
@@ -416,6 +388,14 @@ dispatch2 0.3.1
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/madsmtm/objc2
   Copyright (c) Mads Marquart, Mary
+dlib 0.5.3
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/elinorbgr/dlib
+  Copyright (c) 2015 Victor Berger
+downcast-rs 1.2.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/marcianx/downcast-rs
+  Copyright (c) 2020 Ashish Myles and contributors
 dunce 1.0.5
   License: Apache-2.0 [T2] (only on Windows)
   Source: https://gitlab.com/kornelski/dunce
@@ -440,13 +420,18 @@ either 1.19.0
   License: MIT [T1]
   Source: https://github.com/rayon-rs/either
   Copyright (c) 2015
+encoding_rs 0.8.44
+  License: MIT AND BSD-3-Clause [T1, T45] (only on Linux)
+  Source: https://github.com/hsivonen/encoding_rs
+  Copyright Mozilla Foundation
+  Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
 endi 1.1.1
   License: MIT [T1] (only on Linux)
   Source: https://github.com/zeenix/endi
-equator 0.4.2
-  License: MIT [T1]
-  Source: https://github.com/sarah-ek/equator/
-  Copyright (c) 2023 sarah
+enumflags2 0.7.12
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/meithecatte/enumflags2
+  Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka
 equivalent 1.0.3
   License: MIT [T1]
   Source: https://github.com/indexmap-rs/equivalent
@@ -473,7 +458,7 @@ exr 1.74.3
   License: BSD-3-Clause [T7]
   Source: https://github.com/johannesvollmer/exrs
 fastrand 2.5.0
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/smol-rs/fastrand
 fax 0.2.7
   License: MIT [T1]
@@ -482,10 +467,10 @@ fax 0.2.7
 fdeflate 0.3.7
   License: MIT [T1]
   Source: https://github.com/image-rs/fdeflate
-fixedbitset 0.5.9
-  License: MIT [T1]
-  Source: https://github.com/petgraph/fixedbitset
-  Copyright (c) 2015-2017
+filedescriptor 0.8.3
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/wezterm/wezterm
+  Copyright (c) 2018 Wez Furlong
 flate2 1.1.11
   License: MIT [T1]
   Source: https://github.com/rust-lang/flate2-rs
@@ -495,19 +480,19 @@ float-cmp 0.9.0
   Source: https://github.com/mikedilger/float-cmp
   Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
 float-ord 0.3.2
-  License: MIT [T1] (only on macOS)
+  License: MIT [T1] (only on Linux and macOS)
   Source: https://github.com/notriddle/rust-float-ord
   Copyright (c) 2015 The rust-float-ord Developers
 flume 0.12.0
   License: MIT [T1]
   Source: https://github.com/zesterer/flume
-fnv 1.0.7
-  License: MIT [T1]
-  Source: https://github.com/servo/rust-fnv
-  Copyright (c) 2017 Contributors
 foldhash 0.2.0
   License: Zlib [T8]
   Source: https://github.com/orlp/foldhash
+font-types 0.11.3
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/googlefonts/fontations
+  Copyright (c) 2019 Colin Rothfels
 font-types 0.12.7
   License: MIT [T1]
   Source: https://github.com/googlefonts/fontations
@@ -516,6 +501,10 @@ fontconfig-parser 0.5.9
   License: MIT [T1] (only on Linux)
   Source: https://github.com/Riey/fontconfig-parser
   Copyright (c) 2021 Riey
+fontdb 0.23.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/RazrFalcon/fontdb
+  Copyright (c) 2020 Yevhenii Reizner
 fontdb 0.24.0
   License: MIT [T1]
   Source: https://github.com/RazrFalcon/fontdb
@@ -532,6 +521,10 @@ form_urlencoded 1.2.3
   License: MIT [T1]
   Source: https://github.com/servo/rust-url
   Copyright (c) 2013-2016 The rust-url developers
+freetype-sys 0.20.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/PistonDevelopers/freetype-sys.git
+  Copyright (c) 2014 PistonDevelopers
 futures 0.3.34
   License: MIT [T1]
   Source: https://github.com/rust-lang/futures-rs
@@ -542,10 +535,6 @@ futures-channel 0.3.34
   Source: https://github.com/rust-lang/futures-rs
   Copyright (c) 2016 Alex Crichton
   Copyright (c) 2017 The Tokio Authors
-futures-concurrency 7.7.1
-  License: MIT [T1]
-  Source: https://github.com/yoshuawuyts/futures-concurrency
-  Copyright (c) 2020 Yoshua Wuyts
 futures-core 0.3.34
   License: MIT [T1]
   Source: https://github.com/rust-lang/futures-rs
@@ -562,7 +551,7 @@ futures-io 0.3.34
   Copyright (c) 2016 Alex Crichton
   Copyright (c) 2017 The Tokio Authors
 futures-lite 2.7.0
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/smol-rs/futures-lite
 futures-sink 0.3.34
   License: MIT [T1]
@@ -583,6 +572,9 @@ generic-array 0.14.7
   License: MIT [T1]
   Source: https://github.com/fizyk20/generic-array
   Copyright (c) 2015 Bartłomiej Kamiński
+gethostname 1.1.0
+  License: Apache-2.0 [T2] (only on Linux)
+  Source: https://codeberg.org/swsnr/gethostname.rs.git
 getrandom 0.2.17
   License: MIT [T1]
   Source: https://github.com/rust-random/getrandom
@@ -606,10 +598,14 @@ gimli 0.34.1
   License: MIT [T1] (only on Linux and macOS)
   Source: https://github.com/gimli-rs/gimli
   Copyright (c) 2015 The Rust Project Developers
+glow 0.18.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/grovesNL/glow
+gpu-allocator 0.28.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/Traverse-Research/gpu-allocator
+  Copyright (c) 2021 Traverse Research B.V.
 gpui 0.3.0
-  License: Apache-2.0 [T2]
-  Source: https://github.com/zed-industries/gpui
-gpui_bench_metrics 0.3.0
   License: Apache-2.0 [T2]
   Source: https://github.com/zed-industries/gpui
 gpui_http_client 0.3.0
@@ -636,6 +632,10 @@ gpui_refineable 0.3.0
 gpui_renderer_d3d11 0.3.0
   License: Apache-2.0 [T2] (only on Windows)
   Source: https://github.com/zed-industries/gpui
+gpui_renderer_wgpu 0.3.0
+  License: Apache-2.0 [T2] (only on Linux)
+  Source: https://github.com/zed-industries/gpui
+  Copyright 2022 - 2025 Zed Industries, Inc.
 gpui_scheduler 0.3.0
   License: Apache-2.0 [T2]
   Source: https://github.com/zed-industries/gpui
@@ -656,12 +656,19 @@ harfrust 0.12.0
   Source: https://github.com/harfbuzz/harfrust
   Copyright (c) HarfBuzz developers
   Copyright (c) 2020 Yevhenii Reizner
+harfrust 0.5.2
+  License: MIT [T1] (the package itself holds no license text; only on Linux)
+  Source: https://github.com/harfbuzz/harfrust
 hash32 0.3.1
   License: MIT [T1]
   Source: https://github.com/japaric/hash32
   Copyright (c) 2018 Jorge Aparicio
+hashbrown 0.14.5
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/rust-lang/hashbrown
+  Copyright (c) 2016 Amanieu d'Antras
 hashbrown 0.16.1
-  License: MIT [T1] (only on Windows and macOS)
+  License: MIT [T1]
   Source: https://github.com/rust-lang/hashbrown
   Copyright (c) 2016 Amanieu d'Antras
 hashbrown 0.17.2
@@ -769,9 +776,6 @@ imagesize 0.15.0
   License: MIT [T1]
   Source: https://github.com/Roughsketch/imagesize
   Copyright (c) 2017 Maiddog
-imgref 1.12.3
-  License: Apache-2.0 [T2]
-  Source: https://github.com/kornelski/imgref
 indexmap 2.15.0
   License: MIT [T1]
   Source: https://github.com/indexmap-rs/indexmap
@@ -788,10 +792,15 @@ ipnet 2.12.3
   License: MIT [T1]
   Source: https://github.com/krisprice/ipnet
   Copyright 2017 Juniper Networks, Inc.
-itertools 0.13.0
-  License: MIT [T1]
-  Source: https://github.com/rust-itertools/itertools
-  Copyright (c) 2015
+is-docker 0.2.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/TheLarkInn/is-docker
+  Copyright (c) 2023 Sean Larkin
+is-wsl 0.4.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/TheLarkInn/is-wsl
+  Copyright (c) 2023 Sean Larkin
+  Copyright (c) 2015 Siyu Wang
 itertools 0.14.0
   License: MIT [T1]
   Source: https://github.com/rust-itertools/itertools
@@ -815,12 +824,15 @@ jiff-tzdb-platform 0.1.3
   License: MIT [T1] (only on Windows)
   Source: https://github.com/BurntSushi/jiff
   Copyright (c) 2015 Andrew Gallant
+khronos-egl 6.0.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/timothee-haudebourg/khronos-egl
 kurbo 0.13.1
   License: MIT [T1]
   Source: https://github.com/linebender/kurbo
   Copyright (c) 2018 Raph Levien
 lazy_static 1.5.1
-  License: MIT [T1] (only on macOS)
+  License: MIT [T1] (only on Linux and macOS)
   Source: https://github.com/rust-lang-nursery/lazy-static.rs
 lebe 0.5.3
   License: BSD-3-Clause [T10]
@@ -829,9 +841,18 @@ libc 0.2.191
   License: MIT [T1]
   Source: https://github.com/rust-lang/libc
   Copyright (c) The Rust Project Developers
+libloading 0.8.9
+  License: ISC [T46] (only on Linux)
+  Source: https://github.com/nagisa/rust_libloading/
+  Copyright © 2015, Simonas Kazlauskas
 libm 0.2.16
   License: MIT [T11]
   Source: https://github.com/rust-lang/compiler-builtins
+linebender_resource_handle 0.1.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/linebender/raw_resource_handle
+  Copyright 2022 the Raw Resource Handle Authors
+  Copyright 2024 the Raw Resource Handle Authors
 link-section 0.19.4
   License: MIT [T1] (only on macOS)
   Source: https://github.com/mmastrac/linktime
@@ -849,14 +870,6 @@ log 0.4.35
   License: MIT [T1]
   Source: https://github.com/rust-lang/log
   Copyright (c) 2014 The Rust Project Developers
-loop9 0.1.5
-  License: MIT [T1]
-  Source: https://gitlab.com/kornelski/loop9
-  © Kornel Lesiński
-lru-slab 0.1.3
-  License: MIT [T1]
-  Source: https://github.com/Ralith/lru-slab
-  Copyright (c) 2024 The lru-slab Developers
 lyon_geom 1.0.20
   License: MIT [T1] (the package itself holds no license text)
   Source: https://github.com/nical/lyon
@@ -869,10 +882,10 @@ mach2 0.6.0
   License: MIT [T1] (only on macOS)
   Source: https://github.com/JohnTitor/mach2
   Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
-maybe-rayon 0.1.1
-  License: MIT [T1]
-  Source: https://github.com/shssoichiro/maybe-rayon
-  Copyright (c) 2021 Joshua Holmer
+macro_rules_attribute 0.2.3
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/danielhenrymantilla/macro_rules_attribute-rs
+  Copyright (c) 2019 Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com>
 md-5 0.11.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/RustCrypto/hashes
@@ -889,10 +902,6 @@ memmap2 0.9.12
   Source: https://github.com/RazrFalcon/memmap2-rs
   Copyright (c) 2020 Yevhenii Reizner
   Copyright (c) 2015 Dan Burkert
-memoffset 0.9.1
-  License: MIT [T1] (only on Linux)
-  Source: https://github.com/Gilnaa/memoffset
-  Copyright (c) 2017 Gilad Naaman
 miniz_oxide 0.8.9
   License: MIT [T1]
   Source: https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
@@ -919,31 +928,24 @@ multiversion 0.8.1
   License: MIT [T1]
   Source: https://github.com/calebzulawski/multiversion
   Copyright 2019 Caleb Zulawski
-new_debug_unreachable 1.0.6
-  License: MIT [T1]
-  Source: https://github.com/mbrubeck/rust-debug-unreachable
-  Copyright (c) 2015 Jonathan Reem
-no_std_io2 0.9.4
-  License: MIT [T1]
-  Source: https://github.com/wcampbell0x2a/no-std-io2
-  Copyright (c) 2020-2021  Brendan Molloy <brendan@bbqsrc.net
-nom 8.0.0
-  License: MIT [T1]
-  Source: https://github.com/rust-bakery/nom
-  Copyright (c) 2014-2019 Geoffroy Couprie
+naga 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
+naga-types 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
 notify-rust 4.19.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/hoodie/notify-rust
   Copyright (c) 2017 Hendrik Sollich
-ntapi 0.4.3
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/MSxDOS/ntapi
 num 0.4.3
   License: MIT [T1] (only on Linux)
   Source: https://github.com/rust-num/num
   Copyright (c) 2014 The Rust Project Developers
 num-bigint 0.4.8
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/rust-num/num-bigint
   Copyright (c) 2014 The Rust Project Developers
 num-bigint-dig 0.9.1
@@ -959,7 +961,7 @@ num-conv 0.2.2
   Source: https://github.com/jhpratt/num-conv
   Copyright (c) Jacob Pratt
 num-integer 0.1.47
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/rust-num/num-integer
   Copyright (c) 2014 The Rust Project Developers
 num-iter 0.1.46
@@ -967,7 +969,7 @@ num-iter 0.1.46
   Source: https://github.com/rust-num/num-iter
   Copyright (c) 2014 The Rust Project Developers
 num-rational 0.4.2
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/rust-num/num-rational
   Copyright (c) 2014 The Rust Project Developers
 num-traits 0.2.19
@@ -996,16 +998,10 @@ objc2-app-kit 0.2.2
 objc2-app-kit 0.3.2
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/madsmtm/objc2
-objc2-core-data 0.2.2
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
-  Source: https://github.com/madsmtm/objc2
 objc2-core-foundation 0.3.2
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/madsmtm/objc2
 objc2-core-graphics 0.3.2
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
-  Source: https://github.com/madsmtm/objc2
-objc2-core-image 0.2.2
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/madsmtm/objc2
 objc2-core-text 0.3.2
@@ -1024,16 +1020,7 @@ objc2-foundation 0.2.2
 objc2-foundation 0.3.2
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/madsmtm/objc2
-objc2-io-surface 0.3.2
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
-  Source: https://github.com/madsmtm/objc2
-objc2-metal 0.2.2
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
-  Source: https://github.com/madsmtm/objc2
 objc2-metal 0.3.2
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
-  Source: https://github.com/madsmtm/objc2
-objc2-quartz-core 0.2.2
   License: MIT [T1] (the package itself holds no license text; only on macOS)
   Source: https://github.com/madsmtm/objc2
 objc2-quartz-core 0.3.2
@@ -1059,10 +1046,10 @@ oo7 0.7.3
   License: MIT [T1] (only on Linux)
   Source: https://github.com/linux-credentials/oo7
   Copyright (c) 2022 Bilal Elmoussaoui, Sophie Herold, Maximiliano Sandoval, Dhanuka Warusadura
-oorandom 11.1.5
-  License: MIT [T1]
-  Source: https://hg.sr.ht/~icefox/oorandom
-  Copyright (c) 2019 Simon Heath
+open 5.4.5
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/Byron/open-rs
+  Copyright © 2015 Sebastian Thiel
 openssl-probe 0.2.2
   License: MIT [T1] (only on Linux)
   Source: https://github.com/rustls/openssl-probe
@@ -1070,13 +1057,13 @@ openssl-probe 0.2.2
 option-ext 0.2.0
   License: MPL-2.0 [T12] (unmodified; source form: https://crates.io/crates/option-ext/0.2.0)
   Source: https://github.com/soc/option-ext
+ordered-float 5.5.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/reem/rust-ordered-float
+  Copyright (c) 2015 Jonathan Reem
 ordered-stream 0.2.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/danieldg/ordered-stream
-page_size 0.6.0
-  License: MIT [T1]
-  Source: https://github.com/Elzair/page_size_rs
-  Copyright (c) 2014 The Rust Project Developers
 parking 2.2.1
   License: MIT [T1]
   Source: https://github.com/smol-rs/parking
@@ -1089,11 +1076,11 @@ parking_lot_core 0.9.12
   Source: https://github.com/Amanieu/parking_lot
   Copyright (c) 2016 The Rust Project Developers
 pathfinder_geometry 0.5.1
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
+  License: MIT [T1] (the package itself holds no license text; only on Linux and macOS)
   Source: https://github.com/servo/pathfinder
   Copyright (c) Patrick Walton
 pathfinder_simd 0.5.7
-  License: MIT [T1] (the package itself holds no license text; only on macOS)
+  License: MIT [T1] (the package itself holds no license text; only on Linux and macOS)
   Source: https://github.com/servo/pathfinder
   Copyright (c) Patrick Walton
 pbkdf2 0.13.0
@@ -1105,17 +1092,14 @@ percent-encoding 2.3.2
   License: MIT [T1]
   Source: https://github.com/servo/rust-url/
   Copyright (c) 2013-2025 The rust-url developers
-perf-event-data 0.1.8
+phf 0.13.1
   License: MIT [T1] (only on Linux)
-  Source: https://github.com/Phantomical/perf-event-data
-perf-event-open-sys2 5.0.6
-  License: MIT [T1] (the package itself holds no license text; only on Linux)
-  Source: https://github.com/Phantomical/perf-event
-  Copyright (c) Sean Lynch, Jim Blandy
-perf-event2 0.7.4
-  License: MIT [T1] (the package itself holds no license text; only on Linux)
-  Source: https://github.com/Phantomical/perf-event
-  Copyright (c) Sean Lynch, Jim Blandy
+  Source: https://github.com/rust-phf/rust-phf
+  Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
+phf_shared 0.13.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/rust-phf/rust-phf
+  Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 pico-args 0.5.0
   License: MIT [T1]
   Source: https://github.com/RazrFalcon/pico-args
@@ -1129,18 +1113,6 @@ pin-project-lite 0.2.19
 piper 0.2.5
   License: MIT [T1] (only on Linux)
   Source: https://github.com/smol-rs/piper
-plotters 0.3.7
-  License: MIT [T1]
-  Source: https://github.com/plotters-rs/plotters
-  Copyright (c) Hao Hou
-plotters-backend 0.3.7
-  License: MIT [T1]
-  Source: https://github.com/plotters-rs/plotters
-  Copyright (c) Hao Hou
-plotters-svg 0.3.7
-  License: MIT [T1]
-  Source: https://github.com/plotters-rs/plotters
-  Copyright (c) Hao Hou
 png 0.18.1
   License: MIT [T1]
   Source: https://github.com/image-rs/image-png
@@ -1148,10 +1120,6 @@ png 0.18.1
 polling 3.12.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/smol-rs/polling
-pollster 0.2.5
-  License: MIT [T1]
-  Source: https://github.com/zesterer/pollster
-  Copyright (c) 2020-2021 Joshua Barretto
 pollster 0.4.0
   License: MIT [T1]
   Source: https://github.com/zesterer/pollster
@@ -1160,10 +1128,6 @@ polycool 0.4.0
   License: MIT [T1]
   Source: https://github.com/linebender/kurbo
   Copyright (c) 2018 Raph Levien
-postage 0.5.0
-  License: MIT [T1]
-  Source: https://github.com/austinjones/postage-rs
-  Copyright (c) 2022 Austin Jones
 potential_utf 0.1.6
   License: Unicode-3.0 [T9]
   Source: https://github.com/unicode-org/icu4x
@@ -1175,6 +1139,10 @@ ppv-lite86 0.2.21
   License: MIT [T1]
   Source: https://github.com/cryptocorrosion/cryptocorrosion
   Copyright (c) 2019 The CryptoCorrosion Contributors
+presser 0.3.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/EmbarkStudios/presser
+  Copyright (c) 2019 Embark Studios
 proc-macro2 1.0.107
   License: MIT [T1] (only on Linux)
   Source: https://github.com/dtolnay/proc-macro2
@@ -1182,10 +1150,6 @@ profiling 1.0.18
   License: MIT [T1] (the package itself holds no license text)
   Source: https://github.com/aclysma/profiling
   Copyright (c) Philip Degarmo
-proptest 1.12.0
-  License: MIT [T1]
-  Source: https://github.com/proptest-rs/proptest
-  Copyright (c) 2016 FullContact, Inc
 psl-types 2.0.11
   License: MIT [T1]
   Source: https://github.com/addr-rs/psl-types
@@ -1202,46 +1166,15 @@ qoi 0.4.1
   License: MIT [T1]
   Source: https://github.com/aldanor/qoi-rust
   Copyright (c) 2022 Ivan Smirnov
-quick-error 1.2.3
-  License: MIT [T1]
-  Source: http://github.com/tailhook/quick-error
-  Copyright (c) 2015 The quick-error Developers
 quick-error 2.0.1
   License: MIT [T1]
   Source: http://github.com/tailhook/quick-error
   Copyright (c) 2015 The quick-error Developers
-quinn 0.11.12
-  License: MIT [T1]
-  Source: https://github.com/quinn-rs/quinn
-  Copyright (c) 2018 The quinn Developers
-quinn-proto 0.11.19
-  License: MIT [T1]
-  Source: https://github.com/quinn-rs/quinn
-  Copyright (c) 2018 The quinn Developers
-quinn-udp 0.5.16
-  License: MIT [T1]
-  Source: https://github.com/quinn-rs/quinn
-  Copyright (c) 2018 The quinn Developers
 quote 1.0.47
   License: MIT [T1] (only on Linux)
   Source: https://github.com/dtolnay/quote
-rand 0.10.5
-  License: MIT [T1]
-  Source: https://github.com/rust-random/rand
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
-rand 0.8.8
-  License: MIT [T1] (only on Linux)
-  Source: https://github.com/rust-random/rand
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
 rand 0.9.5
   License: MIT [T1]
-  Source: https://github.com/rust-random/rand
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
-rand_chacha 0.3.1
-  License: MIT [T1] (only on Linux)
   Source: https://github.com/rust-random/rand
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
@@ -1250,36 +1183,15 @@ rand_chacha 0.9.0
   Source: https://github.com/rust-random/rand
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
-rand_core 0.10.1
-  License: MIT [T1]
-  Source: https://github.com/rust-random/rand_core
-  Copyright (c) 2018-2026 The Rand Project Developers
-rand_core 0.6.4
-  License: MIT [T1] (only on Linux)
-  Source: https://github.com/rust-random/rand
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
 rand_core 0.9.5
   License: MIT [T1]
   Source: https://github.com/rust-random/rand
   Copyright 2018 Developers of the Rand project
   Copyright (c) 2014 The Rust Project Developers
-rand_pcg 0.10.3
-  License: MIT [T1]
-  Source: https://github.com/rust-random/rngs
-  Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors
-  Copyright 2018 Developers of the Rand project
-rand_xorshift 0.5.0
-  License: MIT [T1]
-  Source: https://github.com/rust-random/rngs
-  Copyright 2018 Developers of the Rand project
-  Copyright (c) 2014 The Rust Project Developers
-rav1e 0.8.1
-  License: BSD-2-Clause [T13]
-  Source: https://github.com/xiph/rav1e/
-ravif 0.13.0
-  License: BSD-3-Clause [T14]
-  Source: https://github.com/kornelski/cavif-rs
+rangemap 1.9.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/jeffparsons/rangemap
+  Copyright 2019 Jeffrey Parsons
 raw-window-handle 0.6.2
   License: MIT [T1]
   Source: https://github.com/rust-windowing/raw-window-handle
@@ -1292,6 +1204,10 @@ rayon-core 1.13.0
   License: MIT [T1]
   Source: https://github.com/rayon-rs/rayon
   Copyright (c) 2010 The Rust Project Developers
+read-fonts 0.37.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/googlefonts/fontations
+  Copyright (c) 2019 Colin Rothfels
 read-fonts 0.41.0
   License: MIT [T1]
   Source: https://github.com/googlefonts/fontations
@@ -1311,6 +1227,10 @@ regex-syntax 0.8.12
   License: MIT [T1, T15]
   Source: https://github.com/rust-lang/regex
   Copyright (c) 2014 The Rust Project Developers
+renderdoc-sys 1.1.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/ebkalderon/renderdoc-rs
+  Copyright (c) 2022 Eyal Kalderon
 reqwest 0.12.28
   License: MIT [T1]
   Source: https://github.com/seanmonstar/reqwest
@@ -1338,11 +1258,15 @@ rustc-demangle 0.1.28
   License: MIT [T1]
   Source: https://github.com/rust-lang/rustc-demangle
   Copyright (c) 2014 Alex Crichton
+rustc-hash 1.1.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/rust-lang-nursery/rustc-hash
+  Copyright 2015 The Rust Project Developers.
 rustc-hash 2.1.4
   License: MIT [T1]
   Source: https://github.com/rust-lang/rustc-hash
 rustix 1.1.6
-  License: MIT [T1] (only on Linux and macOS)
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/bytecodealliance/rustix
 rustls 0.23.49
   License: MIT [T1]
@@ -1359,15 +1283,11 @@ rustls-pki-types 1.16.0
 rustls-webpki 0.103.17
   License: ISC [T19]
   Source: https://github.com/rustls/webpki
-rusty-fork 0.3.1
-  License: MIT [T1]
-  Source: https://github.com/altsysrq/rusty-fork
-  Copyright (c) 2016 FullContact, Inc
 ryu 1.0.23
   License: Apache-2.0 [T2]
   Source: https://github.com/dtolnay/ryu
 same-file 1.0.6
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux and macOS)
   Source: https://github.com/BurntSushi/same-file
   Copyright (c) 2017 Andrew Gallant
 schannel 0.1.31
@@ -1379,6 +1299,11 @@ schemars 1.2.3
   License: MIT [T1]
   Source: https://github.com/GREsau/schemars
   Copyright (c) 2019 Graham Esau
+scoped-tls 1.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/alexcrichton/scoped-tls
+  Copyright (c) 2014 Alex Crichton
+  Copyright 2014-2015 The Rust Project Developers.
 scopeguard 1.2.0
   License: MIT [T1]
   Source: https://github.com/bluss/scopeguard
@@ -1395,6 +1320,9 @@ security-framework-sys 2.17.0
   License: MIT [T1] (only on macOS)
   Source: https://github.com/kornelski/rust-security-framework
   Copyright (c) 2015 Steven Fackler
+self_cell 1.3.0
+  License: Apache-2.0 [T2] (only on Linux)
+  Source: https://github.com/Voultapher/self_cell
 semver 1.0.28
   License: MIT [T1] (only on macOS)
   Source: https://github.com/dtolnay/semver
@@ -1421,7 +1349,7 @@ sha1 0.10.7
   Copyright (c) 2009-2013 Mozilla Foundation
   Copyright (c) 2016 Artyom Pavlov
 sha1_smol 1.0.1
-  License: BSD-3-Clause [T20]
+  License: BSD-3-Clause [T20] (only on Linux and Windows)
   Source: https://github.com/mitsuhiko/sha1-smol
 sha2 0.10.9
   License: MIT [T1]
@@ -1444,6 +1372,9 @@ simd-adler32 0.3.10
   License: MIT [T1]
   Source: https://github.com/mcountryman/simd-adler32
   Copyright (c) [2021] [Marvin Countryman]
+simdutf8 0.1.5
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/rusticstuff/simdutf8
 simplecss 0.2.2
   License: MIT [T1]
   Source: https://github.com/linebender/simplecss
@@ -1451,6 +1382,10 @@ simplecss 0.2.2
 siphasher 1.0.5
   License: MIT [T1]
   Source: https://github.com/jedisct1/rust-siphash
+skrifa 0.40.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/googlefonts/fontations
+  Copyright (c) 2019 Colin Rothfels
 skrifa 0.44.0
   License: MIT [T1]
   Source: https://github.com/googlefonts/fontations
@@ -1505,12 +1440,15 @@ spin 0.9.9
   License: MIT [T1]
   Source: https://github.com/mvdnes/spin-rs
   Copyright (c) 2014 Mathijs van de Nes
+spirv 0.4.0+sdk-1.4.341.0
+  License: Apache-2.0 [T2] (the package itself holds no license text; only on Linux)
+  Source: https://github.com/gfx-rs/rspirv
 stable_deref_trait 1.2.1
   License: MIT [T1]
   Source: https://github.com/storyyeller/stable_deref_trait
   Copyright (c) 2017 Robert Grosse
 static_assertions 1.1.0
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux and Windows)
   Source: https://github.com/nvzqz/static-assertions-rs
   Copyright (c) 2017 Nikolai Vazquez
 strict-num 0.1.1
@@ -1532,16 +1470,20 @@ svgtypes 0.16.2
   License: MIT [T1]
   Source: https://github.com/linebender/svgtypes
   Copyright (c) 2018 Yevhenii Reizner
+swash 0.2.11
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/dfrg/swash
+  Copyright (c) 2020 Chad Brokaw
 syn 3.0.10
   License: MIT [T1] (only on Linux)
   Source: https://github.com/dtolnay/syn
 sync_wrapper 1.0.3
   License: Apache-2.0 [T2]
   Source: https://github.com/Actyx/sync_wrapper
-sysinfo 0.31.4
-  License: MIT [T1] (only on Linux and Windows)
-  Source: https://github.com/GuillaumeGomez/sysinfo
-  Copyright (c) 2015 Guillaume Gomez
+sys-locale 0.3.2
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/1Password/sys-locale
+  Copyright (c) 2021 1Password
 taffy 0.16.1
   License: MIT [T1] (the package itself holds no license text)
   Source: https://github.com/DioxusLabs/taffy
@@ -1550,12 +1492,8 @@ target-features 0.1.6
   License: MIT [T1]
   Source: https://github.com/calebzulawski/target-features
   Copyright 2022 Caleb Zulawski
-tempfile 3.27.0
-  License: MIT [T1]
-  Source: https://github.com/Stebalien/tempfile
-  Copyright (c) 2015 Steven Allen
 thiserror 1.0.69
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux)
   Source: https://github.com/dtolnay/thiserror
 thiserror 2.0.21
   License: MIT [T1]
@@ -1581,10 +1519,6 @@ tiny-skia-path 0.12.0
 tinystr 0.8.5
   License: Unicode-3.0 [T9]
   Source: https://github.com/unicode-org/icu4x
-tinytemplate 1.2.1
-  License: MIT [T1]
-  Source: https://github.com/bheisler/TinyTemplate
-  Copyright (c) 2019 Brook Heisler
 tinyvec 1.13.3
   License: MIT [T1]
   Source: https://github.com/Lokathor/tinyvec
@@ -1648,17 +1582,16 @@ typenum 1.20.1
   License: MIT [T1]
   Source: https://github.com/paholg/typenum
   Copyright (c) 2014 Paho Lurie-Gregg
-unarray 0.1.4
-  License: MIT [T1]
-  Source: https://github.com/cameron1024/unarray
-  Copyright (c) [year] [fullname]
 unicode-bidi 0.3.18
   License: MIT [T1]
   Source: https://github.com/servo/unicode-bidi
   Copyright (c) 2015 The Rust Project Developers
 unicode-ident 1.0.27
-  License: (MIT OR Apache-2.0) AND Unicode-3.0 [T2, T1, T24]
+  License: (MIT OR Apache-2.0) AND Unicode-3.0 [T2, T1, T24] (only on Linux)
   Source: https://github.com/dtolnay/unicode-ident
+unicode-linebreak 0.1.5
+  License: Apache-2.0 [T2] (only on Linux)
+  Source: https://github.com/axelf4/unicode-linebreak
 unicode-script 0.5.9
   License: MIT [T1]
   Source: https://github.com/unicode-rs/unicode-script
@@ -1671,6 +1604,12 @@ unicode-vo 0.1.0
   License: MIT [T1]
   Source: https://github.com/RazrFalcon/unicode-vo
   Copyright (c) 2018 Reizner Evgeniy
+unicode-width 0.2.3
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/unicode-rs/unicode-width
+  Copyright (c) 2015 The Rust Project Developers
+  Copyright 2012-2025 The Rust Project Developers.
+  Copyright 2012-2026 The Rust Project Developers.
 untrusted 0.9.0
   License: ISC [T25]
   Source: https://github.com/briansmith/untrusted
@@ -1698,32 +1637,45 @@ uuid 1.29.3
   Source: https://github.com/uuid-rs/uuid
   Copyright (c) 2014 The Rust Project Developers
   Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
-v_frame 0.3.9
-  License: BSD-2-Clause [T26]
-  Source: https://github.com/rust-av/v_frame
-wait-timeout 0.2.1
-  License: MIT [T1]
-  Source: https://github.com/alexcrichton/wait-timeout
-  Copyright (c) 2014 Alex Crichton
 waker-fn 1.2.0
   License: MIT [T1]
   Source: https://github.com/smol-rs/waker-fn
 walkdir 2.5.1
-  License: MIT [T1]
+  License: MIT [T1] (only on Linux and macOS)
   Source: https://github.com/BurntSushi/walkdir
   Copyright (c) 2015 Andrew Gallant
 want 0.3.2
   License: MIT [T1]
   Source: https://github.com/seanmonstar/want
   Copyright (c) 2018-2019 Sean McArthur
-wasm-bindgen 0.2.130
-  License: MIT [T1]
-  Source: https://github.com/wasm-bindgen/wasm-bindgen
-  Copyright (c) 2014 Alex Crichton
-wasm-bindgen-shared 0.2.130
-  License: MIT [T1]
-  Source: https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
-  Copyright (c) 2014 Alex Crichton
+wayland-backend 0.3.17
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/wayland-rs
+  Copyright (c) 2015 Elinor Berger
+wayland-client 0.31.15
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/wayland-rs
+  Copyright (c) 2015 Elinor Berger
+wayland-cursor 0.31.14
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/wayland-rs
+  Copyright (c) 2015 Elinor Berger
+wayland-protocols 0.32.13
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/wayland-rs
+  Copyright (c) 2015 Elinor Berger
+wayland-protocols-plasma 0.3.12
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/wayland-rs
+  Copyright (c) 2015 Elinor Berger
+wayland-protocols-wlr 0.3.12
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/wayland-rs
+  Copyright (c) 2015 Elinor Berger
+wayland-sys 0.31.11
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/smithay/wayland-rs
+  Copyright (c) 2015 Elinor Berger
 web-time 1.1.0
   License: MIT [T1]
   Source: https://github.com/daxpedda/web-time
@@ -1742,35 +1694,39 @@ weezl 0.1.12
   License: MIT [T1]
   Source: https://github.com/image-rs/weezl
   Copyright (c) HeroicKatora 2020
+wgpu 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
+wgpu-core 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
+wgpu-core-deps-linux-android-bsd 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
+wgpu-hal 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
+wgpu-naga-bridge 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
+wgpu-sync 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
+wgpu-types 31.0.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/gfx-rs/wgpu
+  Copyright (c) 2026 The gfx-rs developers
 which 8.0.7
   License: MIT [T1] (only on Windows)
   Source: https://github.com/harryfei/which-rs
   Copyright (c) 2015 fangyuanziti
-winapi 0.3.9
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/retep998/winapi-rs
-  Copyright (c) 2015-2018 The winapi-rs Developers
-winapi-util 0.1.11
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/BurntSushi/winapi-util
-  Copyright (c) 2017 Andrew Gallant
-windows 0.57.0
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
-windows 0.61.3
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
 windows 0.62.2
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
-windows-capture 1.5.0
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/NiiightmareXD/windows-capture
-  Copyright (c) 2023 NiiightmareXD
-windows-collections 0.2.0
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
@@ -1778,27 +1734,11 @@ windows-collections 0.3.2
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
-windows-core 0.57.0
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
-windows-core 0.61.2
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
 windows-core 0.62.2
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
-windows-future 0.2.1
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
 windows-future 0.3.2
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
-windows-link 0.1.3
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
@@ -1810,10 +1750,6 @@ windows-link 0.2.1
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
-windows-numerics 0.2.0
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
 windows-numerics 0.3.1
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
@@ -1822,19 +1758,7 @@ windows-registry 0.6.1
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
-windows-result 0.1.2
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
-windows-result 0.3.4
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
 windows-result 0.4.1
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
-windows-strings 0.4.2
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
@@ -1846,6 +1770,10 @@ windows-sys 0.101.0
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
+windows-sys 0.52.0
+  License: MIT [T1] (only on Windows)
+  Source: https://github.com/microsoft/windows-rs
+  Copyright (c) Microsoft Corporation.
 windows-sys 0.61.2
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
@@ -1854,15 +1782,11 @@ windows-targets 0.52.6
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
-windows-threading 0.1.0
-  License: MIT [T1] (only on Windows)
-  Source: https://github.com/microsoft/windows-rs
-  Copyright (c) Microsoft Corporation.
 windows-threading 0.2.1
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
-windows_x86_64_msvc 0.52.6
+windows_aarch64_msvc 0.52.6
   License: MIT [T1] (only on Windows)
   Source: https://github.com/microsoft/windows-rs
   Copyright (c) Microsoft Corporation.
@@ -1872,31 +1796,67 @@ winnow 1.0.5
 writeable 0.6.4
   License: Unicode-3.0 [T9]
   Source: https://github.com/unicode-org/icu4x
-x11 2.21.0
+x11rb 0.13.2
   License: MIT [T1] (only on Linux)
-  Source: https://github.com/AltF02/x11-rs
-xcb 1.7.1
+  Source: https://github.com/psychon/x11rb
+  Copyright 2019 x11rb Contributers
+  Copyright © 2013 Michael Stapelberg
+  Copyright © 2002 Keith Packard
+x11rb-protocol 0.13.2
   License: MIT [T1] (only on Linux)
-  Source: https://github.com/rust-x-bindings/rust-xcb
-  Copyright (c) 2013 James Miller <james@aatch.net
-  Copyright (c) 2016-2023 Rémi Thebault <@rtbo> and many others
+  Source: https://github.com/psychon/x11rb
+  Copyright 2019 x11rb Contributers
+xcursor 0.3.12
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/esposm03/xcursor-rs
+  Copyright (c) 2020 Samuele Esposito
+xkbcommon 0.8.0
+  License: MIT [T1, T47] (only on Linux)
+  Source: https://github.com/rust-x-bindings/xkbcommon-rs
+  Copyright (c) 2016 Remi Thebault <remi.thebault@gmail.com>
+xkeysym 0.2.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/notgull/xkeysym
+  Copyright (c) 2022-2023 John Nunley
+  Copyright 2022-2023 John Nunley
 xmlwriter 0.1.0
   License: MIT [T1]
   Source: https://github.com/RazrFalcon/xmlwriter
   Copyright (c) 2019 Reizner Evgeniy
-y4m 0.8.0
-  License: MIT [T1]
-  Source: https://github.com/image-rs/y4m
-  Copyright (c) 2015-2019 PistonDevelopers
-  Copyright (c) 2019 image-rs contributors
+yazi 0.2.2
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/dfrg/yazi
+  Copyright (c) 2020 Chad Brokaw
+yeslogic-fontconfig-sys 6.0.2
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/yeslogic/fontconfig-rs
+  Copyright 2019 YesLogic Pty. Ltd.
+  Copyright 2016 Manuel Reinhardt
+  Copyright 2014 Austin Bonander
+  Copyright 2013 The Servo Project Developers.
 yoke 0.8.4
   License: Unicode-3.0 [T9]
   Source: https://github.com/unicode-org/icu4x
+zbus 5.19.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/z-galaxy/zbus/
+  Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zbus 6.9.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/z-galaxy/zbus/
   Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+zbus-lockstep 0.5.2
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/luukvanderduim/zbus-lockstep
+zbus_names 4.3.5
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/z-galaxy/zbus/
+  Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zbus_utils 6.2.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/z-galaxy/zbus/
+  Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+zbus_xml 5.2.1
   License: MIT [T1] (only on Linux)
   Source: https://github.com/z-galaxy/zbus/
   Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -1905,11 +1865,24 @@ zcheapstr 1.4.0
   Source: https://github.com/z-galaxy/zcheapstr/
   Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
 zed-font-kit 0.3.0
-  License: MIT [T1] (only on macOS)
+  License: MIT [T1] (only on Linux and macOS)
   Source: https://github.com/servo/font-kit
-zed-scap 0.3.0
-  License: MIT [T27] (only on Linux and Windows)
-  Source: https://github.com/helmerapp/scap
+zed-xim 0.3.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/Riey/xim-rs
+  Copyright (c) 2020 Riey
+zed-xim-ctext 0.3.0
+  License: MIT [T1] (the package itself holds no license text; only on Linux)
+  Source: https://github.com/Riey/xim-rs
+  Copyright (c) 2020 Riey
+zed-xim-parser 0.3.0
+  License: MIT [T1] (the package itself holds no license text; only on Linux)
+  Source: https://github.com/Riey/xim-rs
+  Copyright (c) 2020 Riey
+zeno 0.3.3
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/dfrg/zeno
+  Copyright (c) 2020 Chad Brokaw
 zerocopy 0.8.66
   License: MIT [T1]
   Source: https://github.com/google/zerocopy
@@ -1931,9 +1904,6 @@ zgvariant 2.0.0
   License: MIT [T1] (only on Linux)
   Source: https://github.com/z-galaxy/zgvariant/
   Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors
-zlib-rs 0.6.10
-  License: Zlib [T28]
-  Source: https://github.com/trifectatechfoundation/zlib-rs
 zmij 1.0.23
   License: MIT [T1]
   Source: https://github.com/dtolnay/zmij
@@ -1955,6 +1925,13 @@ zune-jpeg 0.5.17
   License: MIT [T1]
   Source: https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
   Copyright (c) zune-image developers
+zvariant 5.15.1
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/z-galaxy/zbus/
+  Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+zvariant_utils 4.2.0
+  License: MIT [T1] (only on Linux)
+  Source: https://github.com/z-galaxy/zbus/
 Rust standard library 1.100.1
   License: MIT [T1] (its own dependencies: COPYRIGHT-library.html of that Rust release)
   Source: https://github.com/rust-lang/rust
@@ -3482,70 +3459,6 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
-[T5] BSD-2-Clause (av1-grain-0.2.5)
-------------------------------------------------------------------------------
-
-BSD 2-Clause License
-
-Copyright (c) 2022-2022, the rav1e contributors
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-- Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-- Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-------------------------------------------------------------------------------
-[T6] BSD-3-Clause (avif-serialize-0.8.9)
-------------------------------------------------------------------------------
-
-BSD 3-Clause License
-
-Copyright (c) 2020, Cloudflare, Inc.
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-------------------------------------------------------------------------------
 [T7] BSD-3-Clause (exr-1.74.3)
 ------------------------------------------------------------------------------
 
@@ -4331,70 +4244,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ------------------------------------------------------------------------------
-[T13] BSD-2-Clause (rav1e-0.8.1)
-------------------------------------------------------------------------------
-
-BSD 2-Clause License
-
-Copyright (c) 2017-2023, the rav1e contributors
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-------------------------------------------------------------------------------
-[T14] BSD-3-Clause (ravif-0.13.0)
-------------------------------------------------------------------------------
-
-BSD 3-Clause License
-
-Copyright (c) 2020, Kornel
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-------------------------------------------------------------------------------
 [T15] Unicode (regex-syntax tables)
 ------------------------------------------------------------------------------
 
@@ -4751,87 +4600,6 @@ authorization of the copyright holder.
 // WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-------------------------------------------------------------------------------
-[T26] BSD-2-Clause (v_frame-0.3.9)
-------------------------------------------------------------------------------
-
-BSD 2-Clause License
-
-Copyright (c) 2017-2022, the rav1e contributors
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-- Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-- Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-------------------------------------------------------------------------------
-[T27] MIT (zed-scap-0.3.0)
-------------------------------------------------------------------------------
-
-MIT License
-
-Copyright (c) 2024 Siddharth Jha
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software").
-
-Permission to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software is only granted to those that have a higher competitive rank
-than the copyright holder in Valorant (Riot Games, 2020), subject to the following
-conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-------------------------------------------------------------------------------
-[T28] Zlib (zlib-rs-0.6.10)
-------------------------------------------------------------------------------
-
-(C) 2024 Trifecta Tech Foundation
-
-This software is provided 'as-is', without any express or implied
-warranty. In no event will the authors be held liable for any damages
-arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not
-   claim that you wrote the original software. If you use this software
-   in a product, an acknowledgment in the product documentation would be
-   appreciated but is not required.
-
-2. Altered source versions must be plainly marked as such, and must not be
-   misrepresented as being the original software.
-
-3. This notice may not be removed or altered from any source distribution.
 
 ------------------------------------------------------------------------------
 [T29] MIT (zruntime-0.2.5)
@@ -5757,3 +5525,271 @@ Or alternatively the license texts may be found here:
     http://scripts.sil.org/OFL
     http://en.wikipedia.org/wiki/BSD_licenses
     https://opensource.org/licenses/MIT
+
+------------------------------------------------------------------------------
+[T45] BSD-3-Clause (encoding_rs-0.8.44, LICENSE-WHATWG)
+------------------------------------------------------------------------------
+
+Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------------
+[T46] ISC (libloading-0.8.9)
+------------------------------------------------------------------------------
+
+Copyright © 2015, Simonas Kazlauskas
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+fee is hereby granted, provided that the above copyright notice and this permission notice appear
+in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+------------------------------------------------------------------------------
+[T47] Key symbol notices (xkbcommon-0.8.0, src/xkb/keysyms.rs)
+------------------------------------------------------------------------------
+
+Copyright 1987, 1994, 1998  The Open Group
+
+Permission to use, copy, modify, distribute, and sell this software and its
+documentation for any purpose is hereby granted without fee, provided that
+the above copyright notice appear in all copies and that both that
+copyright notice and this permission notice appear in supporting
+documentation.
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE OPEN GROUP BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of The Open Group shall
+not be used in advertising or otherwise to promote the sale, use or
+other dealings in this Software without prior written authorization
+from The Open Group.
+
+
+Copyright 1987 by Digital Equipment Corporation, Maynard, Massachusetts
+
+                        All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation, and that the name of Digital not be
+used in advertising or publicity pertaining to distribution of the
+software without specific, written prior permission.
+
+DIGITAL DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING
+ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL
+DIGITAL BE LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR
+ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+SOFTWARE.
+
+Copyright (c) 1991, Oracle and/or its affiliates. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+Copyright 1991, 1998  The Open Group
+
+Permission to use, copy, modify, distribute, and sell this software and its
+documentation for any purpose is hereby granted without fee, provided that
+the above copyright notice appear in all copies and that both that
+copyright notice and this permission notice appear in supporting
+documentation.
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+OPEN GROUP BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of The Open Group shall not be
+used in advertising or otherwise to promote the sale, use or other dealings
+in this Software without prior written authorization from The Open Group.
+
+Copyright 1988, 1998  The Open Group
+
+Permission to use, copy, modify, distribute, and sell this software and its
+documentation for any purpose is hereby granted without fee, provided that
+the above copyright notice appear in all copies and that both that
+copyright notice and this permission notice appear in supporting
+documentation.
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+OPEN GROUP BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of The Open Group shall not be
+used in advertising or otherwise to promote the sale, use or other dealings
+in this Software without prior written authorization from The Open Group.
+
+
+Copyright 1988 by Digital Equipment Corporation, Maynard, Massachusetts.
+
+                        All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation, and that the name of Digital not be
+used in advertising or publicity pertaining to distribution of the
+software without specific, written prior permission.
+
+DIGITAL DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING
+ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL
+DIGITAL BE LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR
+ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+SOFTWARE.
+
+Copyright 1987, 1998  The Open Group
+
+Permission to use, copy, modify, distribute, and sell this software and its
+documentation for any purpose is hereby granted without fee, provided that
+the above copyright notice appear in all copies and that both that
+copyright notice and this permission notice appear in supporting
+documentation.
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE OPEN GROUP BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of The Open Group shall
+not be used in advertising or otherwise to promote the sale, use or
+other dealings in this Software without prior written authorization
+from The Open Group.
+
+Copyright 1987 by Digital Equipment Corporation, Maynard, Massachusetts,
+
+                        All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation, and that the names of Hewlett Packard
+or Digital not be
+used in advertising or publicity pertaining to distribution of the
+software without specific, written prior permission.
+
+DIGITAL DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING
+ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL
+DIGITAL BE LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR
+ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+SOFTWARE.
+
+HEWLETT-PACKARD MAKES NO WARRANTY OF ANY KIND WITH REGARD
+TO THIS SOFWARE, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE.  Hewlett-Packard shall not be liable for errors
+contained herein or direct, indirect, special, incidental or
+consequential damages in connection with the furnishing,
+performance, or use of this material.
+
+------------------------------------------------------------------------------
+[T48] BSD-3-Clause (accesskit_atspi_common-0.19.1, LICENSE.chromium)
+------------------------------------------------------------------------------
+
+Copyright 2015 The Chromium Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
