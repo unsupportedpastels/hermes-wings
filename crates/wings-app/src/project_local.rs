@@ -153,6 +153,7 @@ impl Sharing {
                 row.profile = Some(key.clone());
                 row.agents = Some(self.next.clone());
                 row.session_ids.clear();
+                row.repos.clear();
                 row.session_count = None;
                 rows.push(row);
                 undo.1.push((key.clone(), id.clone()));

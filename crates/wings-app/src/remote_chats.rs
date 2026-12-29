@@ -139,9 +139,33 @@ pub(crate) fn load_projects(ws: &mut WingsWorkspace, key: &str, cx: &mut C<'_>) 
         fleet.projects.insert(key, RemoteProjects::Failed);
         return;
     }
+    // A project tree contains chat membership, not the names of its agents. The latter
+    // come from the owning machine's list, and only matter on a multi-agent machine.
+    let multiple = remote_owner::decode(&key).is_some_and(|(machine, _)| {
+        ws.workspace
+            .sidebar
+            .fleet_groups
+            .iter()
+            .any(|g| g.connection_id == machine && g.agents.len() > 1)
+    });
+    let listed = (multiple && cx.has_global::<crate::globals::ProtocolClientGlobal>()).then(|| {
+        project_call(
+            &key,
+            "projects.list",
+            serde_json::json!({"profile":key}),
+            cx,
+        )
+    });
     cx.spawn(async move |weak, cx| {
         let read = rx.recv().await.unwrap_or_else(|_| Err(String::new()));
+        let members = match listed {
+            Some(answer) => answer.recv().await.ok().and_then(Result::ok),
+            None => None,
+        };
         let _ = weak.update(cx, |ws, cx| {
+            if multiple && cx.has_global::<crate::globals::ProtocolClientGlobal>() {
+                release(cx);
+            }
             if ws.live.connection_generation != gen_id
                 || remote_owner::account(&key).is_none_or(|c| c.url != address)
             {
@@ -149,7 +173,12 @@ pub(crate) fn load_projects(ws: &mut WingsWorkspace, key: &str, cx: &mut C<'_>) 
             }
             match read {
                 Ok(tree) => {
-                    let list = crate::live_rest::parse_projects_response(&tree, &key);
+                    let mut list = crate::live_rest::parse_projects_response(&tree, &key);
+                    crate::live_client::sync::project_reads::join_agents(
+                        &mut list,
+                        members.as_ref(),
+                        &[],
+                    );
                     ws.live.set_cached_projects(key.clone(), list);
                     show_projects(ws, &key);
                 }

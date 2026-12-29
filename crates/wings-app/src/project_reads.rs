@@ -23,6 +23,41 @@ use super::{
     SyncKey, conn_key, fan_out_siblings, older, removed, repair, rest_client, with_shared,
 };
 
+/// Only `projects.list` reports membership. A tree refresh about chats alone must keep it,
+/// including when only the list changed and the HTTP tree answered 304.
+pub(crate) fn join_agents(
+    rows: &mut [PortalProject],
+    listed: Option<&Value>,
+    previous: &[PortalProject],
+) {
+    let mut membership: HashMap<&str, Vec<String>> = HashMap::new();
+    if let Some(list) = listed.and_then(|v| v["projects"].as_array()) {
+        for project in list {
+            if let Some(id) = project["id"].as_str()
+                && let Some(agents) = project["agents"].as_array()
+            {
+                let names = agents
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+                membership.insert(id, names);
+            }
+        }
+    } else {
+        for project in previous {
+            if let Some(agents) = &project.agents {
+                membership.insert(&project.id, agents.clone());
+            }
+        }
+    }
+    for project in rows.iter_mut().filter(|p| p.is_explicit()) {
+        if let Some(names) = membership.remove(project.id.as_str()) {
+            project.agents = Some(names);
+        }
+    }
+}
+
 /// What a read of the project list has to find out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TreeRead {
@@ -164,15 +199,19 @@ pub(crate) fn refresh_projects_tree_with(
         let shared = g.projects.get(&prof);
         shared.is_some() && shared == ws.live.cached_projects.get(&prof)
     });
+    let listed = (what == TreeRead::Full && retry_http.is_some()).then(|| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            let params = json!({"profile":prof});
+            if wings_protocol::remote_owner::is_remote(&prof) {
+                g.0.agent_rpc(Some(&prof), PortalProject::METHOD_LIST, params)
+            } else {
+                g.0.project_rpc(Some(&prof), PortalProject::METHOD_LIST, params)
+            }
+        })
+    });
     let first = match http {
         None => Err(tree_rpc(&prof, cx)),
         Some(http) => {
-            let listed = (what == TreeRead::Full).then(|| {
-                cx.update_global::<Pcg, _>(|g, _| {
-                    let params = json!({ "profile": prof });
-                    g.0.agent_rpc(Some(&prof), PortalProject::METHOD_LIST, params)
-                })
-            });
             let (tx, rx) = async_channel::bounded(1);
             let p = prof.clone();
             let thread = std::thread::Builder::new().name("wings-projects".into());
@@ -180,7 +219,7 @@ pub(crate) fn refresh_projects_tree_with(
                 _ = tx.send_blocking(fetch_projects_tree(&http, &p, has_local));
             });
             match spawned {
-                Ok(_) => Ok((rx, listed)),
+                Ok(_) => Ok(rx),
                 Err(_) => Err(tree_rpc(&prof, cx)),
             }
         }
@@ -188,14 +227,14 @@ pub(crate) fn refresh_projects_tree_with(
     cx.spawn_in(window, async move |weak, cx| {
         let mut over_rpc = None;
         let mut answer = None;
+        let listed = match listed {
+            Some(rx) => rx.recv().await.ok().and_then(Result::ok),
+            None => None,
+        };
         match first {
             Err(rpc) => over_rpc = Some(rpc),
-            Ok((rx, listed)) => {
+            Ok(rx) => {
                 let tree = rx.recv().await.unwrap_or(ProjectsTree::Failed);
-                let listed = match listed {
-                    Some(rx) => rx.recv().await.ok().and_then(Result::ok),
-                    None => None,
-                };
                 let no_route = matches!(tree, ProjectsTree::NoRoute);
                 let read = match tree {
                     ProjectsTree::Read(value) => Some(Some(parse_projects_response(&value, &prof))),
@@ -241,6 +280,11 @@ pub(crate) fn refresh_projects_tree_with(
                 let old_order = || Some(before.as_ref()?.iter().map(|p| p.id.clone()).collect());
                 let order: Option<Vec<String>> = answer.order.or_else(old_order);
                 let mut ps = answer.projects.or(before.clone()).unwrap_or_default();
+                join_agents(
+                    &mut ps,
+                    listed.as_ref(),
+                    before.as_deref().unwrap_or_default(),
+                );
                 if let Some(order) = order {
                     in_order(&mut ps, &order, |p| &p.id);
                 }

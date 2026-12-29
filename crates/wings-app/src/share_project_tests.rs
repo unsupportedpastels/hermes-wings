@@ -295,7 +295,8 @@ fn sharing_on_another_machine_uses_only_its_agents_and_socket(cx: &mut TestAppCo
     use wings_sidebar::fleet_state::FleetAction;
     let mut w = Wire::open(cx, json!({}));
     let mut lab = Peer::start(
-        json!({"GET /api/profiles/projects/tree?profile=default":{"projects":[{"id":"p_s","name":"Far","agents":["default"]}]},"projects.set_agents":null}),
+        json!({"GET /api/profiles/projects/tree?profile=default":{"projects":[{"id":"p_s","label":"Far","mergeKey":"p_s"}]},
+              "projects.list":{"projects":[{"id":"p_s","name":"Far","agents":["default"]}]},"projects.set_agents":null}),
     );
     let owner = key("lab", "default");
     w.win
@@ -345,4 +346,41 @@ fn sharing_on_another_machine_uses_only_its_agents_and_socket(cx: &mut TestAppCo
             );
         })
         .unwrap();
+}
+#[gpui::test]
+fn sharing_reads_membership_from_list_not_the_chat_tree(cx: &mut TestAppContext) {
+    use crate::live_client::sync::project_reads::{TreeRead, refresh_projects_tree_with};
+    use crate::workspace_actions::session_actions::session_move_fallback::wire::Wire;
+    let mut w = Wire::open(
+        cx,
+        json!({
+            "GET /api/profiles/projects/tree?profile=default":{"projects":[{"id":"p_s","label":"Far","mergeKey":"p_s","sessionIds":["cold"]}]},
+            "projects.list":{"projects":[{"id":"p_s","name":"Far","agents":["default","ops"]}]}
+        }),
+    );
+    w.win
+        .update(&mut w.cx, |ws, win, cx| {
+            let http = ws.secondary.upstream().http_client();
+            refresh_projects_tree_with(ws, http, "default", (TreeRead::Full, true), win, cx);
+        })
+        .unwrap();
+    w.wait(|w| {
+        w.win
+            .read_with(&w.cx, |ws, _| local::find(ws, "default", "p_s").is_some())
+            .unwrap()
+    });
+    w.win
+        .read_with(&w.cx, |ws, _| {
+            let p = local::find(ws, "default", "p_s").unwrap();
+            assert_eq!(p.session_ids, ["cold"]);
+            assert_eq!(
+                p.agents.as_deref(),
+                Some(["default".into(), "ops".into()].as_slice())
+            );
+        })
+        .unwrap();
+    assert_eq!(
+        w.peer.calls("projects.list"),
+        [json!({"profile":"default"})]
+    );
 }
