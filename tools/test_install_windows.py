@@ -261,8 +261,9 @@ class InstallWindowsTests(unittest.TestCase):
         remove(self.root / "rustup")
         before = self.tree()
         system = os.environ["SystemRoot"]
+        # Windows fills ProgramFiles of every new process from ProgramW6432.
         res = self.install(**{
-            "ProgramFiles(x86)": str(self.root / "none"), "ProgramFiles": str(self.root / "none"), "WINGS_TEST_FREE_GB": "1",
+            "ProgramFiles(x86)": str(self.root / "none"), "ProgramW6432": str(self.root / "none"), "WINGS_TEST_FREE_GB": "1",
             "PATH": rf"{system}\System32;{system}\System32\WindowsPowerShell\v1.0",
         })
         self.assertEqual(res.returncode, 1)
