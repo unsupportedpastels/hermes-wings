@@ -37,8 +37,8 @@ pub fn update_recovery(helper: &Path, arm: bool) -> io::Result<()> {
         return Err(io::Error::other("Invalid recovery path"));
     }
     let mut buf = [0; 260];
-    // SAFETY: GetSystemDirectoryW receives the size of the supplied UTF-16 slice.
     let n =
+        // SAFETY: GetSystemDirectoryW receives the size of the supplied UTF-16 slice.
         unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buf)) }
             as usize;
     if n == 0 || n >= buf.len() {
