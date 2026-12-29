@@ -1,11 +1,24 @@
-# Inspect the application's actual RT_MANIFEST, not the resource compiler input.
+<#
+.SYNOPSIS
+Check the application manifest embedded in a Windows executable.
+.PARAMETER Exe
+Path to the staged Wings executable.
+.PARAMETER Mt
+Path to mt.exe. By default, use the Windows SDK or search PATH.
+.PARAMETER Update
+Add missing long-path and UTF-8 settings before checking the manifest.
+#>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Exe,
     [string]$Mt,
     [switch]$Update
 )
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ([Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
+    throw 'Checking the Windows manifest requires Windows.'
+}
 $path = (Get-Item -LiteralPath $Exe).FullName
 if (!$Mt) {
     $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"

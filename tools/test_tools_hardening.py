@@ -2228,7 +2228,7 @@ def _strip_ps_comments_and_strings(text: str) -> tuple[str, list[tuple[int, str]
 
 
 class WinPackagingScriptsHardeningTests(unittest.TestCase):
-    PS_SCRIPTS = ("win-build-wings.ps1", "win-uninstall-wings.ps1")
+    PS_SCRIPTS = ("win-build-wings.ps1", "win-test-manifest.ps1", "win-uninstall-wings.ps1")
     PS7_FORBIDDEN = (
         ("null-coalescing ??", re.compile(r"\?\?=?")),
         ("null-conditional ?.", re.compile(r"\?\.(?=\w)")),
@@ -2313,7 +2313,12 @@ class WinPackagingScriptsHardeningTests(unittest.TestCase):
                 self.assertIn("$ErrorActionPreference = 'Stop'", text)
                 self.assertIn("[System.PlatformID]::Win32NT", code)
 
-                help_match = re.match(r"\s*<#(.*?)#>\s*\[CmdletBinding\(\)\]\s*param\s*\((.*?)\)", text, re.DOTALL)
+                # A parameter attribute like [Parameter(Mandatory)] also contains ')'.
+                help_match = re.match(
+                    r"\s*<#(.*?)#>\s*\[CmdletBinding\(\)\]\s*param\s*\((.*?)^\)",
+                    text,
+                    re.DOTALL | re.MULTILINE,
+                )
                 self.assertIsNotNone(help_match, f"{name}: missing comment-based help before param()")
                 assert help_match is not None
                 help_params = re.findall(r"^\.PARAMETER\s+(\w+)\s*$", help_match.group(1), re.MULTILINE)
