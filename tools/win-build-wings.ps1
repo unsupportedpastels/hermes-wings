@@ -708,6 +708,11 @@ if (Test-Path -LiteralPath $BuiltExe -PathType Leaf) {
     throw "win-build-wings: built binary not found: $BuiltExe"
 }
 
+# Leave an unrelated executable supplied for a staging-only run untouched.
+if (!$SkipBuild -or (Get-Item -LiteralPath $StagedExe).VersionInfo.ProductName -eq 'Hermes Wings') {
+    & (Join-Path $ScriptDir 'win-test-manifest.ps1') -Exe $StagedExe -Update
+}
+
 $RepoUninstallScript = Join-Path $ScriptDir $UninstallScriptName
 if (-not (Test-Path -LiteralPath $RepoUninstallScript -PathType Leaf)) {
     throw "win-build-wings: uninstall script not found: $RepoUninstallScript"
