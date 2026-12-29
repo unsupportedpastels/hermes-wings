@@ -415,9 +415,11 @@ fn sign_out_removed_connection_account_change_and_offline_reconcile() {
     assert_eq!(folder.files().len(), 2);
 
     // Account switch while closed: connecting as bob drops ann's folder before bob saves anything.
+    let old_identity = saved.place(&ann, "1").unwrap().identity;
     saved.sweep_other_identities(&bob);
-    wait(|| folder.files().len() == 1);
-    assert!(saved.place(&ann, "1").is_some_and(|p| !p.identity.exists()));
+    // The worker removes the file before removing its parent directory.
+    wait(|| !old_identity.exists());
+    assert_eq!(folder.files().len(), 1);
 
     // Re-add on gw-a, then remove gw-b while closed: next-start reconcile keeps only gw-a.
     saved.save(&saved.place(&bob, "3").unwrap(), None, b"{}", &bob);
