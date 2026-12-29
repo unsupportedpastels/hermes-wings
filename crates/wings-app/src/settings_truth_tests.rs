@@ -221,7 +221,7 @@ const FIELDS_OF_THE_GATEWAY: &str = "\
     agent.service_tier agent.tool_use_enforcement updates.non_interactive_local_changes";
 
 /// Shared choices no native code reads, and why that is right or what is missing.
-const KEYS_WITHOUT_A_READER: [(&str, &str); 22] = [
+const KEYS_WITHOUT_A_READER: [(&str, &str); 21] = [
     ("hermes-onboarding-skipped-v1", "first run of the page"),
     (
         "hermes.desktop.agentsGroupedByWorkspace",
@@ -250,10 +250,6 @@ const KEYS_WITHOUT_A_READER: [(&str, &str); 22] = [
     (
         "hermes.desktop.panesFlipped",
         "pane layouts of the page's shell",
-    ),
-    (
-        "hermes.desktop.profileColors",
-        "agent rail: no native reader yet",
     ),
     (
         "hermes.desktop.profileOrder",
