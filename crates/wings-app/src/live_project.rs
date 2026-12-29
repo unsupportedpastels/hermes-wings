@@ -508,6 +508,7 @@ fn project_active_tab(
     let tab_on = client.phase_for(tab) == Phase::Online;
     let w = trimmed_non_empty(tab_on.then_some(c.provider_wait.as_str()));
     (tr.busy, cp.busy, tr.provider_wait) = (c.busy, c.busy, w.map(str::to_owned));
+    cp.busy |= tab.waiting_for_attach();
     crate::subagent_glue::project_wait_row(client, tab, &mut live.subagent_polls, &mut tr.wait);
     crate::prompt_suggestion_glue::project_tab_suggestion(client, tab, live, cp);
     let bg = running_background_count(tab);

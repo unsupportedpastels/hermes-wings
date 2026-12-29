@@ -296,3 +296,99 @@ fn repeated_saves_across_two_tabs_of_one_agent_do_not_rewrite_files(cx: &mut Tes
         drop(cx.remove_global::<Unsent>());
     });
 }
+
+fn prepare_opening(dir: &Path, cx: &mut TestAppContext) -> Rx {
+    use wings_protocol::core::{Attachment, ReplyTo};
+    let mut rx = start_app(dir, cx);
+    let path = dir.join("file.txt");
+    std::fs::write(&path, "a file").unwrap();
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            let c = &mut g.0;
+            c.open_session("waiting");
+            let (wake, done) = std::sync::mpsc::channel();
+            c.stage_files(c.view_id, vec![Attachment::Path(path)], move || {
+                wake.send(()).unwrap()
+            });
+            done.recv_timeout(Duration::from_secs(15)).unwrap();
+            assert!(c.poll_files());
+            c.set_pending_reply(ReplyTo::parse(
+                &json!({"author":"user","row_id":42,"excerpt":"question"}),
+            ));
+            c.draft = "first".into();
+            assert!(c.queue_current_draft());
+            c.draft = "second".into();
+            assert!(c.queue_current_draft());
+        });
+        before_clearing(cx);
+    });
+    assert_eq!(call(&mut rx, "session.resume").1["session_id"], "waiting");
+    rx
+}
+
+fn assert_returned(dir: &Path, cx: &mut TestAppContext) {
+    kill(cx);
+    let mut rx = start_app(dir, cx);
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| g.0.open_session("waiting")));
+    let (id, _) = call(&mut rx, "session.resume");
+    tell(
+        cx,
+        id,
+        Ok(json!({"session_id":"waiting","messages":[],"subscription_id":"sub2"})),
+    );
+    cx.update(|cx| {
+        let c = &cx.global::<Pcg>().0;
+        assert_eq!(
+            c.queue
+                .entries
+                .iter()
+                .map(|q| q.text.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "second"]
+        );
+        assert!(c.draft.is_empty() && c.queue.parked);
+        assert_eq!(c.queue.entries[0].attachments.len(), 1);
+        assert_eq!(
+            c.queue.entries[0].reply_to.as_ref().unwrap().row_id,
+            Some(42)
+        );
+        assert_eq!(c.unsent().len(), 2);
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|cmd| matches!(cmd,Command::Rpc{method,..} if method=="prompt.submit"))
+        );
+        save(cx);
+        finish_writes(cx);
+    });
+}
+
+#[gpui::test]
+fn opening_journal_survives_immediate_process_loss(cx: &mut TestAppContext) {
+    let dir = Dir::new("open-crash");
+    let _rx = prepare_opening(&dir.0, cx);
+    // No quit or scheduled writer turn between clearing the composer and loss.
+    assert_returned(&dir.0, cx);
+    assert_returned(&dir.0, cx);
+}
+
+#[gpui::test]
+fn opening_journal_survives_close_disconnect_and_sign_out(cx: &mut TestAppContext) {
+    for action in ["quit", "tab", "machine", "signout"] {
+        let dir = Dir::new(action);
+        let _rx = prepare_opening(&dir.0, cx);
+        cx.update(|cx| {
+            cx.update_global::<Pcg, _>(|g, _| match action {
+                "tab" => g.0.close_confirmed(g.0.selected),
+                "machine" | "signout" => g.0.disconnect(),
+                _ => {}
+            });
+            if action == "signout" {
+                signed_out("https://one.test/");
+            }
+            save(cx);
+            finish_writes(cx);
+        });
+        assert_returned(&dir.0, cx);
+        kill(cx);
+    }
+}

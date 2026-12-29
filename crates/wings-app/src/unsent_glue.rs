@@ -193,7 +193,18 @@ fn open_chats_soon(cx: &mut App) {
 /// Call it before a text leaves the file of drafts: the message it became is saved first.
 pub(crate) fn before_clearing(cx: &mut App) {
     if cx.has_global::<Unsent>() && cx.has_global::<Pcg>() {
+        let attaching = cx
+            .global::<Pcg>()
+            .0
+            .tabs
+            .iter()
+            .any(|t| t.waiting_for_attach());
         write_new(cx);
+        // A queued opening message has no gateway copy, not even an RPC in
+        // flight. Finish its journal entry before the composer drops the text.
+        if attaching {
+            finish_writes(cx);
+        }
     }
 }
 

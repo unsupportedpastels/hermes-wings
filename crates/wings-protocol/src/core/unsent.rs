@@ -16,6 +16,8 @@ use super::attachments::{Files, Local};
 use super::queue::delivery::{DraftMerge, Kept, Unconfirmed, file_ids};
 use super::queue::{FailedQueuedSubmission, QueuedPrompt};
 use super::rewind::RewindStage;
+#[path = "unsent_opening.rs"]
+mod opening;
 use super::workspace::ClosedTab;
 use super::*;
 
@@ -223,14 +225,8 @@ impl Collector<'_> {
             self.add("", &f.text, &f.attachments, f.reply_to.as_ref());
         }
         for q in waiting {
-            self.add_waiting(&q.id, &q.text, &q.attachments, q.reply_to.as_ref());
+            self.add_local(q, kept);
         }
-    }
-
-    fn add_waiting(&mut self, id: &str, text: &str, files: &[Local], reply: Option<&ReplyTo>) {
-        let before = self.out.len();
-        self.add(id, text, files, reply);
-        self.out[before..].iter_mut().for_each(|m| m.waiting = true);
     }
 }
 
@@ -498,13 +494,6 @@ impl Client {
         })
     }
 
-    /// Forgets the unsent work for the gateway at `url`: the user signed out there.
-    pub fn forget_unsent(&mut self, url: &str) {
-        let gateway = crate::credentials::normalize_base_url(url);
-        self.stowed.retain(|s| s.owner.gateway != gateway);
-        self.owner.take_if(|o| o.gateway == gateway);
-    }
-
     /// Forgets the unsent work of deleted chats of `agent`.
     pub(super) fn forget_unsent_of(&mut self, agent: &str, chats: &[String]) {
         let owner = self.owner.as_ref();
@@ -530,7 +519,8 @@ impl Client {
             let at = match self.stowed_for(&m.owner, &m.agent, &m.chat, &m.draft) {
                 Some(at) => at,
                 None => {
-                    let text = (!m.chat.is_empty()).then(|| draft(&m.agent, &m.chat));
+                    let text =
+                        (!m.chat.is_empty() && !m.from_opening()).then(|| draft(&m.agent, &m.chat));
                     let text = text.flatten().unwrap_or_default();
                     let tab = ClosedTab::for_draft(&m.agent, &m.chat, &m.draft, text);
                     let owner = m.owner.clone();
@@ -551,6 +541,10 @@ impl Client {
         let (Some(owner), true) = (self.owner.clone(), at < self.tabs.len()) else {
             return;
         };
+        if self.stowed.is_empty() {
+            return;
+        }
+        let opening = self.opening_identity();
         let mut i = 0;
         while i < self.stowed.len() {
             let (s, tab) = (&self.stowed[i], &self.tabs[at]);
@@ -559,7 +553,13 @@ impl Client {
             } else {
                 tab.owns_session(&s.tab.stored) || tab.owns_session(&s.tab.lookup)
             };
-            if s.owner == owner && s.tab.profile == tab.profile && same_chat {
+            if (s.owner == owner
+                || (s.owner.gateway == owner.gateway
+                    && !opening.is_empty()
+                    && s.owner.identity == opening))
+                && s.tab.profile == tab.profile
+                && same_chat
+            {
                 let work = self.stowed.remove(i).tab;
                 self.tabs[at].take_work(work);
             } else {
@@ -744,6 +744,12 @@ impl ClosedTab {
                 });
             }
             return;
+        }
+        if m.from_opening() {
+            self.unsent
+                .kept
+                .opening
+                .insert(m.id.clone(), m.owner.identity.clone());
         }
         if m.waiting {
             self.unsent.waiting.push(QueuedPrompt {

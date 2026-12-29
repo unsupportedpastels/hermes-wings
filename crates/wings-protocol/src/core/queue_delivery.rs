@@ -67,6 +67,7 @@ pub struct Marks {
 
 #[derive(Default)]
 pub struct Kept {
+    pub(in crate::core) opening: HashMap<String, String>,
     pub(in crate::core) items: Vec<Unconfirmed>,
     marks: Marks,
     // In-memory only. Same words can belong to several submissions, and the
@@ -336,6 +337,7 @@ impl Kept {
         failed_offset: usize,
         draft: DraftMerge,
     ) {
+        self.opening.extend(other.opening);
         if draft == DraftMerge::Keep {
             self.forget_draft();
         }

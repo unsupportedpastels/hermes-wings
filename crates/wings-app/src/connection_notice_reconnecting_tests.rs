@@ -53,6 +53,15 @@ pub(crate) fn take_resume(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Command>
 fn online_slow_reopen_queues_send_and_reports_slow_response_after_two_seconds(
     cx: &mut TestAppContext,
 ) {
+    opening_stop(cx, true);
+}
+
+#[gpui::test]
+fn online_slow_reopen_idle_stop_returns_the_message(cx: &mut TestAppContext) {
+    opening_stop(cx, false);
+}
+
+fn opening_stop(cx: &mut TestAppContext, running: bool) {
     install_test_guards();
     let opts = RuntimeOptions::default();
     let (tx, mut rx) = unbounded_channel();
@@ -81,7 +90,7 @@ fn online_slow_reopen_queues_send_and_reports_slow_response_after_two_seconds(
                 "last_sequence": 6500,
                 "revision": 10,
                 "execution_generation": 4,
-                "running": true,
+                "running": running,
                 "messages": [{"id": "m1", "role": "assistant", "content": "painted tail"}],
                 "subagents": subagents,
             })),
@@ -121,6 +130,10 @@ fn online_slow_reopen_queues_send_and_reports_slow_response_after_two_seconds(
         let tab = &cx.global::<Pcg>().0.tabs[0];
         assert_eq!(tab.queue.entries[0].text, "wait while reopening");
         assert!(tab.draft.is_empty());
+        assert!(ws.workspace.composer.busy);
+        ws.handle_composer_action_in(wings_composer::model::ComposerAction::Stop, w, cx);
+        assert_eq!(ws.workspace.composer.text, "wait while reopening");
+        assert!(cx.global::<Pcg>().0.tabs[0].queue.entries.is_empty());
     })
     .unwrap();
 

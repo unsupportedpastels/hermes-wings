@@ -758,6 +758,9 @@ impl Client {
     pub fn resume_queue(&mut self) {
         self.queue.unconfirmed_steers.clear();
         self.release_queue_hold();
+        if !self.queue.kept.opening.is_empty() {
+            self.flush_ready_local_queue_to_canonical();
+        }
     }
 
     /// Release the hold without authorizing retries of unconfirmed local Steers.

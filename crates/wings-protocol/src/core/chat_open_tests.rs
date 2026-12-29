@@ -66,6 +66,12 @@ async fn chat_open_queues_through_the_gate_on_the_right_socket_once() {
         body["running"] = json!(name != "home");
         body["pending"] = json!([]);
         f.result(s, &r, body).await;
+        if name != "away" {
+            assert!(f.client.take_asks().is_empty());
+            let idx = if name == "lab" { 1 } else { 0 };
+            assert!(f.client.tabs[idx].queue.parked);
+            f.client.with_tab(idx, Client::resume_queue);
+        }
         let asks = f.client.take_asks();
         assert_eq!(asks.len(), 1, "{name}");
         assert_eq!(asks[0].text, name);
@@ -212,4 +218,67 @@ async fn chat_open_gateway_full_timeout_waits_for_explicit_retry() {
     f.client.poll_history(|| {});
     assert!(f.client.retry && !f.client.opening());
     assert_eq!(f.client.phase, Phase::Online);
+}
+
+#[tokio::test]
+async fn chat_open_stop_returns_waiting_input_without_interrupting_the_turn() {
+    let (mut f, mut socket) = start().await;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut socket, "session.resume").await;
+    f.client.draft = "take this back".into();
+    assert!(f.client.queue_current_draft());
+    f.client.stop();
+    assert_eq!(f.client.draft, "take this back");
+    assert!(f.client.queue.entries.is_empty());
+    f.result(&mut socket, &rpc, snapshot()).await;
+    let _barrier = f
+        .client
+        .rpc_result("session.info", json!({"session_id":"same"}));
+    until(&mut socket, "session.info").await;
+}
+
+#[tokio::test]
+async fn chat_open_gateway_pauses_when_the_person_leaves_the_agent() {
+    let (mut f, mut s) = start().await;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut s, "session.resume").await;
+    let owner = f.client.view_id;
+    f.client.draft = "review before sending".into();
+    assert!(f.client.queue_current_draft());
+    assert!(f.client.open_agent_session_in_place("lab", "same"));
+    let idx = f.client.index_of(owner).unwrap();
+    assert!(f.client.tabs[idx].queue.parked);
+    let mut lab = f.dial(2).await;
+    let _ = until(&mut lab, "session.resume").await;
+    f.result(&mut s, &rpc, snapshot()).await;
+    f.client.select(idx);
+    let _barrier = f
+        .client
+        .rpc_result("session.info", json!({"session_id":"same"}));
+    until(&mut s, "session.info").await;
+    assert_eq!(f.client.queue.entries[0].text, "review before sending");
+}
+
+#[tokio::test]
+async fn chat_open_gateway_two_waiting_inputs_stay_in_order() {
+    let (mut f, mut s) = start().await;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut s, "session.resume").await;
+    for text in ["first", "second"] {
+        f.client.draft = text.into();
+        assert!(f.client.queue_current_draft());
+    }
+    let mut body = snapshot();
+    body["running"] = json!(true);
+    f.result(&mut s, &rpc, body).await;
+    let mut ids = std::collections::HashSet::new();
+    for text in ["first", "second"] {
+        let rpc = until(&mut s, "prompt.submit").await;
+        assert_eq!(rpc["params"]["text"], text);
+        assert!(ids.insert(rpc["params"]["submission_id"].clone()));
+    }
+    let _barrier = f
+        .client
+        .rpc_result("session.info", json!({"session_id":"same"}));
+    until(&mut s, "session.info").await;
 }

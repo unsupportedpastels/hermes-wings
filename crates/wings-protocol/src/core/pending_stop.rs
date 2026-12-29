@@ -44,6 +44,10 @@ impl Tab {
 impl Client {
     pub fn stop(&mut self) {
         self.clear_held_enter();
+        if self.return_opening_input() {
+            self.unsent_rev += 1;
+            return;
+        }
         if !self.chat.busy && self.cancel_upload() {
             return;
         }

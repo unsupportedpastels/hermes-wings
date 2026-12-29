@@ -10,6 +10,47 @@ mod tests;
 /// `stop-turn.ts:198-200` when the turn stopped but its queue hold was not persisted.
 pub(in crate::core) const STOP_HOLD_NOT_STORED: &str = "Stopped, but the queue's pause could not be saved: restarting Hermes would run the queued messages.";
 
+impl Tab {
+    /// The local FIFO, not a remote turn, owns Stop before attachment.
+    pub fn waiting_for_attach(&self) -> bool {
+        self.queue.attaching.is_some()
+            && self
+                .queue
+                .entries
+                .iter()
+                .any(|e| self.queue.kept.opening.contains_key(&e.id))
+    }
+
+    pub(in crate::core) fn return_opening_input(&mut self) -> bool {
+        if self.queue.attaching.take().is_none() {
+            return false;
+        }
+        self.leave_queued_edit();
+        let mut returned = false;
+        for q in std::mem::take(&mut self.queue.entries) {
+            if self.queue.kept.opening.remove(&q.id).is_some() {
+                self.recover_failed_queue_submission(q.text, q.attachments, q.reply_to);
+                returned = true;
+            } else {
+                self.queue.entries.push(q);
+            }
+        }
+        returned
+    }
+}
+
+impl Client {
+    fn record_opening(&mut self, id: &str) {
+        let account = self.opening_identity();
+        let q = &mut self.queue;
+        q.kept
+            .opening
+            .retain(|k, _| q.entries.iter().any(|e| &e.id == k));
+        q.kept.opening.insert(id.to_owned(), account);
+        self.unsent_rev += 1;
+    }
+}
+
 impl Queue {
     pub(in crate::core) fn accepts_binding(&self, next: &Chat) -> bool {
         // `Chat::snapshot` already falls back to the runtime ID when the
@@ -195,6 +236,9 @@ impl Client {
             return self.promote_if_sent(sent);
         }
         let id = self.local_queue_id(&text, &attachments, reply_to.as_ref());
+        if self.queue.attaching.is_some() {
+            self.record_opening(&id);
+        }
         if self.queue.held.leaving {
             self.queue.held.mark_passed(&id, &text, &attachments);
         }
