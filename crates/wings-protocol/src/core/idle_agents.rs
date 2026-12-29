@@ -243,6 +243,10 @@ impl Client {
             && !self.protected(t)
     }
 
+    pub(super) fn using_voice(&self) -> bool {
+        self.idle.voice || self.wake.word.home() == Some(self.slot)
+    }
+
     /// Whether a voice call or a dictation runs in any window.
     pub fn note_voice(&mut self, active: bool) {
         self.idle.voice = active;

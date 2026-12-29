@@ -3,7 +3,7 @@
 use super::cache::{ReconnectTail, TranscriptVersion};
 use super::{History, Kind, Page, media};
 use crate::core::chat::{Chat, Row};
-use crate::core::{Client, Phase, Tab, field, reactions};
+use crate::core::{Action, Client, Phase, Tab, field, reactions};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -191,7 +191,11 @@ impl Tab {
 
 impl History {
     pub(in crate::core) fn note_resume_failure(&mut self, message: &str) {
-        self.resume_timed_out = message == crate::transport::RPC_TIMED_OUT;
+        self.resume_timed_out = !self.full_resume && message == crate::transport::RPC_TIMED_OUT;
+    }
+
+    pub(in crate::core) fn retrying_resume(&self) -> bool {
+        self.resume_timed_out && self.resume_retries < MAX_RESUME_RETRIES
     }
 
     pub(in crate::core) fn reset_resume_retries(&mut self) {
@@ -316,9 +320,8 @@ impl Client {
         for i in self.poll_tab_order() {
             let t = &self.tabs[i];
             let background = i != self.selected;
-            if !t.history.resume_timed_out
+            if !t.history.retrying_resume()
                 || !t.retry
-                || t.history.resume_retries >= MAX_RESUME_RETRIES
                 || t.chat.stored.is_empty()
                 || self.phase_for(t) != Phase::Online
                 || self.opening_tab(t.view_id)
@@ -336,10 +339,27 @@ impl Client {
                 if !background
                     && c.history.resume_retries == 1
                     && c.can_force_reconnect()
-                    && !c
-                        .tabs
-                        .iter()
-                        .any(|t| t.slot == c.slot && c.has_pending_mutation(t.slot, t.view_id))
+                    && !c.tabs.iter().any(|t| {
+                        t.slot == c.slot
+                            && (c.has_pending_mutation(t.slot, t.view_id)
+                                || (t.view_id != c.view_id
+                                    && (t.chat.busy || !t.chat.subscription.is_empty())))
+                    })
+                    && !c.using_voice()
+                    && c.remote_calls.is_empty()
+                    && !c.pending.values().any(|p| {
+                        matches!(
+                            p.action,
+                            Action::PreAttach { .. }
+                                | Action::AgentRpc(..)
+                                | Action::AgentRpcChecked(..)
+                                | Action::RpcResult(..)
+                                | Action::Group(..)
+                                | Action::Create
+                                | Action::Resume
+                                | Action::Resend(_)
+                        )
+                    })
                 {
                     c.retry = false;
                     c.reset_error();

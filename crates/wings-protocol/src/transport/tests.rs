@@ -777,7 +777,7 @@ fn only_self_recovering_resume_reads_use_the_short_deadline() {
             180,
         ),
         (4, "session.resume", json!({}), 180),
-        (5, "session.resume", full, 25),
+        (5, "session.resume", full, 180),
         (6, "session.resume", paged, 25),
     ] {
         let before = Instant::now();

@@ -168,3 +168,48 @@ async fn chat_open_missing_saved_chat_keeps_input_bound_for_retry() {
     let _barrier = f.client.rpc_result("session.list", json!({}));
     until(&mut socket, "session.list").await;
 }
+
+#[tokio::test]
+async fn chat_open_timeout_keeps_streaming_neighbor_on_its_socket() {
+    let (mut f, mut s) = start().await;
+    f.client.open_session_in_place("same");
+    let first = until(&mut s, "session.resume").await;
+    let mut live = snapshot();
+    live["running"] = json!(true);
+    f.result(&mut s, &first, live).await;
+    f.emit(&mut s, 1, "message.delta", json!({"text":"first"}))
+        .await;
+    let owner = f.client.view_id;
+    f.client.open_session("other");
+    let resume = until(&mut s, "session.resume").await;
+    f.emit(&mut s, 2, "message.delta", json!({"text":" second"}))
+        .await;
+    f.client.event(Event::Result {
+        id: resume["id"].as_u64().unwrap(),
+        result: Err(crate::transport::RPC_TIMED_OUT.into()),
+    });
+    f.client.poll_history(|| {});
+    assert_eq!(f.client.phase, Phase::Online);
+    let retry = until(&mut s, "session.resume").await;
+    assert_eq!(retry["params"]["session_id"], "other");
+    f.emit(&mut s, 3, "message.delta", json!({"text":" third"}))
+        .await;
+    let tab = &f.client.tabs[f.client.index_of(owner).unwrap()];
+    assert!(tab.rows().iter().any(|r| r.text == "first second third"));
+}
+
+#[tokio::test]
+async fn chat_open_gateway_full_timeout_waits_for_explicit_retry() {
+    let (mut f, mut s) = start().await;
+    f.client.reader.modern = false;
+    f.client.open_session_in_place("same");
+    let rpc = until(&mut s, "session.resume").await;
+    assert_eq!(rpc["params"]["display_projection"], true);
+    f.client.event(Event::Result {
+        id: rpc["id"].as_u64().unwrap(),
+        result: Err(crate::transport::RPC_TIMED_OUT.into()),
+    });
+    f.client.poll_history(|| {});
+    assert!(f.client.retry && !f.client.opening());
+    assert_eq!(f.client.phase, Phase::Online);
+}

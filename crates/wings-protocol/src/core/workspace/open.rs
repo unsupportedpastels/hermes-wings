@@ -246,7 +246,8 @@ impl Client {
             self.chat.timeline_revision = self.chat.timeline_revision.wrapping_add(1);
         }
         let mut params = json!({"session_id":self.chat.stored,"source":"desktop"});
-        if self.request_paging() {
+        self.history.full_resume = !self.request_paging();
+        if !self.history.full_resume {
             params["omit_messages"] = json!(true);
         } else {
             params["display_projection"] = json!(true);

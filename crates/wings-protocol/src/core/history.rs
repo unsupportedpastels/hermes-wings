@@ -156,6 +156,7 @@ pub struct History {
     newest_row: Option<u64>,
     /// Stored messages by the chat's list row, read before the early tail was asked for.
     listed: Option<u64>,
+    pub(super) full_resume: bool,
     resume_timed_out: bool,
     resume_retries: u8,
     pub(super) message_count: Option<u64>,
