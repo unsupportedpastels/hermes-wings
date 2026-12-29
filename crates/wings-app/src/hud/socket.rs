@@ -27,11 +27,12 @@ use wings_protocol::{
     core::{Attachment, Phase},
 };
 
-type Calls = Arc<Mutex<Vec<(usize, Value)>>>;
-struct Gateway {
-    url: String,
+pub(super) type Calls = Arc<Mutex<Vec<(usize, Value)>>>;
+pub(super) struct Gateway {
+    pub(super) url: String,
     seen: Calls,
     stop: Arc<AtomicBool>,
+    open: Arc<Mutex<Vec<crate::tests::TestPeer>>>,
 }
 impl Drop for Gateway {
     fn drop(&mut self) {
@@ -39,13 +40,15 @@ impl Drop for Gateway {
     }
 }
 impl Gateway {
-    fn start() -> Self {
+    pub(super) fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         listener.set_nonblocking(true).unwrap();
         let seen = Calls::default();
         let stop = Arc::new(AtomicBool::new(false));
         let (calls, done) = (seen.clone(), stop.clone());
+        let open = Arc::new(Mutex::new(Vec::new()));
+        let streams = open.clone();
         thread::spawn(move || {
             let mut slot = 0;
             while !done.load(Ordering::Acquire) {
@@ -57,14 +60,26 @@ impl Gateway {
                 stream
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
+                streams.lock().unwrap().push(stream.try_clone().unwrap());
                 let calls = calls.clone();
                 thread::spawn(move || serve(&mut stream, slot, calls));
                 slot += 1;
             }
         });
-        Self { url, seen, stop }
+        Self {
+            url,
+            seen,
+            stop,
+            open,
+        }
     }
-    fn calls(&self, method: &str) -> Vec<(usize, Value)> {
+    /// A short connection loss: every open socket ends, the server stays.
+    pub(super) fn cut(&self) {
+        for stream in self.open.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+    }
+    pub(super) fn calls(&self, method: &str) -> Vec<(usize, Value)> {
         self.seen
             .lock()
             .unwrap()
@@ -134,7 +149,11 @@ fn serve(s: &mut (impl Read + Write), slot: usize, seen: Calls) {
         }
     }
 }
-fn until(cx: &mut TestAppContext, label: &str, ok: impl Fn(&wings_protocol::core::Client) -> bool) {
+pub(super) fn until(
+    cx: &mut TestAppContext,
+    label: &str,
+    ok: impl Fn(&wings_protocol::core::Client) -> bool,
+) {
     let start = Instant::now();
     loop {
         cx.run_until_parked();
@@ -157,7 +176,7 @@ fn until(cx: &mut TestAppContext, label: &str, ok: impl Fn(&wings_protocol::core
     }
     cx.run_until_parked();
 }
-fn press(v: &mut V, spec: &str) {
+pub(super) fn press(v: &mut V, spec: &str) {
     let (id, os) = v.update(|w, cx| {
         w.activate_window();
         (w.window_handle(), cx.platform_info().os)
@@ -166,12 +185,12 @@ fn press(v: &mut V, spec: &str) {
     v.dispatch_keystroke(id, key);
     v.run_until_parked();
 }
-fn click(v: &mut V, id: &'static str) {
+pub(super) fn click(v: &mut V, id: &'static str) {
     let p = v.debug_bounds(id).expect(id).center();
     v.simulate_click(p, Modifiers::none());
     v.run_until_parked();
 }
-fn panel(cx: &mut TestAppContext) -> V {
+pub(super) fn panel(cx: &mut TestAppContext) -> V {
     let h = cx.update(|cx| cx.global::<Active>().hud);
     let mut v = V::from_window(h.into(), cx);
     v.update(|w, _| w.activate_window());

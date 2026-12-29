@@ -24,6 +24,9 @@ mod geometry;
 #[cfg(test)]
 #[path = "hud/socket.rs"]
 mod socket;
+#[cfg(test)]
+#[path = "hud/split.rs"]
+mod split;
 
 struct Active {
     owner: EntityId,
@@ -179,6 +182,7 @@ fn open(
                 grace: None,
                 held: false,
                 clip: Default::default(),
+                front: None,
             }
         })
     });
@@ -218,6 +222,12 @@ fn revealed(owner: WindowHandle<Ws>, id: EntityId, hud: WindowHandle<Hud>, cx: &
                     w.activate_window();
                     ws.focus_composer(w, cx);
                     crate::workspace::cached_panes::redraw_chat(ws, cx);
+                    if let Some(pane) = ws.front_pane(cx) {
+                        pane.update(cx, |chat, cx| {
+                            crate::workspace::cached_panes::redraw_chat(chat, cx);
+                            cx.notify();
+                        });
+                    }
                     cx.notify();
                 });
             });
@@ -252,6 +262,9 @@ struct Hud {
     grace: Option<Task<()>>,
     held: bool,
     clip: Rc<std::cell::Cell<Option<u16>>>,
+    /// The split pane on show. It is a view of its own, so the owner's
+    /// notifications do not cover it.
+    front: Option<(EntityId, Subscription)>,
 }
 impl Drop for Hud {
     fn drop(&mut self) {
@@ -263,6 +276,21 @@ impl Drop for Hud {
     }
 }
 impl Hud {
+    /// Another pane came to the front behind the panel: draw and type there.
+    fn follow(&mut self, w: &Window, cx: &mut Context<Self>) -> Option<Entity<Ws>> {
+        let front = self.owner.read(cx).front_pane(cx);
+        let id = front.as_ref().map(Entity::entity_id);
+        if self.front.as_ref().map(|(id, _)| *id) != id {
+            self.front = front
+                .as_ref()
+                .map(|p| (p.entity_id(), cx.observe(p, |_, _, cx| cx.notify())));
+            let owner = self.owner.clone();
+            w.defer(cx, move |w, cx| {
+                owner.update(cx, |ws, cx| ws.focus_composer(w, cx));
+            });
+        }
+        front
+    }
     fn hold(&mut self, cx: &mut Context<Self>) {
         self.grace = Some(cx.spawn(async |hud, cx| {
             cx.background_executor()
@@ -395,8 +423,9 @@ impl Hud {
 }
 impl Render for Hud {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ws = self.owner.read(cx);
-        let theme = ws.theme;
+        let front = self.follow(w, cx);
+        let theme = self.owner.read(cx).theme;
+        let ws = front.as_ref().unwrap_or(&self.owner).read(cx);
         let held = ws.workspace.transcript.busy
             || ws.workspace.composer.busy
             || ws
