@@ -19,6 +19,7 @@ pub mod error_card_model;
 pub mod error_copy;
 mod fade_text;
 mod far_blocks;
+pub mod file_card;
 pub mod file_colors;
 pub mod file_markdown;
 pub mod find;

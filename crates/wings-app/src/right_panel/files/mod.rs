@@ -2,6 +2,7 @@
 //! the chat's workspace.
 
 pub(crate) mod api;
+pub(crate) mod card;
 pub(crate) mod doc;
 pub(crate) mod drag;
 pub(crate) mod edit;
@@ -151,6 +152,7 @@ impl FilesState {
 
 /// Prepares the tree for the shown chat; called for every frame the tool is in front.
 pub(super) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) {
+    card::retire(ws, cx);
     let scope = ws.browser_pane.tools.scope().cloned();
     let root = scope.as_ref().and_then(|c| c.cwd.clone());
     let root = root.unwrap_or_default();
@@ -612,45 +614,9 @@ fn trash_with<E: std::fmt::Display>(
     }
 }
 
-/// Saves a file from another machine to a location the user picks.
-pub(super) fn download(ws: &mut Ws, entry: &Entry, cx: &mut Cx<'_>) {
-    let path = entry.path.clone();
-    let name = entry.name.clone();
-    let sent = run_job(
-        ws,
-        cx,
-        move |t| api::download(t, &path, MAX_DOWNLOAD_BODY_BYTES),
-        move |ws, result, cx| match result {
-            Ok(bytes) => save_download(&name, bytes, cx),
-            Err(e) => warn(ws, s::FILE_MENU_DOWNLOAD_FAILED, Some(&e), cx),
-        },
-    );
-    if !sent {
-        warn(ws, s::FILE_MENU_DOWNLOAD_FAILED, None, cx);
-    }
-}
-
-fn save_download(name: &str, bytes: Vec<u8>, cx: &mut Cx<'_>) {
-    let (dir, _) = crate::live_bridge::parse_save_prompt_target(&serde_json::Value::Null);
-    let picked = cx.prompt_for_new_path(&dir, Some(name));
-    cx.spawn(async move |weak, cx| {
-        let Ok(Ok(Some(dest))) = picked.await else {
-            return;
-        };
-        let saved = run_off_thread("wings-save-download", move || {
-            std::fs::write(&dest, &bytes).map_err(|e| e.to_string())
-        })
-        .await
-        .unwrap_or_else(|| Err(String::new()));
-        let _ = weak.update(cx, |ws, cx| match saved {
-            Ok(()) => {
-                ws.push_toast(s::FILE_MENU_DOWNLOAD_SAVED, None, ToastTone::Success);
-                cx.notify();
-            }
-            Err(e) => warn(ws, s::FILE_MENU_DOWNLOAD_FAILED, Some(&e), cx),
-        });
-    })
-    .detach();
+/// Saves from the same gateway and with the same overwrite check as a delivered file.
+pub(super) fn download(ws: &mut Ws, entry: &Entry, window: &mut Window, cx: &mut Cx<'_>) {
+    card::save::from_panel(ws, entry, window, cx);
 }
 
 /// Starts editing the entry's name in its row.

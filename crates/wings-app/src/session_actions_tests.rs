@@ -166,7 +166,7 @@ fn focus_context_menu_overview_and_attachments(cx: &mut gpui::TestAppContext) {
             assert_eq!((ws.shell.active_nav, ws.browser_pane.mode), (nav, mode));
         }
         ws.handle_transcript_action_in(TA::OpenAttachment("f-1".into()), w, cx);
-        assert_eq!(ws.shell.active_nav, ND::Library);
+        assert_eq!(ws.shell.active_nav, ND::Chats);
     })
     .expect("verify actions");
 }

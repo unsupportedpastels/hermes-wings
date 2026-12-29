@@ -404,13 +404,15 @@ fn routing_always_external_explicit_external_and_guest_links(cx: &mut TestAppCon
         assert_eq!(ws.browser_pane.active_url(), "https://example.com/item");
         close_pane(ws, cx);
 
-        // session_actions::open_att routes http(s) into browser pane and keeps non-web on Library.
+        // session_actions::open_att routes http(s) into browser pane and leaves documents in Chats.
         ws.open_att("https://example.com/att".into(), Some(window), cx);
         assert_eq!(ws.browser_pane.mode, RightPaneMode::Browser);
         close_pane(ws, cx);
         ws.open_att("local-report.pdf".into(), Some(window), cx);
         assert_eq!(ws.browser_pane.mode, RightPaneMode::Closed);
-        assert_eq!(ws.shell.active_nav, NavDestination::Library);
+        assert_eq!(ws.shell.active_nav, NavDestination::Chats);
+        // Establish the secondary guest explicitly. Opening an attachment no longer mounts it.
+        ws.navigate_to(NavDestination::Library, std::time::Instant::now(), window, cx);
         ws.navigate_to(NavDestination::Chats, std::time::Instant::now(), window, cx);
 
         // Guest openExternal on Chats opens in browser pane; embed origin is blocked.

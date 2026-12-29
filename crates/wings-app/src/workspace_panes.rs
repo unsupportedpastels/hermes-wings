@@ -173,20 +173,25 @@ pub(crate) fn build_transcript(
         .selection
         .set_link_menu_caps(link_menu_caps(ws));
     crate::workspace_actions::reply_glue::prepare_message_tops_for_render(ws);
-    let transcript = wings_transcript::reply_header::with_transcript_message_tops(
-        &ws.workspace.transcript.message_tops,
-        &ws.workspace.transcript.messages,
+    let transcript = wings_transcript::file_card::with_cards(
+        crate::right_panel::files::card::renderer(cx),
         || {
-            if ws.is_live_mode() {
-                crate::live_client::media_fetch::viewport::prepare_build(ws);
-                wings_transcript::image_slots::with_image_slot_context(
-                    &ws.live.media_viewport.tracker,
-                    &ws.transcript_scroll,
-                    || clarify::render_transcript(ws, theme, cb),
-                )
-            } else {
-                clarify::render_transcript(ws, theme, cb)
-            }
+            wings_transcript::reply_header::with_transcript_message_tops(
+                &ws.workspace.transcript.message_tops,
+                &ws.workspace.transcript.messages,
+                || {
+                    if ws.is_live_mode() {
+                        crate::live_client::media_fetch::viewport::prepare_build(ws);
+                        wings_transcript::image_slots::with_image_slot_context(
+                            &ws.live.media_viewport.tracker,
+                            &ws.transcript_scroll,
+                            || clarify::render_transcript(ws, theme, cb),
+                        )
+                    } else {
+                        clarify::render_transcript(ws, theme, cb)
+                    }
+                },
+            )
         },
     );
     owner.track(transcript)

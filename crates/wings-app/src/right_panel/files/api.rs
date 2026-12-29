@@ -85,6 +85,9 @@ fn query(target: &RestTarget, pairs: &[(&str, &str)]) -> Option<String> {
     if let Some(profile) = target.profile.as_deref() {
         parts.push(format!("profile={}", percent_encode(profile)));
     }
+    if let Some(sid) = target.session_id.as_deref() {
+        parts.push(format!("session_id={}", percent_encode(sid)));
+    }
     Some(parts.join("&"))
 }
 
@@ -531,7 +534,7 @@ pub(crate) fn rename(target: &RestTarget, path: &str, name: &str) -> Result<Stri
 pub(crate) fn download(target: &RestTarget, path: &str, max: usize) -> Result<Vec<u8>, String> {
     let params = FileFetchParams {
         path,
-        session_id: None,
+        session_id: target.session_id.as_deref(),
         ticket: None,
         range: None,
         max_bytes: max,

@@ -164,10 +164,10 @@ fn open_attachment_routes_images_tool_images_files_and_urls(cx: &mut gpui::TestA
         assert_eq!(ws.shell.active_nav, NavDestination::Chats);
         assert_eq!(ws.browser_pane.mode, RightPaneMode::Browser);
 
-        // 5. Non-image attachment still navigates to Library.
+        // 5. A document also keeps the current chat on screen.
         ws.handle_transcript_action_in(TranscriptAction::OpenAttachment("f-1".into()), w, cx);
         assert!(ws.image_lightbox.open.is_none());
-        assert_eq!(ws.shell.active_nav, NavDestination::Library);
+        assert_eq!(ws.shell.active_nav, NavDestination::Chats);
         assert_eq!(
             ws.workspace.active_session_id.as_deref(),
             Some(sid.as_str())

@@ -98,7 +98,7 @@ fn run(ws: &mut Ws, item: Item, window: &mut Window, cx: &mut Cx<'_>) {
         Item::Reveal => files::reveal(ws, &entry, cx),
         Item::CopyPath => files::copy_text(ws, entry.path, cx),
         Item::CopyRelativePath => files::copy_text(ws, change.path, cx),
-        Item::Download => files::download(ws, &entry, cx),
+        Item::Download => files::download(ws, &entry, window, cx),
     }
 }
 

@@ -7,6 +7,7 @@ use super::*;
 mod choosing_folders;
 mod editing;
 mod exporting;
+mod filecard;
 mod finding;
 mod markdown;
 mod menukeys;

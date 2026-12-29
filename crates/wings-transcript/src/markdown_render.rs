@@ -1,6 +1,4 @@
 //! GPUI renderer for parsed markdown blocks produced by [`crate::markdown`].
-//!
-//! Spacing, radii, and fills match `519585b` `thread/redesign.css`.
 
 use std::rc::Rc;
 use wings_ui::scale::{chat, chat_px, px};
@@ -548,7 +546,9 @@ pub(crate) fn render_inlines(
     handler: &ActionHandler,
     bounds_sink: Option<&ChipBoundsMap>,
 ) -> Div {
-    inline_flow::render_planned_inlines(inlines, id_prefix, state, theme, handler, bounds_sink)
+    crate::file_card::paragraph(inlines, id_prefix, theme, |xs, id| {
+        inline_flow::render_planned_inlines(xs, id, state, theme, handler, bounds_sink)
+    })
 }
 
 /// Shared click handler for all split tokens of one validated HTTP(S) link.

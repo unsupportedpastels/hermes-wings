@@ -77,6 +77,7 @@ pub(crate) struct RestTarget {
     pub(crate) profile: Option<String>,
     pub(crate) connection_id: Option<String>,
     pub(crate) connection_generation: u64,
+    pub(crate) session_id: Option<String>,
     captured_profile: String,
     captured_active: Option<String>,
 }
@@ -94,6 +95,7 @@ impl RestTarget {
             connection_generation: g,
             captured_profile,
             captured_active: None,
+            session_id: None,
         })
     }
     /// Captures the connected live gateway. `None` inherits `ws.workspace` fields; `Some("")` clears.

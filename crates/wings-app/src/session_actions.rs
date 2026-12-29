@@ -156,10 +156,9 @@ impl WingsWorkspace {
                 || image_lightbox::try_open(self, s, w.as_deref_mut(), cx))
         {
         } else if let Some(win) = w.filter(|_| !s.is_empty()) {
-            self.navigate_to(NavDestination::Library, Instant::now(), win, cx);
+            crate::right_panel::files::card::open_attachment(self, id, win, cx);
         } else if !s.is_empty() {
-            let m = Some(format!("Open Library to view {s}."));
-            self.toast("Attachment", m, Tone::Neutral, cx);
+            self.toast(s::PREVIEW_UNAVAILABLE, None, Tone::Warning, cx);
         }
     }
     pub(crate) fn open_composer_settings(&mut self, a: Ca, w: Option<&mut Window>, cx: &mut C<'_>) {

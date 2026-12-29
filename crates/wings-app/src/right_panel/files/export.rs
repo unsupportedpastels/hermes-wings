@@ -340,7 +340,7 @@ pub(crate) fn run_command(ws: &mut Ws, command: &str, window: &mut Window, cx: &
     };
     match verb {
         "reveal" => reveal(ws, &entry, cx),
-        "download" => download(ws, &entry, cx),
+        "download" => download(ws, &entry, window, cx),
         "open" => {
             super::super::open(ws, super::super::Tool::Files, window, cx);
             open_preview(ws, entry, cx);

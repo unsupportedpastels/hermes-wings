@@ -45,6 +45,7 @@ pub(super) enum Content {
 /// The previewed file.
 pub(in super::super) struct Shown {
     pub(super) entry: Entry,
+    pub(super) delivery: Option<super::card::Target>,
     pub(super) content: Content,
     /// Attached to the message being written, so the workspace does not have it.
     pub(super) draft: bool,
@@ -142,6 +143,7 @@ pub(super) fn show(ws: &mut Ws, entry: Entry, cx: &mut Cx<'_>) {
     let anyway_focus = cx.focus_handle().tab_index(0).tab_stop(true);
     state(ws).files.preview = Some(Shown {
         entry,
+        delivery: None,
         content: Content::Loading,
         draft: false,
         anyway: false,
@@ -165,6 +167,7 @@ fn show_static(ws: &mut Ws, entry: Entry, content: Content, draft: bool, cx: &mu
     state(ws).files.selected = Some(entry.path.clone());
     state(ws).files.preview = Some(Shown {
         entry,
+        delivery: None,
         content,
         draft,
         anyway: false,
@@ -317,6 +320,7 @@ fn fetch(ws: &mut Ws, cx: &mut Cx<'_>) {
     let Some(shown) = state(ws).files.preview.as_ref().filter(|p| !p.draft) else {
         return;
     };
+    let request = shown.anyway_focus.clone();
     let (path, anyway) = (shown.entry.path.clone(), shown.anyway);
     let wanted = path.clone();
     let sent = run_job(
@@ -324,7 +328,9 @@ fn fetch(ws: &mut Ws, cx: &mut Cx<'_>) {
         cx,
         move |t| api::preview(t, &wanted, anyway),
         move |ws, read, cx| {
+            super::card::retire(ws, cx);
             if let Some(shown) = state(ws).files.preview.as_mut()
+                && shown.anyway_focus == request
                 && shown.entry.path == path
                 && shown.anyway == anyway
             {
@@ -378,7 +384,7 @@ pub(super) fn render(ws: &Ws, shown: &Shown, theme: &Theme, cx: &Cx<'_>) -> Div 
             "file-preview-download",
             Icon::Updates,
             s::FILE_MENU_DOWNLOAD,
-            |ws, e, _, cx| download(ws, e, cx),
+            download,
         )
     };
     let back = action_button(
@@ -446,6 +452,14 @@ fn render_content(ws: &Ws, shown: &Shown, theme: &Theme, cx: &Cx<'_>) -> AnyElem
                 label: s::PREVIEW_PREVIEW_ANYWAY,
                 focus: Some(&shown.anyway_focus),
                 run: show_anyway,
+            });
+            let action = action.or_else(|| {
+                (shown.delivery.is_some() && *warning).then_some(NoticeAction {
+                    id: "file-preview-retry",
+                    label: s::RIGHT_SIDEBAR_TRY_AGAIN,
+                    focus: None,
+                    run: fetch_again,
+                })
             });
             let body = body.clone().map(Into::into);
             notice::render(title, body, tone, action, theme, cx).into_any_element()

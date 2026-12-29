@@ -97,7 +97,7 @@ impl Layout {
 }
 
 /// The chat a tool works for: which gateway, profile, and folder its requests belong to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Scope {
     generation: u64,
     connection: String,
@@ -106,30 +106,65 @@ pub(crate) struct Scope {
     /// The chat has been saved by the gateway, so its tabs are worth remembering.
     saved: bool,
     tab: Option<String>,
+    view: Option<(u64, u64)>,
+    session_id: Option<String>,
+    local: bool,
     pub(crate) cwd: Option<String>,
 }
 
 impl Scope {
-    fn capture(ws: &Ws, cx: &Cx<'_>) -> Self {
+    fn capture(ws: &Ws, cx: &App) -> Self {
         let tab = ws.shell.active_tab().map(|t| t.id.clone());
         let session = ws.workspace.active_session_id.clone();
         let id = session.clone().or_else(|| tab.clone()).unwrap_or_default();
-        let mut found = otg::resolve_session_terminal_target(ws, &id, cx);
-        // A stored ID can occur under several agents. Prefer the displayed
-        // view over a sidebar or project-cache hit for another agent.
-        if let Some((view, _, _)) = ws.live.last_timeline_rev
+        // Only a projected timeline owns file requests. A draft editor can still
+        // point to the initial empty tab before the first projection.
+        let view = ws.live.last_timeline_rev.map(|rev| rev.0);
+        if let Some(vid) = view
             && let Some(client) = cx.try_global::<crate::globals::ProtocolClientGlobal>()
-            && let Some(shown) = client
-                .0
-                .tabs
-                .iter()
-                .find(|t| t.view_id == view && (t.chat.stored == id || t.chat.id == id))
+            && let Some(owner) = client.0.tabs.iter().find(|t| {
+                // Equal IDs can occur under several agents. A saved chat uses this view
+                // only when it is the view's own; otherwise no account is assumed.
+                t.view_id == vid
+                    && session
+                        .as_deref()
+                        .is_none_or(|id| t.chat.stored == id || t.chat.id == id)
+            })
         {
-            found.profile = Some(shown.profile.clone());
-            found.cwd = shown.chat.cwd.clone();
+            let chat = &owner.chat;
+            let session_id = [&chat.stored, &chat.id]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .cloned();
+            let cwd = client.0.tab_folder(owner);
+            return Self {
+                generation: ws.live.connection_generation,
+                connection: ws.workspace.connection_id.clone(),
+                profile: crate::workspace_mutations::norm_profile(&owner.profile).to_owned(),
+                chat: id,
+                saved: session.is_some(),
+                tab,
+                view: Some((vid, owner.binding)),
+                session_id,
+                cwd,
+                local: !wings_protocol::remote_owner::is_remote(&owner.profile)
+                    && otg::is_local_connection(ws)
+                    && client.0.gateway_url_for(owner).is_some_and(|url| {
+                        ws.secondary
+                            .upstream()
+                            .active_connection()
+                            .is_some_and(|a| a.url == url)
+                    }),
+            };
         }
+        let found = otg::resolve_session_terminal_target(ws, &id, cx);
         // A chat owned by another machine has no folder the connected gateway could serve.
-        let foreign = otg::is_remote_session(&ws.workspace.sidebar, &id);
+        let foreign = view.is_some()
+            || otg::is_remote_session(&ws.workspace.sidebar, &id)
+            || found
+                .profile
+                .as_deref()
+                .is_some_and(wings_protocol::remote_owner::is_remote);
         let cwd = found.cwd.or_else(|| ws.shell.status_bar.cwd.clone());
         Self {
             generation: ws.live.connection_generation,
@@ -137,9 +172,42 @@ impl Scope {
             profile: found.profile.unwrap_or_default(),
             chat: id,
             saved: session.is_some(),
+            view: view.map(|v| (v, 0)),
+            session_id: session,
+            local: !foreign && otg::is_local_connection(ws),
             tab,
             cwd: cwd.filter(|c| !foreign && !c.trim().is_empty()),
         }
+    }
+
+    /// A projected chat is tied to its own socket, including a parked agent. If that
+    /// socket disappeared, never substitute the window's currently selected account.
+    fn target(&self, ws: &Ws, cx: &App) -> Option<RestTarget> {
+        if ws.is_stale_conn(self.generation) {
+            return None;
+        }
+        let mut target = if let Some((view, binding)) = self.view {
+            let client = &cx.try_global::<crate::globals::ProtocolClientGlobal>()?.0;
+            let tab = client
+                .tabs
+                .iter()
+                .find(|t| t.view_id == view && t.binding == binding)?;
+            if crate::workspace_mutations::norm_profile(&tab.profile) != self.profile {
+                return None;
+            }
+            let mut conn = client.rest_account_for_view(Some(view))?;
+            let wire = wings_protocol::remote_owner::wire_profile(&self.profile);
+            conn.profile = wire.to_owned();
+            let http = wings_protocol::http_proxy::HttpProxyClient::new(conn).ok()?;
+            RestTarget::new(http, Some(wire), Some(&self.connection), self.generation).ok()?
+        } else {
+            if otg::is_remote_session(&ws.workspace.sidebar, &self.chat) {
+                return None;
+            }
+            RestTarget::capture(ws, Some(&self.profile), None).ok()??
+        };
+        target.session_id = self.session_id.clone();
+        Some(target)
     }
 
     /// Cheap check that the window still shows this chat.
@@ -589,7 +657,7 @@ fn run_owned_job<T: Send + 'static>(
     let Some(scope) = ws.browser_pane.tools.scope.clone() else {
         return false;
     };
-    let Ok(Some(target)) = RestTarget::capture(ws, Some(&scope.profile), None) else {
+    let Some(target) = scope.target(ws, cx) else {
         return false;
     };
     let Ok(reply) = target.clone().spawn_blocking("wings-tool-panel", job) else {
@@ -605,7 +673,10 @@ fn run_owned_job<T: Send + 'static>(
                 .tools
                 .scope()
                 .is_some_and(|now| owns(&scope, now))
-                && !target.is_stale(ws)
+                && owns(&scope, &Scope::capture(ws, cx))
+                && scope.target(ws, cx).is_some_and(|now| {
+                    now.client.connection().url == target.client.connection().url
+                })
             {
                 done(ws, out, cx);
                 cx.notify();
@@ -625,7 +696,7 @@ pub(crate) fn warn(ws: &mut Ws, title: &'static str, detail: Option<&str>, cx: &
 
 /// Returns `true` when the workspace folder is on this computer.
 pub(crate) fn is_local(ws: &Ws) -> bool {
-    otg::is_local_connection(ws)
+    otg::is_local_connection(ws) && ws.browser_pane.tools.scope().is_none_or(|s| s.local)
 }
 
 #[cfg(test)]

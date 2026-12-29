@@ -1,8 +1,4 @@
-//! Inline raster image thumbnail rendering for transcript attachment strips. Mirrors `519585b` `directive-content.tsx` (`aui_embedded-images`, `aui_directive-image`,
-//! `aui_embedded-image`: `max-h-48 max-w-full rounded-lg border object-contain`) and
-//! `thread/redesign.css:663-675` (user attachment strip right-aligned to the bubble edge).
-//!
-//! Strips without a cached image are drawn by [`render_attachments_strip`].
+//! Message attachment strips with inline raster thumbnails.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -471,6 +467,7 @@ fn render_attachments_strip_with_images_bounded(
     attachments: &[MessageAttachment],
     images: &HashMap<String, AttachmentImage>,
     max_outer_width: f32,
+    delivered: bool,
     theme: &Theme,
     handler: &ActionHandler,
 ) -> Div {
@@ -491,6 +488,10 @@ fn render_attachments_strip_with_images_bounded(
         .debug_selector(|| "transcript-attachments".to_owned());
 
     for (idx, att) in attachments.iter().enumerate() {
+        if delivered && let Some(card) = crate::file_card::attachment(id_prefix, idx, att, theme) {
+            strip = strip.child(card);
+            continue;
+        }
         let child = crate::image_slots::render_strip_item(
             (id_prefix, idx, max_outer_width, gap),
             att,
@@ -503,8 +504,6 @@ fn render_attachments_strip_with_images_bounded(
     strip
 }
 
-/// Renders an attachment strip, upgrading `is_image` items with cached raster bytes in
-/// `images` (keyed by `att.id`, falling back to `att.label`) into inline thumbnails.
 pub(crate) fn render_attachments_strip_with_images(
     id_prefix: &str,
     attachments: &[MessageAttachment],
@@ -518,6 +517,7 @@ pub(crate) fn render_attachments_strip_with_images(
         attachments,
         images,
         max_width,
+        true,
         theme,
         handler,
     )
@@ -538,6 +538,7 @@ pub(crate) fn render_user_attachments_slot(
         attachments,
         images,
         super::USER_BUBBLE_MAX_WIDTH,
+        false,
         theme,
         handler,
     )

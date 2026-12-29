@@ -415,8 +415,7 @@ fn capture_window_metrics(ws: &mut Ws, window: &Window) {
 /// Opens the image lightbox when `id` resolves to a cached raster image or an
 /// `is_image` message attachment in the active transcript.
 ///
-/// Returns `true` when `id` was handled as an image (so callers skip navigating
-/// to `NavDestination::Library`), and `false` for non-image attachments.
+/// Returns `true` when `id` was handled as an image rather than a document.
 pub(crate) fn try_open(
     ws: &mut Ws,
     id: &str,

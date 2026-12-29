@@ -215,7 +215,9 @@ fn open_preview(ws: &mut Ws, id: &str, in_app: bool, window: Option<&mut Window>
         return;
     };
     let target = preview.target.clone();
-    if in_app {
+    if wings_transcript::file_card::file_link(&target) {
+        ws.open_att(target, window, cx);
+    } else if in_app {
         browser_pane::open_link(ws, &target, window, cx);
     } else {
         browser_pane::open_external(ws, &target, cx);

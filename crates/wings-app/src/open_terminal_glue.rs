@@ -141,7 +141,7 @@ pub(crate) fn refresh_menu_capability(ws: &mut WingsWorkspace, session_id: &str)
 pub(crate) fn resolve_session_terminal_target(
     ws: &WingsWorkspace,
     session_id: &str,
-    cx: &Context<WingsWorkspace>,
+    cx: &gpui::App,
 ) -> OpenInTerminalRequest {
     let mut cwd: Option<String> = None;
     let mut profile: Option<String> = None;

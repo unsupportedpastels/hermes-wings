@@ -100,7 +100,7 @@ pub(super) fn run(ws: &mut Ws, item: Item, window: &mut Window, cx: &mut Cx<'_>)
         Item::Attach => attach(ws, &entry, window, cx),
         Item::CopyPath => copy_path(ws, &entry, false, cx),
         Item::CopyRelativePath => copy_path(ws, &entry, true, cx),
-        Item::Download => download(ws, &entry, cx),
+        Item::Download => download(ws, &entry, window, cx),
         Item::Rename => begin_rename(ws, entry, window, cx),
         Item::Delete => confirm::ask(ws, Action::TrashFile(entry), window, cx),
     }
