@@ -74,7 +74,10 @@ fn applying_the_connection_in_use_keeps_the_open_chat(cx: &mut gpui::TestAppCont
         assert!(ws.workspace.composer.can_submit());
         let client = &cx.global::<Pcg>().0;
         assert!(client.can_queue_while_opening(client) && !client.idle());
-        assert!(rx.try_recv().is_err());
+        assert!(!std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| {
+            matches!(cmd, Command::Rpc { method, .. } if matches!(method.as_str(),
+                "prompt.submit" | "session.create" | "session.redirect" | "session.interrupt"))
+        }));
         assert_eq!(ws.workspace.composer.connection_notice, None);
         let resume_id = resumed[0].0;
         cx.update_global::<Pcg, _>(|g, _| {

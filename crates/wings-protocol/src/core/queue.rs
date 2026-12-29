@@ -147,12 +147,10 @@ pub struct Queue {
     pub(super) lost_steers: Vec<lost_steer::LostSteer>,
     /// Kept texts of messages that may have arrived.
     pub(in crate::core) kept: delivery::Kept,
-    /// Messages waiting for plugins.
     pub held: send_gate::Held,
     /// Retry counter and held Enter for unread `busy_input_mode`.
     pub(in crate::core) busy_mode: busy_mode::TabState,
-    /// Running admission ID captured before upload for local queued entries that
-    /// should interrupt that turn once flushed to a canonical queue.
+    /// Admission to interrupt on canonical flush, captured before upload.
     pub(super) interrupt_targets: HashMap<String, String>,
 }
 
