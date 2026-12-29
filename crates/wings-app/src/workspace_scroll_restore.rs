@@ -46,6 +46,23 @@ struct Restore {
     apply_now: bool,
 }
 
+/// A hidden split tab keeps only its last reading anchor, not an offscreen
+/// transcript, editor or any input handlers. Recheck the session on restore.
+pub(crate) struct Bookmark(String, ReadingPosition);
+impl Bookmark {
+    pub(crate) fn capture(ws: &WingsWorkspace) -> Option<Self> {
+        let key = active_session_key(ws)?;
+        let reading = &ws.transcript_follow.reading;
+        let (_, pin) = reading.saved.iter().find(|(k, _)| k == &key)?;
+        Some(Self(key, pin.clone()))
+    }
+    pub(crate) fn apply(self, ws: &mut WingsWorkspace) {
+        if active_session_key(ws).as_ref() == Some(&self.0) {
+            ws.transcript_follow.reading.save(&self.0, self.1);
+        }
+    }
+}
+
 /// Saved positions and the restore in progress.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ReadingPositions {

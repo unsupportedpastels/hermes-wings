@@ -22,6 +22,7 @@ mod page;
 mod quote;
 #[path = "workspace_scroll_restore.rs"]
 mod restore;
+pub(crate) use restore::Bookmark;
 #[path = "timeline_glue.rs"]
 pub(crate) mod timeline_glue;
 #[path = "window_scroll_glue.rs"]

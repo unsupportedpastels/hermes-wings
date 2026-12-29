@@ -536,3 +536,62 @@ fn review_from_a_pane_opens_the_window_panel_not_a_hidden_copy(cx: &mut TestAppC
         .unwrap();
     chat.read_with(cx, |ws, _| assert_eq!(ws.browser_pane.tools.front(), None));
 }
+
+#[gpui::test]
+fn stacking_a_tab_and_switching_back_preserves_its_reading_place(cx: &mut TestAppContext) {
+    use gpui::{VisualTestContext, point, px};
+    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
+    let window = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "split-reading", vec![window], true);
+    let win = rig.main;
+    cx.update_global::<Pcg,_>(|g,_|{
+        while let Ok(cmd)=rig.wire.try_recv(){
+            if let Command::Rpc{id,method,params,..}=cmd && method=="session.resume"{
+                let key=params["session_id"].as_str().unwrap();
+                let rows=(0..80).map(|i|json!({"role":if i%2==0{"user"}else{"assistant"},"content":format!("Message {i} in {key}. This is a paragraph for testing scroll position.")})).collect::<Vec<_>>();
+                g.0.event(Event::Result{id,result:Ok(json!({"session_id":format!("rt:{key}"),"stored_session_id":key,"messages":rows}))});
+            }
+        }
+    });
+    sync(cx, win);
+    let mut v = VisualTestContext::from_window(win.into(), cx);
+    let settle = |v: &mut VisualTestContext| {
+        for _ in 0..5 {
+            v.update(|w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx);
+            });
+            v.run_until_parked();
+        }
+    };
+    settle(&mut v);
+    let get = |cx: &TestAppContext| {
+        win.read_with(cx, |ws, cx| ws.front_pane(cx).unwrap())
+            .unwrap()
+    };
+    let b = get(cx);
+    b.update(cx, |ws, cx| {
+        let max = ws.transcript_scroll.max_offset().y;
+        assert!(max > px(1200.), "{max:?}");
+        ws.transcript_scroll
+            .set_offset(point(px(0.), -max + px(800.)));
+        cx.notify();
+    });
+    settle(&mut v);
+    let y = b.read_with(cx, |ws, _| {
+        let scroll = &ws.transcript_scroll;
+        let y = scroll.offset().y;
+        assert!(y + scroll.max_offset().y > px(500.));
+        y
+    });
+    drop(b);
+    act(cx, win, Act::SelectTab("c".into()));
+    settle(&mut v);
+    act(cx, win, Act::SelectTab("b".into()));
+    settle(&mut v);
+    let restored = get(cx).read_with(cx, |ws, _| ws.transcript_scroll.offset().y);
+    assert!(
+        (f32::from(restored) - f32::from(y)).abs() < 2.,
+        "position {y:?} became {restored:?}"
+    );
+}

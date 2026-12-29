@@ -69,6 +69,7 @@ pub(crate) struct Host {
     area: SplitArea,
     zones: wings_shell::tab_drag::Zones,
     slots: HashMap<u64, Slot>,
+    reading: HashMap<u64, workspace_scroll::Bookmark>,
     focus: std::cell::OnceCell<FocusHandle>,
 }
 struct Slot {
@@ -279,8 +280,20 @@ impl Host {
             .into_iter()
             .filter_map(|s| s.parse::<u64>().ok())
             .collect();
-        self.slots
-            .retain(|v, s| ids.contains(v) && s.owner.current(root.live.connection_generation, cx));
+        self.slots.retain(|v, s| {
+            if !s.owner.current(root.live.connection_generation, cx) {
+                return false;
+            }
+            if ids.contains(v) {
+                return true;
+            }
+            if let Some(mark) = workspace_scroll::Bookmark::capture(s.chat.read(cx)) {
+                self.reading.insert(*v, mark);
+            }
+            false
+        });
+        self.reading
+            .retain(|v, _| root.live.tab_view_ids.values().any(|open| open == v));
         for view in ids {
             if !root.live.tab_view_ids.values().any(|id| *id == view) {
                 continue;
@@ -320,10 +333,14 @@ impl Host {
             ) else {
                 continue;
             };
-            self.slots
+            let slot = self
+                .slots
                 .entry(view)
-                .or_insert_with(|| Slot::new(root, owner, cx))
-                .sync(root, cx);
+                .or_insert_with(|| Slot::new(root, owner, cx));
+            slot.sync(root, cx);
+            if let Some(mark) = self.reading.remove(&view) {
+                slot.chat.update(cx, |ws, _| mark.apply(ws));
+            }
         }
     }
 }
