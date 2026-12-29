@@ -19,6 +19,9 @@ pub const CHROME_HIDING_CSS: &str = "\
 --window-native-start:0px!important;--window-native-top:0px!important;--window-controls-right:0px!important;\
 --sessions-pane-width:0px!important;--sessions-pane-min-width:0px!important;--sessions-pane-max-width:0px!important;\
 }\
+/* The Settings command dialog sits above ordinary menus. Its edit menu is portaled to body. */\
+body:has(>[role=dialog] [cmdk-root])>[data-radix-popper-content-wrapper]:has(>[data-radix-menu-content]){\
+z-index:calc(var(--z-over-modal-content,210) + 1)!important;}\
 :root:root[data-shell=\"portal\"]{\
 --portal-panel-width:var(--portal-sidebar-width,21.25rem);\
 --portal-sheet-width:min(21.25rem,calc((100vw - 3.5rem) / var(--browser-ui-scale,1)));\

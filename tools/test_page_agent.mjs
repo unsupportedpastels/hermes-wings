@@ -185,6 +185,32 @@ function faults(list, read) {
 }
 
 const cases = {
+  async 'Settings search edit menu is above the results'({ open }) {
+    const win = await open(HOME)
+    await win.show('/settings')
+    const { page } = win
+    await page.getByText(/^Search settings/).first().click({ timeout: 5000 })
+    const input = page.getByPlaceholder('Search all settings…')
+    await input.fill('model', { timeout: 5000 })
+    await page.locator('[cmdk-item]').first().waitFor({ timeout: 5000 })
+    for (const [width, height, edge] of [[1280, 800, false], [520, 420, true]]) {
+      await page.setViewportSize({ width, height })
+      await win.wait(350)
+      await input.selectText({ timeout: 3000 })
+      const rect = await input.boundingBox()
+      await page.mouse.click(rect.x + (edge ? rect.width - 3 : 20), rect.y + rect.height / 2, { button: 'right' })
+      await win.wait(400)
+      const hit = await page.getByRole('menuitem').evaluateAll(items => items.filter(item => {
+        const r = item.getBoundingClientRect()
+        return r.x >= 0 && r.right <= innerWidth && r.y >= 0 && r.bottom <= innerHeight &&
+          item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      }).map(item => item.innerText.split('\n')[0]))
+      check(`reachable edit commands at ${width}`, hit, ['Cut', 'Copy', 'Paste', 'Select all'])
+      await win.shot(`edit-${width}`)
+      await page.keyboard.press('Escape')
+    }
+  },
+
   async 'the default badge is not the foreground agent'({ open }) {
     const win = await open(OPS)
     const badges = () => win.page.evaluate(() => [...document.querySelectorAll('.agent-directory-card')]
