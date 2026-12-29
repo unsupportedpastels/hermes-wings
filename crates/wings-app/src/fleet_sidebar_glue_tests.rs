@@ -271,7 +271,8 @@ fn fleet_loopback_merge_concurrency_timeout_and_cancel() {
     let tr = ff::enumerate_with_cfg(p1.clone(), ("local", LOC), &sc, (false, None), cfg);
     let tr = tr.expect("roster");
     let _ = sarx.recv_timeout(Duration::from_secs(2));
-    let _ = (sdtx.send(()), sh.join());
+    let _ = sdtx.send(());
+    sh.join().unwrap();
     assert!(tr.partial && !tr.sources[1].reachable);
     assert_eq!(tr.sources[1].error.as_deref(), Some("request timed out"));
     let (cu, carx, cdtx, ch) = stall_peer();
@@ -285,7 +286,8 @@ fn fleet_loopback_merge_concurrency_timeout_and_cancel() {
     assert!(carx.recv_timeout(Duration::from_secs(2)).is_ok());
     let _ = ctx2.send_replace(true);
     assert!(wh.join().expect("worker").is_none());
-    let _ = (cdtx.send(()), ch.join());
+    let _ = cdtx.send(());
+    ch.join().unwrap();
     let state = Arc::new((Mutex::new((0usize, 0usize, false)), Condvar::new()));
     let (mut cs, mut hs) = (Vec::new(), Vec::new());
     for i in 0..6 {
@@ -298,7 +300,7 @@ fn fleet_loopback_merge_concurrency_timeout_and_cancel() {
                 format!(r#"{{"install_id":"i{i}"}}"#),
                 r#"{"profiles":[]}"#.into(),
             ] {
-                let (mut s, _) = ln.accept().expect("acc");
+                let mut s = crate::tests::accept_request(&ln);
                 let _ = read_head(&mut s);
                 if !once.swap(true, Ordering::SeqCst) {
                     let (m, cv) = &*st;

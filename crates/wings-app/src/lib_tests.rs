@@ -3,6 +3,41 @@ use wings_platform::audio_in::real_audio_in_denied;
 use wings_protocol::credentials::{CryptoBackend, os_keychain_denied};
 use wings_webview::{WebViewHost, guards::real_web_view_denied};
 
+#[cfg(test)]
+// wings:loopback-only
+pub(crate) type TestPeer = ::std::net::TcpStream;
+
+/// A timed-out probe can release a stalled peer before it ever connects.
+pub(crate) fn accept_until(
+    listener: &std::net::TcpListener,
+    stop: impl Fn() -> bool,
+) -> Option<TestPeer> {
+    use std::time::{Duration, Instant};
+    let wait = Duration::from_secs(10);
+    let deadline = Instant::now() + wait;
+    listener.set_nonblocking(true).unwrap();
+    while !stop() {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                stream.set_read_timeout(Some(wait)).unwrap();
+                stream.set_write_timeout(Some(wait)).unwrap();
+                return Some(stream);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "no request within {wait:?}");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => panic!("accept failed: {e}"),
+        }
+    }
+    None
+}
+
+pub(crate) fn accept_request(listener: &std::net::TcpListener) -> TestPeer {
+    accept_until(listener, || false).unwrap()
+}
+
 fn sv(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }

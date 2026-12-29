@@ -40,7 +40,10 @@ pub(super) fn stall_peer() -> (String, Receiver<()>, Sender<()>, JoinHandle<()>)
     let ln = TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}", ln.local_addr().expect("addr"));
     let h = std::thread::spawn(move || {
-        let _s = ln.accept().ok();
+        let stopped = || !matches!(drx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+        let Some(_s) = crate::tests::accept_until(&ln, stopped) else {
+            return;
+        };
         let _ = atx.send(());
         let _ = drx.recv_timeout(Duration::from_secs(3));
     });
@@ -55,7 +58,7 @@ pub(super) fn mock(
     let flag = Arc::clone(&saw);
     let h = std::thread::spawn(move || {
         for (want, st, body) in xs {
-            let (mut s, _) = ln.accept().expect("accept");
+            let mut s = crate::tests::accept_request(&ln);
             let req = read_head(&mut s);
             let low = req.to_ascii_lowercase();
             if low.contains("authorization:") || low.contains("x-hermes-session-token:") {
@@ -253,7 +256,8 @@ fn loopback_timeout_probe_preserves_previous_secondary_agents(cx: &mut gpui::Tes
     let probed = enumerate_with_cfg(pri_src, ("local", LOC), &sc, (false, None), cfg)
         .expect("probed roster");
     let _ = sarx.recv_timeout(Duration::from_secs(2));
-    let _ = (sdtx.send(()), sh.join());
+    let _ = sdtx.send(());
+    sh.join().unwrap();
     assert!(probed.partial);
 
     let b = crate::fixture_loader::LoadedWorkspace::empty(Some("local".into()));
@@ -439,7 +443,10 @@ fn hydrate_targets_timeout_and_install_id_mismatch_keep_other_peers() {
     let (_tx, rx) = watch::channel(false);
     let out = hydrate::hydrate_targets_blocking(targets, Duration::from_millis(120), &rx);
     let _ = arx.recv_timeout(Duration::from_secs(2));
-    let _ = (dtx.send(()), h_stall.join(), h_ok.join(), h_bad.join());
+    let _ = dtx.send(());
+    h_stall.join().unwrap();
+    h_ok.join().unwrap();
+    h_bad.join().unwrap();
     assert!(out.contains_key(&("ok".into(), Some("inst-ok".into()), "default".into())));
     assert!(!out.contains_key(&("bad".into(), Some("inst-expected".into()), "default".into())));
     assert!(!out.contains_key(&("stall".into(), Some("inst-stall".into()), "default".into())));
@@ -631,4 +638,12 @@ fn owned_dot_disambiguation_and_legacy_marker_scope_never_leak() {
         ),
         SessionDotState::Idle
     );
+}
+
+#[test]
+fn a_stalled_peer_can_stop_before_a_probe_connects() {
+    crate::install_test_guards();
+    let (_, _, release, server) = stall_peer();
+    release.send(()).unwrap();
+    server.join().unwrap();
 }

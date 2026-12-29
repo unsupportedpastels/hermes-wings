@@ -379,7 +379,7 @@ fn cancel_aborts_stalled_http_transcription_without_poisoning_next() {
     let (post_acc_tx, post_acc_rx) = mpsc::channel();
     let (rel_tx, rel_rx) = mpsc::channel::<()>();
     let reply_json = |ln: &TcpListener, body: &str| -> String {
-        let (mut s, _) = ln.accept().unwrap();
+        let mut s = crate::tests::accept_request(ln);
         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
         let head = {
             let mut r = BufReader::new(&mut s);
@@ -407,14 +407,14 @@ fn cancel_aborts_stalled_http_transcription_without_poisoning_next() {
     let srv = std::thread::spawn(move || {
         let mut held = Vec::new();
         // 1. Stall GET /api/config without responding.
-        let (s1, _) = ln.accept().unwrap();
+        let s1 = crate::tests::accept_request(&ln);
         let _ = s1.set_read_timeout(Some(Duration::from_secs(2)));
         let _ = s1.peek(&mut [0u8; 1]);
         let _ = ready_acc_tx.send(());
         held.push(s1);
         // 2. Allow readiness, then stall POST /api/audio/transcribe without responding.
         let h_ready = reply_json(&ln, r#"{"stt":{"enabled":true}}"#);
-        let (s2, _) = ln.accept().unwrap();
+        let s2 = crate::tests::accept_request(&ln);
         let _ = s2.set_read_timeout(Some(Duration::from_secs(2)));
         let _ = s2.peek(&mut [0u8; 1]);
         let _ = post_acc_tx.send(());
