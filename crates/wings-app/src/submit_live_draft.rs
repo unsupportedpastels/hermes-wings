@@ -13,6 +13,16 @@ use crate::workspace::draft_store::displayed_view_id;
 type C<'a> = Context<'a, WingsWorkspace>;
 
 impl WingsWorkspace {
+    pub(crate) fn can_submit_live(&self, cx: &Context<Self>) -> bool {
+        if self.is_active_tab_online(cx) || self.is_active_tab_restarting(cx) {
+            return true;
+        }
+        let displayed = displayed_view_id(self);
+        self.is_live_mode()
+            && cx.try_global::<ClientGlobal>().is_some_and(|g| {
+                displayed_tab(&g.0, displayed).is_some_and(|tab| g.0.can_queue_while_opening(tab))
+            })
+    }
     /// Submits the composer draft in live mode against this window's displayed view
     /// without wiping it while offline or redirecting to another window's active tab.
     pub(crate) fn submit_live_draft(&mut self, cx: &mut C<'_>) {
@@ -22,7 +32,7 @@ impl WingsWorkspace {
     /// Like [`Self::submit_live_draft`], returning `true` only when the protocol client
     /// admitted the draft submission or queued-edit save.
     pub(crate) fn submit_live_draft_admitted(&mut self, cx: &mut C<'_>) -> bool {
-        if !self.is_active_tab_online(cx) && !self.is_active_tab_restarting(cx) {
+        if !self.can_submit_live(cx) {
             let m = "Connect to a Hermes server to send messages";
             self.toast(m, None, Tone::Neutral, cx);
             return false;
@@ -61,7 +71,11 @@ impl WingsWorkspace {
                 let editing = c.tabs.get(i)?.queue.editing.is_some();
                 let was_held = c.tabs.get(i).is_some_and(|t| t.has_held_enter());
                 c.tabs.get_mut(i)?.draft = trimmed;
-                let admitted = c.send_checked();
+                let admitted = if !editing && c.can_queue_while_opening(c) {
+                    c.queue_current_draft()
+                } else {
+                    c.send_checked()
+                };
                 let tab = c.tabs.get_mut(c.selected)?;
                 let still_editing = tab.queue.editing.is_some();
                 let held = !editing && !admitted && tab.view_id == before && tab.has_held_enter();

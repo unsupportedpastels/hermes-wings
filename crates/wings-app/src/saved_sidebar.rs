@@ -1,8 +1,8 @@
 //! A start shows the sidebar and the last chat as they were, then asks whether they still hold.
 //!
 //! What is kept, and its limits, is in `core/history/saved_list.rs`. Until the gateway has
-//! confirmed the list, nothing can be done to its chats: a click on one opens it as soon as the
-//! gateway has it, everything else waits for the user to ask again.
+//! confirmed the list, a chat of this agent can be read, but mutations of the
+//! saved list must wait for the user to ask again.
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -283,6 +283,12 @@ pub(crate) fn send_later(ws: &mut WingsWorkspace, cx: &App) -> bool {
     let Some(tab) = crate::live_client::helpers::displayed_tab(client, displayed) else {
         return false;
     };
+    // A stored chat has its own queue. Do not also remember Enter here:
+    // leaving the tab or typing the next draft must not cancel this message.
+    if client.can_queue_while_opening(tab) {
+        ws.live.later.send = None;
+        return false;
+    }
     let phase = client.phase_for(tab);
     let soon = !client.tab_recovery_restarting(tab)
         && (phase == Phase::Connecting
@@ -319,6 +325,14 @@ pub(crate) fn holds(ws: &mut WingsWorkspace, action: &SidebarAction, cx: &App) -
         );
     }
     if let Sa::SelectSession(id) = action {
+        if (matches!(client.phase, Phase::Connecting | Phase::Online)
+            || (client.phase == Phase::Lost && client.tab_recovery_retryable(client)))
+            && crate::chat_search::owner_of(ws, id) == client.profile()
+            && client.sessions.iter().any(|s| s.id == *id)
+        {
+            ws.live.later.open = None;
+            return false;
+        }
         let here = ws.workspace.active_session_id.as_ref() == Some(id);
         ws.live.later.open = (!here).then(|| id.clone());
         return true;

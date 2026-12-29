@@ -413,7 +413,7 @@ fn require_ready_to_send(ws: &mut WingsWorkspace, cx: &mut C<'_>) -> bool {
     if !ws.is_live_mode() || !cx.has_global::<Pcg>() || ws.workspace.composer.send_disabled {
         return false;
     }
-    if !ws.is_active_tab_online(cx) && !ws.is_active_tab_restarting(cx) {
+    if !ws.can_submit_live(cx) {
         ws.push_toast(OFFLINE_TOAST, None, ToastTone::Neutral);
         cx.notify();
         return false;

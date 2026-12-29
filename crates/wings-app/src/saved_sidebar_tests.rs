@@ -148,9 +148,10 @@ fn a_start_shows_the_chats_but_nothing_can_happen_to_them_yet(cx: &mut TestAppCo
             assert!(ws.delete.is_none() && ws.rename.is_none())
         })
         .unwrap();
-    // The last click counts, and opens the chat once the gateway has it.
+    // Read the selected chat immediately. Only the last one attaches at handshake.
     act(&r, &mut vcx, Sa::SelectSession("s1".into()));
     act(&r, &mut vcx, Sa::SelectSession("s2".into()));
+    assert_eq!(client(&mut vcx, |c| c.chat.stored.clone()), "s2");
     assert!(drain_rpcs(&mut r.rx).is_empty());
 
     let sent = connect(&mut r, &mut vcx);

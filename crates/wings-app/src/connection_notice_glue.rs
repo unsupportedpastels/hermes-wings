@@ -16,6 +16,7 @@ use crate::connect_card::is_auth_failure_reason;
 use crate::fixture_loader::LoadedWorkspace;
 use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::live_client::LiveState;
+use crate::live_project::session_switch::{opening_notice, waiting_target};
 use crate::live_project::{live_project_glue as glue, redact_banner};
 use crate::runtime::gateway_bridge_mode;
 use crate::workspace::{ConnectionMode, WingsWorkspace};
@@ -252,18 +253,12 @@ pub(crate) fn sync_composer_connection(
     let reconnect = &live.project_cache.reconnect;
     let paused =
         notice.is_none() && reconnect.paused && target.is_some() && reconnect.waiting == target;
-    if paused {
-        // Pending on a reachable machine is progress, not an error
-        // (Desktop `app/chat/connection-status.ts:193-198,212`).
-        notice = Some(ConnectionNotice {
-            message: strings::DESKTOP_CHAT_RECONNECTING.to_owned(),
-            can_retry: false,
-            reconnecting: true,
-        });
+    if notice.is_none() {
+        notice = opening_notice(tab, phase, target.is_some(), paused);
     }
-    // Desktop `connection-status.ts:182,189`: hold Send immediately while a painted
-    // chat is re-attaching (`target.is_some()`), while keeping the notice quiet for 2 s.
-    ws.composer.send_disabled = send_disabled || target.is_some() || paused;
+    // Only the local queue is available before attachment, never a direct send.
+    ws.composer.send_disabled =
+        (send_disabled || target.is_some()) && !client.can_queue_while_opening(tab);
     ws.composer.connection_notice = notice;
     if ws.composer.connection_notice.is_some() && has_painted {
         ws.transcript.error_banner = None;
@@ -272,18 +267,6 @@ pub(crate) fn sync_composer_connection(
 
 /// How long a painted chat may wait for its gateway before the composer says so.
 pub(crate) const PAUSED_NOTICE_DELAY: Duration = Duration::from_secs(2);
-
-/// The chat `tab` shows while it cannot send yet, without anything having failed.
-fn waiting_target(client: &Client, tab: &Tab, has_painted: bool) -> Option<(u64, String)> {
-    let pending = match client.phase_for(tab) {
-        Phase::Connecting => true,
-        Phase::Online => !tab.retry && client.opening_tab(tab.view_id),
-        Phase::Lost | Phase::Setup => false,
-    };
-    let stored = &tab.chat.stored;
-    (pending && has_painted && !stored.is_empty() && !client.tab_recovery_restarting(tab))
-        .then(|| (tab.view_id, stored.clone()))
-}
 
 /// Starts the quiet wait when the shown chat begins to wait, and ends it when the chat is ready.
 fn watch_paused_chat(

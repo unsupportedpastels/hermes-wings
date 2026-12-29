@@ -50,7 +50,7 @@ pub(crate) fn take_resume(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Command>
 }
 
 #[gpui::test]
-fn online_slow_reopen_disables_send_and_shows_calm_reconnecting_after_two_seconds(
+fn online_slow_reopen_queues_send_and_reports_slow_response_after_two_seconds(
     cx: &mut TestAppContext,
 ) {
     install_test_guards();
@@ -104,16 +104,23 @@ fn online_slow_reopen_disables_send_and_shows_calm_reconnecting_after_two_second
     let mut v = VisualTestContext::from_window(win.into(), cx);
     win.update(&mut v, |ws, w, cx| ws.sync_from_client(w, cx))
         .unwrap();
-    // Quiet window (<2 s): no banner yet, and Send is already disabled while re-attaching
-    // (Desktop `connection-status.ts:182,189`, `composer-connection.test.tsx:111-113`).
-    win.update(&mut v, |ws, _, cx| {
-        assert!(ws.workspace.composer.send_disabled);
+    // Quiet window: a direct send remains forbidden, but Enter puts text into the local FIFO.
+    win.update(&mut v, |ws, w, cx| {
+        assert!(!ws.workspace.composer.send_disabled);
         assert_eq!(ws.workspace.composer.connection_notice, None);
         cx.update_global::<Pcg, _>(|g, _| {
             g.0.draft = "wait while reopening".into();
             assert!(!g.0.send_checked());
             assert_eq!(g.0.draft, "wait while reopening");
         });
+        ws.workspace.composer.text = "wait while reopening".into();
+        ws.composer_input
+            .update(cx, |i, cx| i.set_text("wait while reopening", cx));
+        ws.handle_composer_action_in(wings_composer::model::ComposerAction::Submit, w, cx);
+        assert!(ws.workspace.composer.text.is_empty());
+        let tab = &cx.global::<Pcg>().0.tabs[0];
+        assert_eq!(tab.queue.entries[0].text, "wait while reopening");
+        assert!(tab.draft.is_empty());
     })
     .unwrap();
 
@@ -130,12 +137,12 @@ fn online_slow_reopen_disables_send_and_shows_calm_reconnecting_after_two_second
         assert_eq!(
             ws.workspace.composer.connection_notice,
             Some(ConnectionNotice {
-                message: strings::DESKTOP_CHAT_RECONNECTING.to_owned(),
+                message: strings::ASSISTANT_THREAD_WAITING_SLOW_RESPONSE.to_owned(),
                 can_retry: false,
                 reconnecting: true,
             })
         );
-        assert!(ws.workspace.composer.send_disabled);
+        assert!(!ws.workspace.composer.send_disabled);
     })
     .unwrap();
 

@@ -165,11 +165,70 @@ pub(crate) fn tab_has_renderable(tab: &Tab) -> bool {
         || tab.show_question()
 }
 
-/// Returns `true` while `tab` is online, has no renderable rows yet, has no
+/// The chat `tab` shows while it cannot send yet, without anything having failed.
+pub(crate) fn waiting_target(
+    client: &Client,
+    tab: &Tab,
+    has_painted: bool,
+) -> Option<(u64, String)> {
+    let pending = match client.phase_for(tab) {
+        Phase::Connecting => true,
+        Phase::Online => {
+            !tab.retry
+                && (client.opening_tab(tab.view_id)
+                    || (tab.history.is_loading() && tab.history.is_unconfirmed()))
+        }
+        Phase::Lost | Phase::Setup => false,
+    };
+    let stored = &tab.chat.stored;
+    (pending && has_painted && !stored.is_empty() && !client.tab_recovery_restarting(tab))
+        .then(|| (tab.view_id, stored.clone()))
+}
+
+pub(crate) fn opening_notice(
+    tab: &Tab,
+    phase: Phase,
+    pending: bool,
+    paused: bool,
+) -> Option<wings_composer::model::ConnectionNotice> {
+    use wings_composer::model::ConnectionNotice;
+    use wings_i18n::generated::strings;
+    // A whole page of tool results folds to a single line. Keep progress
+    // visible until the earlier page gives that line some context.
+    let folded = tab.history.error.is_none()
+        && (pending || tab.history.loading_older())
+        && !tab.rows().is_empty()
+        && tab
+            .rows()
+            .iter()
+            .all(|row| matches!(row.role, "tool" | "tool_call" | "reasoning" | "function"));
+    if paused || folded {
+        let message = if !paused {
+            strings::ASSISTANT_THREAD_LOADING_SESSION
+        } else if phase == Phase::Online {
+            strings::ASSISTANT_THREAD_WAITING_SLOW_RESPONSE
+        } else {
+            strings::DESKTOP_CHAT_RECONNECTING
+        };
+        return Some(ConnectionNotice {
+            message: message.to_owned(),
+            can_retry: false,
+            reconnecting: true,
+        });
+    }
+    None
+}
+
+/// Returns `true` while `tab` has no renderable rows yet, has no
 /// surfaced history error, and is awaiting its initial resume or history page.
 pub(crate) fn is_session_loading(client: &Client, tab: &Tab, has_renderable: bool) -> bool {
-    if has_renderable || client.phase_for(tab) != Phase::Online || tab.history.error.is_some() {
+    if has_renderable || tab.history.error.is_some() {
         return false;
+    }
+    match client.phase_for(tab) {
+        Phase::Connecting => return !tab.chat.stored.is_empty() && !tab.retry,
+        Phase::Online => {}
+        _ => return false,
     }
     let loading_initial_history =
         tab.history.is_loading() && !tab.history.loading_older() && !tab.history.loading_newer();

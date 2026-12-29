@@ -723,7 +723,8 @@ fn submit_live_with_reply(ws: &mut WingsWorkspace, reply: ReplyTo, cx: &mut C<'_
 }
 
 fn submit_live_with_reply_focused(ws: &mut WingsWorkspace, reply: ReplyTo, cx: &mut C<'_>) {
-    let active = (ws.is_active_tab_online(cx) || ws.is_active_tab_restarting(cx))
+    let active = ws
+        .can_submit_live(cx)
         .then(|| {
             let g = &cx.global::<Pcg>().0;
             g.tabs.get(g.selected).map(|t| {
