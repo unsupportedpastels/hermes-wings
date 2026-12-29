@@ -195,6 +195,8 @@ fn export_overlay_goes_only_to_the_chosen_machine_after_save(cx: &mut TestAppCon
     home.cx
         .simulate_new_path_selection(|_: &Path| None::<PathBuf>);
     home.cx.run_until_parked();
+    assert!(home.peer.calls("POST /api/profiles/ops/export").is_empty());
+    assert!(!dir.join("ops.tar.gz").exists());
     for remote in [false, true] {
         let path = dir.join(if remote { "far.tar.gz" } else { "near.tar.gz" });
         home.win
@@ -235,6 +237,14 @@ fn export_overlay_goes_only_to_the_chosen_machine_after_save(cx: &mut TestAppCon
                 && !raw.contains("private-setting")
         );
         assert!(std::fs::read(&path).unwrap().starts_with(&[31, 139]));
+        let saved = std::process::Command::new("tar")
+            .arg("-xOzf")
+            .arg(&path)
+            .arg("ops/desktop.json")
+            .output()
+            .unwrap();
+        assert!(saved.status.success());
+        assert_eq!(saved.stdout, raw.as_bytes());
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

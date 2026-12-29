@@ -10,8 +10,18 @@ const server = http.createServer((req, res) => {
     const params = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}
     console.log(JSON.stringify({method, params}))
     if (method.startsWith('POST /api/profiles/ops/export') && !replies[method]) {
-      // Stand in for the archive writer; put exactly the received overlay in a gzip stream.
-      const bytes = require('node:zlib').gzipSync(params.extra_files?.['desktop.json'] ?? '')
+      // Package exactly the received overlay alongside a synthetic agent file.
+      const fs = require('node:fs')
+      const root = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'bundle-'))
+      let bytes
+      try {
+        fs.mkdirSync(`${root}/ops`)
+        fs.writeFileSync(`${root}/ops/SOUL.md`, 'A synthetic agent')
+        fs.writeFileSync(`${root}/ops/desktop.json`, params.extra_files?.['desktop.json'] ?? '')
+        bytes = require('node:child_process').execFileSync('tar', ['-czf', '-', '-C', root, 'ops'])
+      } finally {
+        fs.rmSync(root, {recursive: true, force: true})
+      }
       if (method.endsWith('/download')) {
         res.writeHead(200, {'content-type': 'application/gzip'})
         return res.end(bytes)
