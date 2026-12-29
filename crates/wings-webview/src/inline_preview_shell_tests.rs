@@ -219,6 +219,7 @@ fn youtube_loopback_wrapper_validation_and_headers() {
     ));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("index.html"), b"<!doctype html><html></html>").unwrap();
+    let _port_lock = crate::embed::server::lock_preferred_port_range();
     let srv = PortalLoopbackServer::start(dir.clone()).unwrap();
     let addr = srv.addr().unwrap();
 

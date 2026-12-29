@@ -61,6 +61,7 @@ const CHECKS: &str = r###"
 /// The page that only starts the web process must not start the bridge, which would report it ready.
 #[test]
 fn the_empty_start_page_is_empty_and_the_script_does_nothing_there() {
+    let _port_lock = crate::embed::server::lock_preferred_port_range();
     let root = std::env::temp_dir().join(format!("wings-blank-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("index.html"), "the app").unwrap();
