@@ -23,6 +23,7 @@ use wings_shell::split_layout::SplitLayout;
 pub(crate) struct Owner {
     retired: Rc<std::cell::Cell<bool>>,
     generation: u64,
+    binding: u64,
     gateway: String,
     agent: String,
     pub(crate) view: u64,
@@ -33,6 +34,7 @@ impl Owner {
         Some(Self {
             retired: Default::default(),
             generation,
+            binding: tab.binding,
             gateway: client.gateway_url_for(tab)?.into(),
             agent: tab.profile.clone(),
             view,
@@ -48,7 +50,9 @@ impl Owner {
         c.index_of(self.view)
             .and_then(|i| c.tabs.get(i))
             .is_some_and(|tab| {
-                tab.profile == self.agent && c.gateway_url_for(tab) == Some(&self.gateway)
+                tab.binding == self.binding
+                    && tab.profile == self.agent
+                    && c.gateway_url_for(tab) == Some(&self.gateway)
             })
     }
 }
@@ -140,16 +144,9 @@ impl Slot {
         if self.drawn.as_ref() == Some(&stamp) && self.chat.read(cx).theme == root.theme {
             return;
         }
-        let Some(prev) = cx.update_global::<Pcg, _>(|g, _| {
-            let client = &mut g.0;
-            let at = client.index_of(view)?;
-            if client.tabs[at].is_asleep() {
-                let old = client.tabs.get(client.selected)?.view_id;
-                client.select_silent(at).then_some(Some(old))
-            } else {
-                focus_view_guard(client, view).map(|(_, prev)| prev)
-            }
-        }) else {
+        let Some(prev) = cx
+            .update_global::<Pcg, _>(|g, _| focus_view_guard(&mut g.0, view).map(|(_, prev)| prev))
+        else {
             return;
         };
         self.chat.update(cx, |ws, cx| {
@@ -179,6 +176,21 @@ impl Host {
         for view in ids {
             if !root.live.tab_view_ids.values().any(|id| *id == view) {
                 continue;
+            }
+            // Resuming a saved chat advances its binding. Do this before
+            // capturing the handle that the editor and retained callbacks use.
+            let c = &cx.global::<Pcg>().0;
+            if c.index_of(view).is_some_and(|at| c.tabs[at].is_asleep()) {
+                let woke = cx.update_global::<Pcg, _>(|g, _| {
+                    let c = &mut g.0;
+                    let old = c.tabs.get(c.selected).map(|t| t.view_id);
+                    let ok = c.index_of(view).is_some_and(|at| c.select_silent(at));
+                    restore_view_guard(c, old);
+                    ok
+                });
+                if !woke {
+                    continue;
+                }
             }
             let Some(owner) =
                 Owner::of(root.live.connection_generation, &cx.global::<Pcg>().0, view)

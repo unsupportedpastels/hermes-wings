@@ -1,6 +1,53 @@
 use super::*;
 
 #[gpui::test]
+fn held_editors_cannot_write_across_rebind_or_reconnect(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler;
+    let first = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let rig = launch(cx, "split-retire", vec![first], true);
+    rig.main
+        .update(cx, |ws, _, cx| {
+            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
+            cx.notify();
+        })
+        .unwrap();
+    sync(cx, rig.main);
+    let chats = rig
+        .main
+        .read_with(cx, |ws, _| {
+            let host = ws.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            ["a", "b"].map(|id| host.chat(ws.live.tab_view_ids[id]))
+        })
+        .unwrap();
+    let late = |index: usize, cx: &mut TestAppContext| {
+        let mut v = gpui::VisualTestContext::from_window(rig.main.into(), cx);
+        v.update(|w, cx| {
+            chats[index].update(cx, |ws, cx| {
+                ws.composer_input.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, "late", w, cx)
+                });
+            })
+        });
+        v.run_until_parked();
+    };
+    cx.update_global::<Pcg, _>(|g, _| {
+        let a = g.0.tabs.iter_mut().find(|t| t.chat.stored == "a").unwrap();
+        a.binding += 1;
+    });
+    late(0, cx);
+    rig.main
+        .update(cx, |ws, _, _| {
+            crate::live_project::live_project_glue::bump_connection_generation(ws);
+        })
+        .unwrap();
+    late(1, cx);
+    cx.read_global::<Pcg, _>(|g, _| {
+        let drafts: Vec<_> = g.0.tabs.iter().map(|t| t.draft.as_str()).collect();
+        assert_eq!(drafts, ["", ""]);
+    });
+}
+
+#[gpui::test]
 fn drag_to_an_edge_then_stack_in_the_other_chat(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
     let window = divided(saved(&["a", "b", "c"], 2, &[]), Edge::Right);

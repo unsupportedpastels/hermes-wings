@@ -162,6 +162,8 @@ pub(crate) fn clear_transcript_previews(ws: &mut LoadedWorkspace) {
 /// Advances `connection_generation`, canceling pending auth and clearing fetch/preview state.
 pub(crate) fn bump_connection_generation(ws: &mut WingsWorkspace) -> u64 {
     ws.live.connection_generation = ws.live.connection_generation.wrapping_add(1);
+    // Retire child handles before a new connection can reuse the same view IDs.
+    ws.live.splits = None;
     // Retained row callbacks can arrive before the next client projection.
     ws.workspace.sidebar.row_actions.generation = ws.live.connection_generation;
     ws.live.appearances_in_flight = false;
