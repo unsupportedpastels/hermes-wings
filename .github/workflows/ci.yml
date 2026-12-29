@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -37,9 +37,11 @@ jobs:
         run: bash -n tools/install-linux.sh
 
       - name: Run Python unit tests including the Linux installer (test_*.py)
+        timeout-minutes: 3
         run: python3 -B -m unittest discover -s tools -p 'test_*.py'
 
       - name: Run Python unit tests (*_test.py)
+        timeout-minutes: 3
         run: python3 -B -m unittest discover -s tools -p '*_test.py'
 
       - name: Syntax-check Node scripts
@@ -51,6 +53,7 @@ jobs:
           done
 
       - name: Run mock-gateway live E2E
+        timeout-minutes: 3
         run: node tools/e2e_live_test.mjs
 
   security:
@@ -58,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -82,7 +85,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -104,6 +107,7 @@ jobs:
 
       # Some tests hold many local connections at once; macOS allows 256 open files by default.
       - name: Test library crates
+        timeout-minutes: 20
         run: |
           ulimit -Sn 2048
           cargo test --workspace --exclude wings-app --locked --no-fail-fast
@@ -112,6 +116,7 @@ jobs:
         run: cargo build --release -p wings-app --locked
 
       - name: Smoke-check startup
+        timeout-minutes: 3
         run: |
           iso="$(mktemp -d)"
           trap 'rm -rf "$iso"' EXIT
@@ -125,7 +130,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify WebView2 Runtime registry key
         shell: pwsh
@@ -181,6 +186,7 @@ jobs:
           }
 
       - name: Test the Windows installer
+        timeout-minutes: 5
         if: runner.os == 'Windows'
         shell: pwsh
         run: python -B tools/test_install_windows.py
@@ -201,12 +207,14 @@ jobs:
         run: cargo doc --workspace --no-deps --locked
 
       - name: Test library crates
+        timeout-minutes: 20
         run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
 
       - name: Build release binary
         run: cargo build --release -p wings-app --locked
 
       - name: Smoke-check startup
+        timeout-minutes: 3
         shell: pwsh
         run: |
           $exe = (Resolve-Path -LiteralPath 'target\release\hermes-wings.exe').ProviderPath
@@ -409,7 +417,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install GPUI and WebKitGTK dependencies
         run: |
@@ -451,12 +459,14 @@ jobs:
         run: cargo doc --workspace --no-deps --locked
 
       - name: Test library crates
+        timeout-minutes: 20
         run: cargo test --workspace --exclude wings-app --locked --no-fail-fast
 
       - name: Build release binary
         run: cargo build --release -p wings-app --locked
 
       - name: Smoke-check startup
+        timeout-minutes: 3
         # Note: --check-startup runs headlessly without a display server; wrap
         # future display-requiring Linux checks (e.g. WebKitGTK) with `xvfb-run -a`.
         run: |
@@ -492,7 +502,7 @@ jobs:
               --skip menu_gate:: --skip approval_glue:: --skip right_panel::
               --skip workspace:: --skip live_client:: --skip live_project::
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install GPUI and WebKitGTK dependencies
         if: runner.os == 'Linux'
@@ -523,4 +533,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Test wings-app
+        timeout-minutes: 30
         run: cargo test -p wings-app --locked --no-fail-fast -- --test-threads=1 ${{ matrix.part.tests }}
