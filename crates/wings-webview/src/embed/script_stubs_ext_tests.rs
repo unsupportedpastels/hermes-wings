@@ -139,6 +139,13 @@ function boot(opts) {
   const b = boot({ storageMode: "ok", initialStore: [["user.keep", "yes"]] });
   const d = b.d;
 
+  // The SDK checks for these methods before running plugin hooks. Do not
+  // offer backend changes, a second desktop or a relay that isn't there.
+  for (const key of ["setProfileBackend", "confirmSetProfileBackend", "clearProfileBackend",
+                     "confirmClearProfileBackend", "petOverlay", "windowRelay"]) {
+    a.equal(key in d, false, key);
+  }
+
   // hostCapabilities.workerSidecar = "native".
   a.equal(d.hostCapabilities.workerSidecar, "native");
   a.equal(Object.isFrozen(d.hostCapabilities), true);
