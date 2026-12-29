@@ -309,7 +309,11 @@ impl<'a> Session<'a> {
             }
             self.ui.fail(*id, RPC_TIMED_OUT);
             expired = true;
-            false
+            let listens = until.listen_on(now);
+            if listens {
+                earliest = Some(earliest.map_or(until.deadline, |d| d.min(until.deadline)));
+            }
+            listens
         });
         self.next_deadline = earliest;
         expired
@@ -360,7 +364,7 @@ impl<'a> Session<'a> {
             if let Some(frame) = self.probe.on_timer(now, self.is_working())? {
                 self.outbound.push_frame(frame);
             }
-            let has_pending = !self.pending.is_empty();
+            let has_pending = self.pending.values().any(|p| !p.late);
             if !self.outbound.is_mid_fragment()
                 && let Some(h) = self.heartbeat.as_mut()
             {
@@ -554,6 +558,8 @@ impl<'a> Session<'a> {
                         send: crate::core::queue::reply_wire::is_send(&method),
                         correction: matches!(method.as_str(), "session.steer" | "session.redirect"),
                         group_refusal: failure::says_group_refusal(&method),
+                        model_list: later::is_model_list(&method, &params),
+                        late: false,
                         restores_questions: matches!(
                             method.as_str(),
                             "session.resume" | "session.events.since"

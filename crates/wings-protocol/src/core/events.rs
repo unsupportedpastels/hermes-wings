@@ -196,7 +196,7 @@ impl Client {
             Event::Connected if self.phase == Phase::Connecting => {
                 self.phase = Phase::Online;
                 self.note_owner();
-                self.picker_usage.reset();
+                self.model_list_connected();
                 self.list_settled = false;
                 self.list_requested = true;
                 self.roster_unsupported = false;
@@ -236,7 +236,7 @@ impl Client {
                 self.read_after_connect(std::time::Instant::now());
             }
             Event::Disconnected(error) if self.phase != Phase::Lost => {
-                self.picker_usage.reset();
+                self.picker_usage.reset(self.slot);
                 self.clear_agent_screens();
                 self.reset_presence_capabilities();
                 self.lost(error);
@@ -249,6 +249,10 @@ impl Client {
                 result: Err(ref reason),
                 ..
             } if reason == "Disconnected before reply; outcome unknown" => {}
+            Event::Result {
+                id,
+                result: Err(ref m),
+            } if self.model_read_is_late(id, m) => {}
             Event::Result { id, mut result } => {
                 if self.defer_redirect(id, &mut result) {
                     return;
@@ -495,7 +499,8 @@ impl Client {
                 }
                 "Could not change approval mode"
             }
-            Action::Models => "Model list unavailable",
+            // The menu says so itself.
+            Action::Models => return,
             Action::PickerUsage(open_gen) => return self.fail_picker_usage_for(open_gen),
             Action::Slash => return self.slash_result(None),
             Action::SlashCatalog(slot, profile) => return self.fail_slash_catalog(slot, &profile),

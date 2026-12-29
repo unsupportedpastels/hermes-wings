@@ -334,6 +334,7 @@ impl Client {
             .collect();
         for slot in idle {
             self.idle.forget(slot);
+            self.keep_model_list_of(slot);
             if let Some(gone) = self.parked.remove(&slot) {
                 let _ = gone.tx.send(Command::Disconnect);
             }

@@ -417,7 +417,9 @@ impl Client {
         let next_revision = self.approval_revision + 1;
         let (stowed, rev) = (self.stow_work(), self.unsent_rev + 1);
         let upload_wake = self.upload_wake.clone();
+        let lists = self.leave_model_lists();
         *self = Self::new(self.tx.clone());
+        self.picker_usage.lists = lists;
         self.upload_wake = upload_wake;
         (self.stowed, self.unsent_rev) = (stowed, rev);
         self.provider_auth.dirty = true;

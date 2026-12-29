@@ -25,6 +25,7 @@ fn picker_only_state(s: &ComposerState) -> ComposerState {
         slug_grouped: mp.slug_grouped,
         refreshing: mp.refreshing,
         error: mp.error.clone(),
+        outdated: mp.outdated,
         p2: ModelPickerExtras {
             sort: p2.sort,
             favorites_only: p2.favorites_only,

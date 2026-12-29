@@ -26,7 +26,7 @@ const MAX_TEXT_BYTES: usize = 512;
 #[path = "picker_usage_state.rs"]
 mod state;
 pub use state::{ModelOptionOutcome, ModelPickOutcome};
-pub(super) use state::{ModelsScope, OptionWriteScope, PickerUsageState};
+pub(super) use state::{ModelsScope, OptionWriteScope, PickerUsageState, sanitize_models_error};
 
 /// Display policy returned by `account_usage_policy().display_mode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -521,8 +521,9 @@ pub(crate) fn project_models_catalog(
         provider_chips,
         row_meta,
         slug_grouped: !c.model_catalog.is_empty(),
-        refreshing: c.models_loading(),
+        refreshing: c.models_awaited(),
         error: c.models_error().map(str::to_owned),
+        outdated: c.models_outdated(),
         available_height_px: prev.available_height_px,
         p2,
     };
@@ -586,7 +587,7 @@ pub(crate) fn models_usage_and_pref_digest(c: &Client, l: &LiveState) -> u64 {
         c.picker_usage_revision(),
         tab.map(|tab| (tab.view_id, tab.binding)),
         l.connection_generation,
-        c.models_loading(),
+        (c.models_awaited(), c.models_outdated()),
         c.models_error(),
         l.project_cache.picker.prefs_revision,
         pinned_draft,
@@ -622,8 +623,7 @@ fn try_fetch_picker_usage(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorkspa
     }
 }
 
-/// Marks the model picker open, captures origin `(view_id, binding, connection)`,
-/// and schedules/issues `model.options { picker_usage: true }`.
+/// Marks the model picker open, captures its origin, and sends the reads an opening needs.
 pub(crate) fn on_model_picker_open(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorkspace>) {
     if ws.live.project_cache.picker.was_menu_open && cx.has_global::<ProtocolClientGlobal>() {
         cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.close_picker_usage());
@@ -657,7 +657,7 @@ pub(crate) fn on_model_picker_open(ws: &mut WingsWorkspace, cx: &mut Context<Win
     ws.live.project_cache.picker.was_menu_open = true;
     ws.live.project_cache.picker.pending_usage_fetch = true;
     ws.live.project_cache.picker.catch_up.restart();
-    catch_up::read_late_prices(ws, cx);
+    catch_up::read_on_open(ws, cx);
     local::open(ws, cx);
     try_fetch_picker_usage(ws, cx);
 }

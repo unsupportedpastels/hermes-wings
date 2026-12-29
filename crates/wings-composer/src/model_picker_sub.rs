@@ -479,23 +479,62 @@ pub(crate) fn build_model_loading_state(theme: &Theme) -> Div {
     group
 }
 
-/// Builds Desktop's disabled error row shown when `model.options` fails
-/// (`model-catalog-menu.tsx:807-810`). Desktop defines no inline retry button here; the existing
-/// footer `Refresh models` action retries the request.
-pub(crate) fn build_model_error_state(error: &str, theme: &Theme) -> Div {
+/// What stands in place of the rows when no list was ever received: why, which model is in use
+/// all the same, and a way to ask again.
+pub(crate) fn build_model_error_state(
+    error: &str,
+    in_use: &str,
+    model_focus: Option<&FocusHandle>,
+    theme: &Theme,
+    handler: &ActionHandler,
+) -> Div {
+    let line = |text: String| {
+        div()
+            .w_full()
+            .min_w_0()
+            .text_size(px(12.0))
+            .line_height(px(16.0))
+            .font_weight(Theme::weight_regular())
+            .text_color(theme.text_tertiary())
+            .whitespace_normal()
+            .child(text)
+    };
+    let mut col = div().flex_none().flex().flex_col().items_start();
+    col = col.w_full().min_w_0().gap(px(6.0)).px(px(10.0)).py(px(6.0));
+    col = col
+        .debug_selector(|| "composer-model-error".to_owned())
+        .child(line(error.to_owned()));
+    if !in_use.trim().is_empty() {
+        col = col.child(line(format!("Model in use: {in_use}")));
+    }
+    let again = ("composer-model-retry", strings::CATALOG_RETRY);
+    let action = ComposerAction::RefreshModels;
+    col.child(build_state_button(
+        again,
+        action,
+        model_focus,
+        theme,
+        handler,
+    ))
+}
+
+const OUTDATED_H_PX: f32 = 24.0;
+
+/// The quiet line above a list whose last read failed.
+fn build_model_outdated_line(theme: &Theme) -> Div {
     div()
         .flex_none()
+        .flex()
+        .items_center()
         .w_full()
-        .min_w_0()
+        .h(px(OUTDATED_H_PX))
         .px(px(10.0))
-        .py(px(4.0))
         .text_size(px(12.0))
         .line_height(px(16.0))
         .font_weight(Theme::weight_regular())
         .text_color(theme.text_tertiary())
-        .whitespace_normal()
-        .debug_selector(|| "composer-model-error".to_owned())
-        .child(error.to_owned())
+        .debug_selector(|| "composer-model-outdated".to_owned())
+        .child("This list may be out of date.")
 }
 
 /// Builds the empty-catalog or filtered-empty (`"No models match"` +
@@ -509,16 +548,37 @@ pub(crate) fn build_model_empty_state(
     if !has_filters {
         return menu_heading(strings::SHELL_MODEL_MENU_NO_MODELS, theme);
     }
-    let ink_4 = theme.token_color("portal-raw-ink-4", colors::PORTAL_RAW_INK_4);
-    let ink_8 = theme.token_color("portal-raw-ink-8", colors::PORTAL_RAW_INK_8);
-    let ink_10 = theme.token_color("portal-raw-ink-10", colors::PORTAL_RAW_INK_10);
     let mut msg = div().text_size(px(font_size::PORTAL_TYPE_BODY_SIZE));
     msg = msg.line_height(px(line_height_px::PORTAL_SIDEBAR_ROW_LINE));
     msg = msg
         .font_weight(Theme::weight_regular())
         .text_color(theme.text_tertiary());
-    let mut btn = div().id("composer-model-clear-filters");
-    btn = btn.debug_selector(|| "composer-model-clear-filters".to_owned());
+    let clear = (
+        "composer-model-clear-filters",
+        strings::CATALOG_CLEAR_FILTERS,
+    );
+    let action = ComposerAction::ClearModelFilters;
+    let btn = build_state_button(clear, action, model_focus, theme, handler);
+    let mut wrap = div().flex_none().flex().flex_col();
+    wrap = wrap.items_center().justify_center().gap(px(8.0));
+    wrap = wrap.w_full().px(px(16.0)).py(px(20.0));
+    wrap = wrap.debug_selector(|| "composer-model-empty".to_owned());
+    wrap = wrap.child(msg.child("No models match"));
+    wrap.child(btn)
+}
+
+/// The outlined button of a state without rows, as `(id, label)`.
+fn build_state_button(
+    (id, label): (&'static str, &'static str),
+    action: ComposerAction,
+    model_focus: Option<&FocusHandle>,
+    theme: &Theme,
+    handler: &ActionHandler,
+) -> gpui::Stateful<Div> {
+    let ink_4 = theme.token_color("portal-raw-ink-4", colors::PORTAL_RAW_INK_4);
+    let ink_8 = theme.token_color("portal-raw-ink-8", colors::PORTAL_RAW_INK_8);
+    let ink_10 = theme.token_color("portal-raw-ink-10", colors::PORTAL_RAW_INK_10);
+    let mut btn = div().id(id).debug_selector(move || id.to_owned());
     btn = btn.flex().items_center().justify_center();
     btn = btn.h(px(30.0)).px(px(12.0));
     btn = btn.rounded(px(radius::PORTAL_RADIUS_CONTROL));
@@ -532,15 +592,8 @@ pub(crate) fn build_model_empty_state(
         MouseButton::Left,
         crate::menus::model_picker::stop_mouse_down,
     );
-    let clr = ComposerAction::ClearModelFilters;
-    let click = crate::menus::model_picker::focus_and_dispatch(handler, model_focus, clr, true);
-    btn = btn.on_click(click);
-    let mut wrap = div().flex_none().flex().flex_col();
-    wrap = wrap.items_center().justify_center().gap(px(8.0));
-    wrap = wrap.w_full().px(px(16.0)).py(px(20.0));
-    wrap = wrap.debug_selector(|| "composer-model-empty".to_owned());
-    wrap = wrap.child(msg.child("No models match"));
-    wrap.child(btn.child(strings::CATALOG_CLEAR_FILTERS))
+    let click = crate::menus::model_picker::focus_and_dispatch(handler, model_focus, action, true);
+    btn.on_click(click).child(label)
 }
 
 pub(crate) fn build_model_menu_surface_at(
@@ -594,18 +647,19 @@ pub(crate) fn build_model_menu_surface_at(
         || !p2.expired_providers.is_empty()
         || state.model_picker.slug_grouped;
     let loading = state.model_picker.refreshing && !has_catalog;
+    let outdated = has_catalog && state.model_picker.outdated && !p2.custom_entry_open;
     let load_error = state
         .model_picker
         .error
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty() && !has_catalog);
     let list_inner = if !p2.custom_entry_open && loading {
         build_model_loading_state(theme)
     } else if !p2.custom_entry_open
         && let Some(err) = load_error
     {
-        build_model_error_state(err, theme)
+        build_model_error_state(err, &state.model_display, model_focus, theme, handler)
     } else {
         let (mut inner, empty) = crate::menus::model_picker_render::build_model_list_from_plan(
             state,
@@ -660,7 +714,8 @@ pub(crate) fn build_model_menu_surface_at(
     let offer = crate::local_models::offer_row(state, theme, handler);
     let reserved = offer
         .as_ref()
-        .map_or(0.0, |_| crate::local_models::OFFER_H_PX);
+        .map_or(0.0, |_| crate::local_models::OFFER_H_PX)
+        + if outdated { OUTDATED_H_PX } else { 0.0 };
     let any_panel = state.model_filter_open || p2.provider_menu_open;
     let list_el = match state.model_picker.available_height_px {
         Some(avail) => list
@@ -728,7 +783,9 @@ pub(crate) fn build_model_menu_surface_at(
             handler,
         ));
     }
-    s = s.child(menu_separator(theme)).child(list_el).child(
+    s = s.child(menu_separator(theme));
+    s = s.children(outdated.then(|| build_model_outdated_line(theme)));
+    s = s.child(list_el).child(
         build_picker_footer(state, model_focus, &footer_options, row_h, theme, handler)
             .id(("picker-footer", footer_options.scope())),
     );

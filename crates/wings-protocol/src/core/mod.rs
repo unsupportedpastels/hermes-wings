@@ -55,6 +55,9 @@ pub mod mail;
 pub mod mentions;
 mod mod_reexports;
 pub mod model_label;
+mod model_list;
+#[cfg(test)]
+mod model_list_tests;
 mod model_slash;
 pub mod model_switch;
 pub mod new_chat_model;

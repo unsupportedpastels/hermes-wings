@@ -60,6 +60,62 @@ fn slow_create_and_send_keep_one_receipt_and_retire_expired_ids() {
 }
 
 #[test]
+fn a_model_list_is_reported_late_at_30s_and_still_answered_until_120s() {
+    let list = |p: Value| Command::Rpc {
+        id: 7,
+        method: "model.options".into(),
+        params: p,
+    };
+    let late = |rx: &std::sync::mpsc::Receiver<Event>| matches!(rx.try_recv(), Ok(Event::Result { id: 7, result: Err(m) }) if m == RPC_TIMED_OUT);
+    let answer = || json!({"jsonrpc": "2.0", "id": 7, "result": {"providers": []}});
+    let at = |s: u64| Instant::now() + Duration::from_secs(s);
+    // Seconds until the gateway answers, `None` for never.
+    for after in [Some(5), Some(35), Some(100), None] {
+        let (events, rx) = mpsc::channel();
+        let ui = Ui {
+            events,
+            slot: 0,
+            wake: std::sync::Arc::new(|| {}),
+        };
+        let mut s = make_session(&ui);
+        s.outgoing(list(json!({"explicit_only": true}))).unwrap();
+        assert!(!s.expire_pending(at(29)));
+        if after != Some(5) {
+            assert!(s.expire_pending(at(31)) && late(&rx));
+            assert!(s.pending[&7].late && rx.try_recv().is_err(), "said once");
+            assert!(!s.expire_pending(at(101)) && rx.try_recv().is_err());
+        }
+        if after.is_some() {
+            s.incoming(answer()).unwrap();
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(Event::Result {
+                    id: 7,
+                    result: Ok(_)
+                })
+            ));
+        } else {
+            assert!(
+                s.expire_pending(at(125)) && late(&rx),
+                "and when it gives up"
+            );
+            s.incoming(answer()).unwrap();
+        }
+        assert!(s.pending.is_empty() && rx.try_recv().is_err());
+    }
+    // The extra read of an open menu belongs to that opening only.
+    let (events, rx) = mpsc::channel();
+    let ui = Ui {
+        events,
+        slot: 0,
+        wake: std::sync::Arc::new(|| {}),
+    };
+    let mut s = make_session(&ui);
+    s.outgoing(list(json!({"picker_usage": true}))).unwrap();
+    assert!(s.expire_pending(at(31)) && late(&rx) && s.pending.is_empty());
+}
+
+#[test]
 fn rpc_deadlines_match_desktop_defaults_and_keep_long_methods() {
     let (events, _rx) = mpsc::channel();
     let ui = Ui {

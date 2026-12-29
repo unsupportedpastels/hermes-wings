@@ -312,13 +312,12 @@ impl Client {
             return;
         }
         if refresh {
-            self.pending
-                .retain(|_, p| !matches!(p.action, Action::Models));
+            self.retire_model_reads();
         } else if self.models_loading() {
             return;
         }
         let mut params = json!({"explicit_only":true});
-        if refresh {
+        if refresh && self.asks_providers() {
             params["refresh"] = json!(true);
         }
         let mut session_id = String::new();
@@ -327,7 +326,7 @@ impl Client {
             params["session_id"] = json!(self.chat.id);
         }
         if self.rpc_sent(Action::Models, "model.options", params) {
-            self.clear_models_error();
+            self.models_asked();
             self.record_current_models_scope(self.next_id, session_id);
         }
     }
@@ -700,6 +699,7 @@ impl Client {
     }
     pub(super) fn apply_models_catalog_for(&mut self, rpc_id: u64, v: &Value) {
         let scope = self.picker_usage.take_models_scope(self.slot, rpc_id);
+        self.drop_older_model_reads(rpc_id);
         if scope.as_ref().is_some_and(|s| s.profile != self.profile()) {
             return;
         }
@@ -713,7 +713,7 @@ impl Client {
         if !self.in_scope(v) {
             return;
         }
-        self.clear_models_error();
+        self.models_answered();
         self.effort_catalog = effort::Catalog::read(v);
         let meta = status::CatalogMeta::parse(v);
         let payload_sid = field(v, "session_id");

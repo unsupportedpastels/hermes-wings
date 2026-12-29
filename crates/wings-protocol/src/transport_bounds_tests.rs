@@ -121,6 +121,8 @@ fn pending_rpcs_are_capped_and_cache_next_deadline() {
         send: false,
         correction: false,
         group_refusal: false,
+        model_list: false,
+        late: false,
     };
     s.pending.insert(12, p);
     s.expire_pending(d_short - sec(1));

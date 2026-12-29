@@ -77,8 +77,7 @@ pub(in crate::core) struct PickerUsageState {
     pub latest_speed_rpc: HashMap<(u64, u64, u64), u64>,
     pub confirmed_speed_rpc: HashMap<(u64, u64, u64), u64>,
     pub option_write_outcomes: Vec<ModelOptionOutcome>,
-    /// Sanitized single-line error from the latest failed `model.options` RPC for this profile.
-    pub models_error: Option<String>,
+    pub lists: super::super::model_list::ModelLists,
 }
 
 fn drain_matching_outcomes<T, F>(
@@ -115,17 +114,18 @@ fn cap_rpc_map<K: Copy + Eq + std::hash::Hash>(map: &mut HashMap<K, u64>, key: K
 }
 
 impl PickerUsageState {
-    pub fn reset(&mut self) {
+    /// The connection `slot` came up or went down.
+    pub fn reset(&mut self, slot: u64) {
         self.open_gen = self.open_gen.wrapping_add(1);
         self.is_open = false;
-        self.models_scopes.clear();
+        self.models_scopes.retain(|(of, _), _| *of != slot);
         self.model_pick_outcomes.clear();
         self.option_write_scopes.clear();
         self.latest_speed_rpc.clear();
         self.confirmed_speed_rpc.clear();
         self.option_write_outcomes.clear();
         self.new_chat_picks.clear();
-        self.models_error = None;
+        self.list_line_changed(slot);
     }
 
     pub fn bump_revision(&mut self) {
@@ -150,7 +150,7 @@ impl PickerUsageState {
     }
 }
 
-fn sanitize_models_error(raw: &str) -> String {
+pub(in crate::core) fn sanitize_models_error(raw: &str) -> String {
     const MAX_CHARS: usize = 240;
     let mut out = String::new();
     let mut prev_space = true;
@@ -180,37 +180,6 @@ fn sanitize_models_error(raw: &str) -> String {
     }
     out.truncate(out.trim_end().len());
     out
-}
-
-impl Client {
-    /// Returns the sanitized single-line error from the latest failed `model.options` RPC, if any.
-    pub fn models_error(&self) -> Option<&str> {
-        self.picker_usage.models_error.as_deref()
-    }
-
-    pub(in crate::core) fn clear_models_error(&mut self) {
-        if self.picker_usage.models_error.take().is_some() {
-            self.picker_usage.bump_revision();
-        }
-    }
-
-    pub(in crate::core) fn record_models_error(&mut self, rpc_id: u64, raw: &str) {
-        let scope = self.picker_usage.take_models_scope(self.slot, rpc_id);
-        if scope.as_ref().is_some_and(|s| s.profile != self.profile()) {
-            return;
-        }
-        let redacted = self.redact(raw);
-        let clean = sanitize_models_error(&redacted);
-        let msg = if clean.is_empty() {
-            "Model list unavailable".to_owned()
-        } else {
-            clean
-        };
-        if self.picker_usage.models_error.as_deref() != Some(msg.as_str()) {
-            self.picker_usage.models_error = Some(msg);
-            self.picker_usage.bump_revision();
-        }
-    }
 }
 
 impl PickerUsageState {

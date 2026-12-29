@@ -59,12 +59,21 @@ fn incomplete(ws: &WingsWorkspace, cx: &Context<WingsWorkspace>) -> bool {
         .is_some_and(|g| g.0.usage_missing() || prices_late(ws, &g.0))
 }
 
-/// Prices had time to arrive since the list was read, so the opening asks for them at once.
-pub(super) fn read_late_prices(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorkspace>) {
-    let late = |g: &ProtocolClientGlobal| prices_late(ws, &g.0);
-    if ws.is_live_mode() && cx.try_global::<ProtocolClientGlobal>().is_some_and(late) {
+/// Prices had time to arrive since the list was read, and a gateway that failed to send it may be
+/// well again, so the opening asks at once.
+pub(super) fn read_on_open(ws: &mut WingsWorkspace, cx: &mut Context<WingsWorkspace>) {
+    if !ws.is_live_mode() || !cx.has_global::<ProtocolClientGlobal>() {
+        return;
+    }
+    // In the chat this window shows: another window's agent has another list.
+    let Some(saved) = ws.pin_picker_view(cx) else {
+        return;
+    };
+    let client = &cx.global::<ProtocolClientGlobal>().0;
+    if prices_late(ws, client) || client.models_outdated() {
         read(ws, cx);
     }
+    WingsWorkspace::restore_picker_view(saved, cx);
 }
 
 /// Plans the next extra read of the open picker, if something is missing or too old.
@@ -123,3 +132,7 @@ mod tests;
 #[cfg(test)]
 #[path = "picker_usage_chat_tests.rs"]
 mod chat_tests;
+
+#[cfg(test)]
+#[path = "picker_slow_tests.rs"]
+mod slow_tests;

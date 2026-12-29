@@ -105,6 +105,28 @@ pub(super) struct Pending {
     pub(super) send: bool,
     pub(super) correction: bool,
     pub(super) group_refusal: bool,
+    pub(super) model_list: bool,
+    /// Reported as timed out, and still answered if the gateway gets to it.
+    pub(super) late: bool,
+}
+
+/// How long the answer to a model list counts after it was reported as timed out.
+const LATE_LIST: Duration = Duration::from_secs(90);
+
+pub(super) fn is_model_list(method: &str, params: &Value) -> bool {
+    method == "model.options" && params["picker_usage"] != true
+}
+
+impl Pending {
+    /// Keeps listening once for a model list that is overdue. Asking again instead would give a
+    /// slow gateway the same work twice.
+    pub(super) fn listen_on(&mut self, now: Instant) -> bool {
+        if !self.model_list || self.late {
+            return false;
+        }
+        (self.late, self.deadline) = (true, now + LATE_LIST);
+        true
+    }
 }
 
 #[derive(Default)]

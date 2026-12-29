@@ -225,6 +225,8 @@ pub struct ModelPickerState {
     pub refreshing: bool,
     /// Sanitized single-line error from the latest failed `model.options` RPC, if any.
     pub error: Option<String>,
+    /// The list is the last one known; the latest read of it failed.
+    pub outdated: bool,
     /// Optional explicit available-height override (logical px) for deterministic tests.
     pub available_height_px: Option<u32>,
     /// Phase 2 sort/filter, submenu, custom/recent, edit-mode, and notice state.

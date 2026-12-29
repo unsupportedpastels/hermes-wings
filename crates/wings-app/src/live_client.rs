@@ -358,7 +358,11 @@ impl WingsWorkspace {
     pub(crate) fn refresh_models(&mut self, cx: &mut Context<Self>) {
         let on = self.connection_mode == ConnectionMode::Connected && cx.has_global::<Pcg>();
         if on {
+            let Some(saved) = self.pin_picker_view(cx) else {
+                return;
+            };
             cx.update_global::<Pcg, _>(|g, _| g.0.load_models_refresh(true));
+            Self::restore_picker_view(saved, cx);
             self.push_toast("Refreshing models", None, ToastTone::Neutral);
         } else if self.is_live_mode() {
             let msg = Some("Connect to a gateway to refresh models.".to_owned());
