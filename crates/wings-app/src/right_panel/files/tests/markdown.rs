@@ -291,11 +291,15 @@ fn markdown_links_images_and_security_local_and_remote(cx: &mut TestAppContext) 
     dir.write("notes/pic.png", b"png");
     dir.write("top.png", b"png");
     dir.write("other.md", "# Other\n");
+    let (secret, link) = (
+        outside.0.join("secret.md"),
+        dir.0.join("notes/escape_link.md"),
+    );
     #[cfg(unix)]
-    {
-        let link = dir.0.join("notes/escape_link.md");
-        let _ = std::os::unix::fs::symlink(outside.0.join("secret.md"), &link);
-    }
+    let linked = std::os::unix::fs::symlink(secret, link).is_ok();
+    // Windows lets only administrators and developers make links.
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(secret, link).is_ok();
 
     let (win, mut vcx) = files_window(cx, &gateway, &dir);
     gateway.forget();
@@ -381,6 +385,9 @@ fn markdown_links_images_and_security_local_and_remote(cx: &mut TestAppContext) 
         "file:///etc/passwd",
         "~/secret.md",
     ] {
+        if bad == "escape_link.md" && !linked {
+            continue;
+        }
         act(&win, &mut vcx, |ws, w, cx| {
             markdown::handle_link(ws, bad, w, cx);
         });
