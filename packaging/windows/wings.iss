@@ -1,6 +1,7 @@
 ; Inno Setup 6 per-user installer script for Hermes Wings (Windows 10/11 x64).
 ;
 ; Build example (unsigned by default):
+;   .\tools\win-build-wings.ps1 -WebAppDir <path-to-dist-webapp>
 ;   iscc packaging\windows\wings.iss
 ;
 ; Optional overrides:
@@ -92,8 +93,9 @@ Name: "registerprotocol"; Description: "Register the hermes:// URL protocol hand
 
 [Files]
 Source: "{#StageDir}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-; dist-webapp is optional when staging with win-build-wings.ps1 without -WebAppDir.
-Source: "{#StageDir}\dist-webapp\*"; DestDir: "{app}\dist-webapp"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; Unlike a portable build, the installer must include the embedded pages.
+Source: "{#StageDir}\dist-webapp\index.html"; DestDir: "{app}\dist-webapp"; Flags: ignoreversion
+Source: "{#StageDir}\dist-webapp\*"; Excludes: "\index.html"; DestDir: "{app}\dist-webapp"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\fonts\*"; DestDir: "{app}\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#UninstallScript}"; DestDir: "{app}"; DestName: "win-uninstall-wings.ps1"; Flags: ignoreversion
 
@@ -160,11 +162,9 @@ begin
   begin
     Log('Microsoft Edge WebView2 Runtime (' + WebView2ClientGuid + ') was not detected.');
     Notice :=
-      'Microsoft Edge WebView2 Runtime (Evergreen) was not detected on this computer.' + #13#10 +
-      #13#10 +
+      'Microsoft Edge WebView2 Runtime (Evergreen) was not detected on this computer.' + #13#10#13#10 +
       'Hermes Wings uses WebView2 for secondary screens such as Settings and Marketplace.' + #13#10 +
-      'Download page: ' + WebView2DownloadUrl + #13#10 +
-      #13#10 +
+      'Download page: ' + WebView2DownloadUrl + #13#10#13#10 +
       'Would you like to open the WebView2 download page now? ' +
       'You can continue installing Hermes Wings either way.';
     if SuppressibleMsgBox(Notice, mbInformation, MB_YESNO, IDNO) = IDYES then
