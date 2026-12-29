@@ -110,7 +110,6 @@ pub(crate) fn rebuild(ws: &mut Ws, cx: &mut Cx<'_>) {
     let kept: Vec<CommandItem> = old.into_iter().filter(rows::is_foreign).collect();
     ws.shell.commands = rows::merge(listed, kept);
     typed::sync(ws);
-    ws.sync_view_menu_commands();
 }
 
 /// Lists the rows again without moving the highlight off the row it is on.
@@ -307,6 +306,15 @@ pub(crate) fn run(ws: &mut Ws, id: &str, window: &mut Window, cx: &mut Cx<'_>) -
 
 fn run_row(ws: &mut Ws, row: Row, window: &mut Window, cx: &mut Cx<'_>) {
     match row {
+        // A keep-open row is an explicit command, not a keystroke through
+        // a popup. Leave the search field in charge of the next key.
+        Row::Action("view.showTerminal") if ws.shell.command_palette_open => {
+            let focus = window.focused(cx);
+            crate::keymap_hooks::toggle_terminal(ws, window, cx);
+            if let Some(focus) = focus {
+                window.focus(&focus, cx);
+            }
+        }
         Row::Action(id) => keymap_run::run_menu(ws, id, window, cx),
         Row::Route(route) => open_route(ws, &route, window, cx),
         Row::Project(target) => {

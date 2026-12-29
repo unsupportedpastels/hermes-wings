@@ -4,6 +4,7 @@
 //! off and leaves its keys alone, so no shortcut looks bound and does nothing.
 
 use gpui::{Context, Window};
+use wings_shell::narrow::Side;
 
 use crate::keymap_run::chat_clear;
 use crate::right_panel::{self, Tool, terminal::Command};
@@ -37,7 +38,7 @@ pub(crate) const HOOKS: &[(&str, Hook)] = &[
         when_clear(ws, |ws| right_panel::open(ws, Tool::Files, window, cx))
     }),
     ("view.showTerminal", |ws, window, cx| {
-        terminal(ws, Command::Toggle, window, cx)
+        when_clear(ws, |ws| toggle_terminal(ws, window, cx))
     }),
     ("view.newTerminal", |ws, window, cx| {
         terminal(ws, Command::New, window, cx)
@@ -62,6 +63,25 @@ fn when_clear(ws: &mut WingsWorkspace, act: impl FnOnce(&mut WingsWorkspace)) ->
     clear
 }
 
+pub(crate) fn toggle_terminal(
+    ws: &mut WingsWorkspace,
+    window: &mut Window,
+    cx: &mut Context<WingsWorkspace>,
+) {
+    // A dismissed sheet keeps its tool in front. Reopening it must not
+    // close that tool (or start another shell).
+    if ws.browser_pane.tools.front() == Some(Tool::Terminal) && !ws.shell.shows(Side::Right) {
+        ws.shell.narrow.pin(Side::Right);
+        right_panel::open(ws, Tool::Terminal, window, cx);
+    } else {
+        right_panel::terminal::run(ws, Command::Toggle, window, cx);
+    }
+}
+
+pub(crate) fn terminal_visible(ws: &WingsWorkspace) -> bool {
+    ws.shell.shows(Side::Right) && ws.browser_pane.tools.front() == Some(Tool::Terminal)
+}
+
 /// Switching and closing need a terminal on screen; otherwise their keys stay free.
 fn terminal(
     ws: &mut WingsWorkspace,
@@ -69,9 +89,12 @@ fn terminal(
     window: &mut Window,
     cx: &mut Context<WingsWorkspace>,
 ) -> bool {
-    let shown = ws.browser_pane.tools.front() == Some(Tool::Terminal);
-    (shown || matches!(command, Command::Toggle | Command::New))
+    let shown = terminal_visible(ws);
+    (shown || command == Command::New)
         && when_clear(ws, |ws| {
+            if command == Command::New {
+                ws.shell.narrow.pin(Side::Right);
+            }
             right_panel::terminal::run(ws, command, window, cx);
         })
 }

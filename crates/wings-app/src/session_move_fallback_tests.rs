@@ -513,8 +513,14 @@ fn menu_actions_profile_routes_hide_agent_toggle_tab_bar_and_view_cmds(
         assert_eq!(ws.shell.tab_bar_hidden, Some(!was_hidden));
 
         // M-20 view menu commands close tab_menu_open and dispatch cleanly.
+        ws.shell.tab_menu_open = true;
+        ws.dispatch_shell_command(CMD_VIEW_TERMINAL, w, cx);
+        assert!(!ws.shell.tab_menu_open);
+        assert_eq!(
+            ws.browser_pane.tools.front(),
+            Some(crate::right_panel::Tool::Terminal)
+        );
         for (cmd, want_title) in [
-            (CMD_VIEW_TERMINAL, s::SIDEBAR_TERMINAL),
             (CMD_VIEW_LAYOUT_EDITOR, s::TITLEBAR_LAYOUT_EDITOR),
             (CMD_VIEW_HUD, s::TITLEBAR_ENTER_HUD),
         ] {

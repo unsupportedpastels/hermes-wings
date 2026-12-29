@@ -328,13 +328,15 @@ fn commands(ws: &Ws, cx: &Cx<'_>, out: &mut Vec<CommandItem>) {
             &words,
         ));
     }
-    let shown = ws.browser_pane.tools.front() == Some(crate::right_panel::Tool::Terminal);
-    let what = Row::Action("view.showTerminal");
-    let words = ["terminal", "shell", "console", "pty"];
-    let icon = Icon::Terminal;
-    let action = Some("view.showTerminal");
-    let label = text::TOGGLE_TERMINAL;
-    out.push(toggle(&what, label, icon, action, shown, &words));
+    if sh.active_nav.is_native() && !ws.show_connect() {
+        let shown = crate::keymap_hooks::terminal_visible(ws);
+        let what = Row::Action("view.showTerminal");
+        let words = ["terminal", "shell", "console", "pty"];
+        let icon = Icon::Terminal;
+        let action = Some("view.showTerminal");
+        let label = text::TOGGLE_TERMINAL;
+        out.push(toggle(&what, label, icon, action, shown, &words));
+    }
     out.push(toggle(
         &Row::Sidebar,
         text::TOGGLE_CHATS,

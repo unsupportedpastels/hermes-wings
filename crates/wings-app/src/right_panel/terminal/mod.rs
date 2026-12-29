@@ -203,14 +203,36 @@ fn launch(ws: &mut Ws, profile: &str, cwd: String) -> Option<Launch> {
 
 /// Opens a new terminal in the chat's folder and brings it forward.
 pub(super) fn create(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) -> bool {
-    let scope = ws.browser_pane.tools.scope().cloned();
-    let profile = scope.as_ref().map_or("", |c| c.profile.as_str());
-    let cwd = scope.as_ref().and_then(|c| c.cwd.clone());
-    let Some(launch) = launch(ws, profile, cwd.unwrap_or_default()) else {
+    // A cached project may have a chat with the same id on another agent.
+    // Its folder and profile must never choose where a new shell runs.
+    let profile = crate::workspace_mutations::norm_profile(&ws.workspace.active_profile).to_owned();
+    let scope = ws.browser_pane.tools.scope();
+    let cwd = match scope {
+        Some(s) if s.profile == profile => s.cwd.clone(),
+        _ => ws.shell.status_bar.cwd.clone(),
+    };
+    let chat = scope.map(|c| c.chat.clone()).unwrap_or_default();
+    let Some(launch) = launch(ws, &profile, cwd.unwrap_or_default()) else {
         return false;
     };
+    if ws.live.last_timeline_rev.is_some()
+        && let Some(view) = crate::workspace::draft_store::displayed_view_id(ws)
+    {
+        let Some(global) = cx.try_global::<crate::globals::ProtocolClientGlobal>() else {
+            return false;
+        };
+        let client = &global.0;
+        let Some(tab) = crate::live_client::helpers::displayed_tab(client, Some(view)) else {
+            return false;
+        };
+        if crate::workspace_mutations::norm_profile(&tab.profile) != profile
+            || client.gateway_url_for(tab) != Some(launch.connection.url.as_str())
+        {
+            return false;
+        }
+    }
     let source = Source::Shell(ws.workspace.connection_id.clone());
-    let chat = scope.map(|c| (c.chat, c.profile)).unwrap_or_default();
+    let chat = (chat, profile);
     let shell = Some((launch, String::new()));
     let id = add_tab(ws, source, chat, None, shell, window, cx);
     select(ws, id, window, cx);

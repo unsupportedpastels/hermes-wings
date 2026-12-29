@@ -9,6 +9,7 @@ use super::*;
 use crate::globals::ProtocolClientGlobal;
 
 mod dropped;
+mod workspace_keys;
 
 type Win = gpui::WindowHandle<Ws>;
 type Vcx = gpui::VisualTestContext;

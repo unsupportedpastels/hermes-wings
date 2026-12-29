@@ -467,26 +467,24 @@ fn m5_unrelated_422_does_not_trigger_move_session_workspace(cx: &mut gpui::TestA
 }
 
 #[gpui::test]
-fn m7_view_terminal_requires_usable_local_session(cx: &mut gpui::TestAppContext) {
+fn view_terminal_follows_the_connection_not_a_local_chat(cx: &mut gpui::TestAppContext) {
     let win = open_ws(cx, Lw::empty(None), CM::Connected, None);
-    let mut vcx = Vcx::from_window(win.into(), cx);
-    let has_term = |ws: &crate::workspace::WingsWorkspace| {
-        ws.shell.commands.iter().any(|c| c.id == CMD_VIEW_TERMINAL)
-    };
-    win.update(&mut vcx, |ws, _, _| {
-        ht::bind_http(ws, "http://127.0.0.1:8787", "tok");
-        for bad in [None, Some(""), Some("   "), Some(".."), Some("__new__:1")] {
-            ws.workspace.active_session_id = bad.map(str::to_owned);
-            sync_view_menu_commands_with(ws, true, |_, _| true);
-            assert!(!has_term(ws), "should omit terminal for {bad:?}");
+    win.update(cx, |ws, _, _| {
+        for session in [None, Some("__new__:1"), Some("saved"), None] {
+            ws.workspace.active_session_id = session.map(str::to_owned);
+            ws.sync_view_menu_commands();
+            assert_eq!(
+                ws.shell
+                    .commands
+                    .iter()
+                    .filter(|c| c.id == CMD_VIEW_TERMINAL)
+                    .count(),
+                1
+            );
         }
-        ws.workspace.active_session_id = Some("s-local".into());
-        sync_view_menu_commands_with(ws, true, |_, _| true);
-        assert!(has_term(ws));
-        // Clearing active session removes the stale command on refresh.
-        ws.workspace.active_session_id = None;
-        sync_view_menu_commands_with(ws, true, |_, _| true);
-        assert!(!has_term(ws));
+        ws.connection_mode = CM::Disconnected;
+        ws.sync_view_menu_commands();
+        assert!(!ws.shell.commands.iter().any(|c| c.id == CMD_VIEW_TERMINAL));
     })
     .unwrap();
 }

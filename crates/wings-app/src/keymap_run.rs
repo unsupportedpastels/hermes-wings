@@ -276,6 +276,17 @@ fn may_run_while_typing(
     window: &Window,
     cx: &Cx<'_>,
 ) -> bool {
+    // The shell yields its terminal navigation chords. An editor still owns
+    // the same arrows for selecting text, even while a terminal is visible.
+    if matches!(id, "view.nextTerminal" | "view.prevTerminal")
+        && matches!(
+            combo,
+            "ctrl+shift+up" | "ctrl+shift+down" | "mod+shift+up" | "mod+shift+down"
+        )
+        && crate::right_panel::terminal::has_focus(ws, window, cx)
+    {
+        return true;
+    }
     // Page the displayed conversation without moving focus off its sidebar button.
     let pages = matches!(combo, "pageup" | "pagedown")
         && matches!(

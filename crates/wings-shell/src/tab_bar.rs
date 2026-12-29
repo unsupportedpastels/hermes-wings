@@ -285,7 +285,10 @@ pub(crate) fn build_view_menu_surface(
     let r3 = tr(id_b, "Status bar", I::StatusBarToggle, bo, tb);
     let active_st = state.active_nav == NavDestination::Settings;
     let st = menu_row(id_s, st_l, Some(I::Settings), active_st, theme);
-    let show_terminal = has_enabled_view_command(state, CMD_VIEW_TERMINAL);
+    let terminal = state
+        .commands
+        .iter()
+        .find(|c| c.id == CMD_VIEW_TERMINAL && c.enabled);
     let show_layout = has_enabled_view_command(state, CMD_VIEW_LAYOUT_EDITOR);
     let show_hud = has_enabled_view_command(state, CMD_VIEW_HUD);
     let cmd_row = |id: &'static str, label: &'static str, glyph: I, cmd: &'static str| {
@@ -294,13 +297,16 @@ pub(crate) fn build_view_menu_surface(
             .on_click(click(SA::RunCommand(cmd.to_owned())))
     };
     let mut surface = surface.child(r1).child(r2).child(r3);
-    if show_terminal {
-        surface = surface.child(cmd_row(
-            "portal-view-terminal",
+    if let Some(item) = terminal {
+        let id = "portal-view-terminal";
+        let row = tr(
+            id,
             strings::SIDEBAR_TERMINAL,
             I::Terminal,
-            CMD_VIEW_TERMINAL,
-        ));
+            item.active,
+            SA::RunCommand(item.id.clone()),
+        );
+        surface = surface.child(row.debug_selector(move || id.to_owned()));
     }
     if show_layout || show_hud {
         surface = surface.child(menu_separator(theme));

@@ -17,13 +17,10 @@ use wings_i18n::generated::strings as s;
 use wings_protocol::http_proxy::{HttpProxyClient, ProxyRequest};
 use wings_shell::model::{CommandItem, ToastTone as Tone};
 use wings_shell::tab_bar::{CMD_VIEW_HUD, CMD_VIEW_LAYOUT_EDITOR, CMD_VIEW_TERMINAL};
-use wings_sidebar::model::{
-    ProfileMenuAction, ProfileMenuKind, SessionMenuOwner, SidebarAction as SA,
-};
+use wings_sidebar::model::{ProfileMenuAction, ProfileMenuKind, SessionMenuOwner};
 
 use super::C;
 use super::archive_undo;
-use super::project_crud::open_terminal_glue;
 use crate::export_unopened_glue::resolve_session_owner;
 use crate::globals::ProtocolClientGlobal as ClientGlobal;
 use crate::live_client::helpers::{
@@ -646,42 +643,20 @@ pub(super) fn handle_profile_menu(
     ws.open_settings_route(&route, w, cx);
 }
 
-fn usable_terminal_session(ws: &WingsWorkspace) -> Option<String> {
-    ws.workspace
-        .active_session_id
-        .as_deref()
-        .and_then(sanitize_session_id)
-        .filter(|id| !id.starts_with("__new__"))
-        .map(str::to_owned)
-}
-
-pub(super) fn sync_view_menu_commands_with(
-    ws: &mut WingsWorkspace,
-    connected: bool,
-    can_open: impl FnOnce(&WingsWorkspace, &str) -> bool,
-) {
+/// The embedded shell runs on the connected gateway, even in a fresh chat.
+/// Only the separate sidebar action needs a local folder and external launcher.
+pub(super) fn sync_view_menu_commands(ws: &mut WingsWorkspace, connected: bool) {
     ws.shell.commands.retain(|c| {
         !matches!(
             c.id.as_str(),
             CMD_VIEW_TERMINAL | CMD_VIEW_LAYOUT_EDITOR | CMD_VIEW_HUD
         )
     });
-    if connected
-        && let Some(sid) = usable_terminal_session(ws)
-        && open_terminal_glue::is_local_connection(ws)
-        && can_open(ws, &sid)
-    {
-        ws.shell
-            .commands
-            .push(CommandItem::new(CMD_VIEW_TERMINAL, s::SIDEBAR_TERMINAL));
+    if connected {
+        let mut item = CommandItem::new(CMD_VIEW_TERMINAL, s::SIDEBAR_TERMINAL);
+        item.active = crate::keymap_hooks::terminal_visible(ws);
+        ws.shell.commands.push(item);
     }
-}
-
-/// Registers capability-gated `M-20` View menu commands into `shell.commands`.
-pub(super) fn sync_view_menu_commands(ws: &mut WingsWorkspace, connected: bool) {
-    sync_view_menu_commands_with(ws, connected, |w, sid| {
-        open_terminal_glue::can_open_in_terminal(w, Some(sid))
-    });
 }
 
 /// Dispatches `M-20` View menu commands (`Terminal`, gated `Layout editor` / `HUD`).
@@ -694,14 +669,7 @@ pub(super) fn handle_view_menu_command(
     match cmd_id {
         CMD_VIEW_TERMINAL => {
             ws.shell.tab_menu_open = false;
-            if let Some(sid) = usable_terminal_session(ws)
-                && open_terminal_glue::is_local_connection(ws)
-            {
-                let _ =
-                    open_terminal_glue::dispatch_action(ws, &SA::OpenSessionInTerminal(sid), w, cx);
-            } else {
-                ws.toast(s::SIDEBAR_TERMINAL, None, Tone::Neutral, cx);
-            }
+            crate::keymap_run::run_menu(ws, "view.showTerminal", w, cx);
             true
         }
         CMD_VIEW_LAYOUT_EDITOR => {
