@@ -8,7 +8,7 @@
 use super::Ws;
 use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::live_client::helpers::displayed_tab;
-use crate::workspace::{ConnectionMode, draft_store::displayed_view_id};
+use crate::workspace::ConnectionMode;
 use crate::workspace_mutations::norm_profile;
 use gpui::App;
 
@@ -28,7 +28,7 @@ impl BrowserPaneScope {
             .is_live_mode()
             .then(|| cx.try_global::<Pcg>())
             .flatten()
-            .and_then(|g| displayed_tab(&g.0, displayed_view_id(ws)))
+            .and_then(|g| displayed_tab(&g.0, ws.front_chat()))
             .map(|tab| {
                 let id = (!tab.chat.id.is_empty()).then(|| tab.chat.id.clone());
                 let stored = (!tab.chat.stored.is_empty()).then(|| tab.chat.stored.clone());

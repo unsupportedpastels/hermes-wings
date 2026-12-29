@@ -204,7 +204,7 @@ fn profile_ready_for_window(ws: &Ws, target: &str, cx: &App) -> bool {
         let phase = if ws.live.multi_window_pinned {
             crate::live_client::helpers::displayed_tab(
                 &g.0,
-                crate::workspace::draft_store::displayed_view_id(ws)
+                ws.front_chat()
                     .or_else(|| ws.live.last_timeline_rev.map(|(v, _, _)| v)),
             )
             .map_or(g.0.phase, |t| g.0.phase_for(t))
@@ -581,7 +581,7 @@ pub(crate) fn window_tab_owner(ws: &Ws, cx: &gpui::App) -> (Option<String>, Opti
         && let Some(g) = cx.try_global::<crate::globals::ProtocolClientGlobal>()
         && let Some(tab) = crate::live_client::helpers::displayed_tab(
             &g.0,
-            crate::workspace::draft_store::displayed_view_id(ws)
+            ws.front_chat()
                 .or_else(|| ws.live.last_timeline_rev.map(|(v, _, _)| v)),
         )
     {

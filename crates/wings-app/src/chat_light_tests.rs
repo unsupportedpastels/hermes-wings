@@ -462,3 +462,24 @@ fn attach_dialog_is_owned_by_window_and_inserts_in_the_origin_editor(cx: &mut Te
     press(cx, rig.main, "escape");
     assert!(v.debug_bounds("composer-dialog").is_none());
 }
+
+#[gpui::test]
+fn notification_source_is_the_front_chat_even_when_a_peer_last_selected(cx: &mut TestAppContext) {
+    use crate::live_bridge::native_notify;
+    let rig = connected(cx, "split-front-source");
+    let other = rig
+        .main
+        .read_with(cx, |ws, _| ws.live.tab_view_ids["a"])
+        .unwrap();
+    cx.update_global::<Pcg, _>(|g, _| {
+        let i = g.0.index_of(other).unwrap();
+        g.0.select(i);
+    });
+    rig.main
+        .read_with(cx, |ws, cx| {
+            assert_eq!(ws.front_chat(), Some(ws.live.tab_view_ids["b"]));
+            assert_eq!(native_notify::active_sid(ws, cx).as_deref(), Some("rt:b"));
+            assert_eq!(cx.global::<Pcg>().0.chat.id, "rt:a");
+        })
+        .unwrap();
+}

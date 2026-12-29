@@ -9,7 +9,7 @@ use wings_shell::model::ToastTone;
 use super::super::retry;
 use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::live_client::helpers::{displayed_tab, focus_view_guard, restore_view_guard};
-use crate::workspace::{WingsWorkspace, draft_store::displayed_view_id};
+use crate::workspace::WingsWorkspace;
 
 type Ws = WingsWorkspace;
 
@@ -44,7 +44,7 @@ pub(super) fn ask(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
     if busy || url.is_empty() || !cx.has_global::<Pcg>() {
         return;
     }
-    let displayed = displayed_view_id(ws);
+    let displayed = ws.front_chat();
     let sent = cx.update_global::<Pcg, _>(|g, _| {
         let tab = displayed_tab(&g.0, displayed).filter(|t| !t.chat.id.is_empty())?;
         let (view, session) = (tab.view_id, tab.chat.id.clone());

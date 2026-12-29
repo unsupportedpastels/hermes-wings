@@ -175,3 +175,29 @@ fn open_in_split_menu_defaults_to_right_and_keeps_the_unsent_slot(cx: &mut TestA
     assert!(v.debug_bounds("new-chat-in-split").is_none());
     assert_eq!(cx.update(saved_now)[GATEWAY][0].tabs.len(), 2);
 }
+
+#[gpui::test]
+fn closing_one_split_window_does_not_change_the_others_layout(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(splits::entry::SplitChats));
+    let main = divided(saved(&["a", "b"], 0, &[]), Edge::Right);
+    let second = divided(saved(&["c", "d"], 1, &[]), Edge::Bottom);
+    let rig = launch(cx, "split-closed", vec![main, second], true);
+    let peer = others(cx, rig.main)[0];
+    sync(cx, rig.main);
+    sync(cx, peer);
+    let expected = cx.update(saved_now)[GATEWAY][0].clone();
+    peer.update(cx, |_, w, cx| {
+        w.defer(cx, crate::window_bounds::close_window)
+    })
+    .unwrap();
+    cx.run_until_parked();
+    sync(cx, rig.main);
+    cx.update(flush);
+    let file = tabs_file::load(&rig.dir.join("wings-tabs.json"));
+    assert_eq!(file[GATEWAY].len(), 1);
+    assert_eq!(
+        arrangement(&file[GATEWAY][0]).save(),
+        arrangement(&expected).save()
+    );
+    assert!(others(cx, rig.main).is_empty());
+}

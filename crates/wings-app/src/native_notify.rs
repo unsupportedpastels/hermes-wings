@@ -770,26 +770,25 @@ pub(crate) fn accept_switch_nav(
 ) {
     activate::accept_switch_nav(owner_id, target, nav, cx);
 }
+fn shown<'a>(ws: &Ws, cx: &'a App) -> Option<&'a Tab> {
+    let g = ws.is_live_mode().then(|| cx.try_global::<Pcg>())??;
+    let split = ws.live.splits.as_ref().is_some_and(|l| l.host.is_some());
+    let view = split.then(|| ws.front_chat()).flatten();
+    crate::live_client::helpers::displayed_tab(&g.0, view)
+}
 pub(crate) fn active_profile(ws: &Ws, cx: &App) -> Option<String> {
-    let live = ws.is_live_mode().then(|| {
-        let g = cx.try_global::<Pcg>()?;
-        text::tab_profile(&g.0.tabs.get(g.0.selected)?.profile)
-    });
-    live.flatten()
+    shown(ws, cx)
+        .and_then(|t| text::tab_profile(&t.profile))
         .or_else(|| text::tab_profile(&ws.workspace.active_profile))
 }
 pub(crate) fn active_sid(ws: &Ws, cx: &App) -> Option<String> {
-    let live = ws.is_live_mode().then(|| {
-        let g = cx.try_global::<Pcg>()?;
-        g.0.tabs.get(g.0.selected).and_then(tab_sid)
-    });
-    let fallback = || {
+    shown(ws, cx).and_then(tab_sid).or_else(|| {
         ws.workspace
             .active_session_id
             .as_deref()
             .and_then(clean_sid)
-    };
-    live.flatten().or_else(|| fallback().map(str::to_owned))
+            .map(str::to_owned)
+    })
 }
 pub(crate) fn tab_sid(t: &Tab) -> Option<String> {
     let raw = [&t.chat.id, &t.chat.stored][usize::from(t.chat.id.is_empty())];
