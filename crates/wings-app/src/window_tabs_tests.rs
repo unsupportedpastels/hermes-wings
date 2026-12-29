@@ -391,6 +391,54 @@ fn a_closed_window_hands_over_its_working_chats(cx: &mut TestAppContext) {
     assert_eq!(strip(cx, rig.main), ["*a", "b"]);
 }
 
+/// Build 14 saved a closed window as a copy of one that stayed.
+#[gpui::test]
+fn a_copy_of_another_window_is_not_opened(cx: &mut TestAppContext) {
+    let windows = vec![
+        saved(&["a", "b"], 0, &[]),
+        saved(&["b"], 0, &[]),
+        saved(&["b", "c"], 1, &[]),
+    ];
+    let rig = launch(cx, "copy", windows, true);
+    let rest = others(cx, rig.main);
+    assert_eq!(rest.len(), 1);
+    assert_eq!(strip(cx, rig.main), ["*a", "b"]);
+    assert_eq!(strip(cx, rest[0]), ["*c"]);
+}
+
+/// The system closes a window a moment after it asked, and the window may draw once more.
+#[gpui::test]
+fn a_closed_window_stays_closed_after_a_restart(cx: &mut TestAppContext) {
+    for first in [false, true] {
+        let windows = vec![saved(&["a"], 0, &[]), saved(&["b", "c"], 0, &[])];
+        let rig = launch(cx, "gone", windows, true);
+        let second = others(cx, rig.main)[0];
+        let (goes, stays) = if first {
+            (rig.main, second)
+        } else {
+            (second, rig.main)
+        };
+        let kept = strip(cx, stays);
+        goes.update(cx, |_, w, cx| w.defer(cx, window_closing))
+            .unwrap();
+        cx.run_until_parked();
+        sync(cx, goes);
+        sync(cx, stays);
+        goes.update(cx, |_, w, _| w.remove_window()).unwrap();
+        cx.run_until_parked();
+        sync(cx, stays);
+
+        assert_eq!(strip(cx, stays), kept);
+        let saved = cx.update(saved_now).remove(GATEWAY).unwrap();
+        let chats = |w: &SavedWindow| w.tabs.iter().map(|t| t.chat.clone()).collect::<Vec<_>>();
+        let want: &[&str] = if first { &["b", "c"] } else { &["a"] };
+        assert_eq!(saved.iter().map(chats).collect::<Vec<_>>(), [want]);
+        stays.update(cx, |_, w, _| w.remove_window()).unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| drop(cx.remove_global::<WindowTabs>()));
+    }
+}
+
 #[gpui::test]
 fn a_closed_tab_returns_to_its_place_with_its_draft(cx: &mut TestAppContext) {
     let rig = launch(cx, "reopen", vec![saved(&["a", "b", "c"], 1, &[])], true);

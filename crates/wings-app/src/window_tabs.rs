@@ -43,6 +43,8 @@ struct Entry {
 struct WindowTabs {
     /// In opening order; the first is the main window.
     windows: Vec<Entry>,
+    /// Closed, but the system has not taken them away yet; they may still draw.
+    closed: HashSet<EntityId>,
     pending_share: HashSet<u64>,
     /// The gateway whose tabs are open. Nothing is saved before its tabs came back.
     gateway: Option<String>,
@@ -166,6 +168,9 @@ pub(crate) fn before_projection(ws: &mut Ws, cx: &mut Context<Ws>) {
     let shown = client.tabs.get(client.selected).map(|t| t.view_id);
     let open: Vec<u64> = client.tabs.iter().map(|t| t.view_id).collect();
     let state = global(cx);
+    if state.closed.contains(&own) {
+        return;
+    }
     let at = state.at(own);
     let before = std::mem::replace(&mut state.windows[at].shown, shown);
     let gone_before = before.is_some_and(|b| !open.contains(&b));
@@ -278,6 +283,9 @@ pub(crate) fn reattach_shared(tab_id: &str, cx: &mut Context<Ws>) -> Option<u64>
 /// `true` when a restore was scheduled.
 pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) -> bool {
     let own = cx.entity_id();
+    if global(cx).closed.contains(&own) {
+        return false;
+    }
     let Some(client) = cx.try_global::<Pcg>().map(|g| &g.0) else {
         return false;
     };
@@ -308,6 +316,7 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
         .into_iter();
     let main = saved.next().filter(|w| !w.tabs.is_empty());
     let mut others: Vec<SavedWindow> = saved.filter(|w| launch && !w.tabs.is_empty()).collect();
+    saved_early::drop_copies(main.as_ref(), &mut others);
     let (restores, found) = (main.is_some(), main.is_some() || !others.is_empty());
     let early = crate::resume_last::early_chat(cx);
     if found {
@@ -413,6 +422,9 @@ fn current(cx: &App) -> bool {
 
 /// Notes what a window shows now. `false` when nothing changed.
 fn note(ws: &Ws, own: EntityId, window: &Window, cx: &mut App) -> bool {
+    if global(cx).closed.contains(&own) {
+        return false;
+    }
     if cx.global::<Pcg>().0.has_unnamed_drafts() {
         cx.update_global::<Pcg, _>(|g, _| g.0.name_unsent_drafts());
     }
@@ -541,6 +553,7 @@ pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
         })
         .collect();
     state.windows.remove(at);
+    state.closed.insert(own);
     let stays = state.windows.iter().find_map(|e| e.shown);
     state.prune_main();
     state.save_seq += 1;

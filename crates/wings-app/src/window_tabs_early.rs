@@ -108,6 +108,23 @@ pub(super) fn set_aside(stray: Option<u64>, main: &SavedWindow, cx: &mut App) {
     });
 }
 
+/// Leaves out a window whose chats all come back in an earlier one: it would open empty. Older
+/// versions saved a closed window like that.
+pub(super) fn drop_copies(main: Option<&SavedWindow>, others: &mut Vec<SavedWindow>) {
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut brings_a_chat = |w: &SavedWindow| {
+        let mut new = false;
+        for tab in &w.tabs {
+            new |= tab.chat.is_empty() || seen.insert((tab.agent.clone(), tab.chat.clone()));
+        }
+        new
+    };
+    if let Some(main) = main {
+        brings_a_chat(main);
+    }
+    others.retain(brings_a_chat);
+}
+
 /// The main window opens where the window used last was. When that was one of `others`, the two
 /// would cover each other exactly: that one takes the place where the main window was `before`.
 pub(super) fn keep_apart(
