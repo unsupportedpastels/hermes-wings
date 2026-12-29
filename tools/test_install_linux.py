@@ -270,13 +270,26 @@ fi
         ]:
             self.install(*args, code=1, **extra)
             self.assertEqual(exe.read_text(), "old app")
-        shutil.copy("/bin/sleep", exe)
-        proc = subprocess.Popen([str(exe), "45"])
-        try:
-            self.assertIn("running", self.install(*args, code=1))
-        finally:
-            proc.terminate()
-            proc.wait()
+        # bash runs under any name. Programs such as sleep can be links to one shared
+        # binary that picks its command from the name, so a renamed copy exits at once.
+        shutil.copy("/bin/bash", exe)
+        with subprocess.Popen(
+            [str(exe), "-c", "echo ready; read -r"],
+            env=self.env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as proc:
+            try:
+                self.assertEqual(
+                    proc.stdout.readline(), "ready\n", "the stand-in app did not start"
+                )
+                self.assertIsNone(proc.poll(), "the stand-in app ended too early")
+                self.assertEqual(Path(f"/proc/{proc.pid}/exe").resolve(), exe)
+                self.assertIn("running", self.install(*args, code=1))
+            finally:
+                proc.kill()
 
     def test_protect_data_and_unowned_folders(self):
         for folder in (self.home / ".hermes", self.app, self.build / "sub"):
