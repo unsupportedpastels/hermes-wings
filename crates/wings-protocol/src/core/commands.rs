@@ -131,6 +131,7 @@ impl Client {
             roster_unsupported: false,
             profile_rosters: Default::default(),
             background_holds: Default::default(),
+            idle_replies: 0,
             removed_sessions: Default::default(),
             recently_settled: Default::default(),
             agent_screens: Default::default(),

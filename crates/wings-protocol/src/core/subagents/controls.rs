@@ -113,6 +113,7 @@ pub struct SubagentControlsState {
     pub tail_errors: HashMap<String, String>,
     /// Rich detail side-table keyed by `subagent_id`.
     pub details: HashMap<String, SubagentDetail>,
+    pub branches: super::SubagentBranches,
 }
 
 impl SubagentControlsState {

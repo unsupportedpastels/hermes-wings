@@ -74,6 +74,7 @@ pub(super) fn rpc_timeout(method: &str, params: &Value) -> Duration {
         | "session.interrupt"
         | "session.list"
         | "session.status"
+        | "session.worktrees"
         | "setup.status"
         | "shared_metrics.status"
         | "subagent.list"

@@ -12,6 +12,7 @@ mod delegate;
 mod history;
 mod retire;
 mod rows;
+mod worktrees;
 pub use super::types::SubagentSummary;
 pub use controls::{
     SUBAGENT_TAIL_MAX_BYTES, SubagentControlFeedback, SubagentControlKind, SubagentControlStatus,
@@ -24,6 +25,7 @@ pub(in crate::core) use retire::{
 };
 use retire::{trimmed_delegation_id, upsert_subagent_inner};
 pub use rows::*;
+pub use worktrees::{SESSION_WORKTREES_POLL, SubagentBranches};
 
 /// The child's report did not say which task of its call it is, as on older gateways.
 pub const NO_TASK_INDEX: usize = usize::MAX;

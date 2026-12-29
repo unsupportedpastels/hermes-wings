@@ -143,6 +143,19 @@ export function createChatViews(store, data, refuse) {
     for (const id of ids) subagents.push(...(store.activeTurns.get(id)?.children?.values() ?? []))
     return { subagents, ...finished(units.filter(owned), subagents, refuse) }
   }
+  // A task's `branch` is the checkout it works in; the chat itself works in the first row.
+  function worktrees(p, boundProfile) {
+    const profile = check('session.worktrees', p, boundProfile)
+    if (!text(p.session_id) || Object.keys(p).some((k) => k !== 'session_id' && k !== 'profile')) throw refuse('invalid_params')
+    const row = store.findSession(p.session_id)
+    if (!row) throw refuse('not_found')
+    if (row.profile !== profile || ambiguous.has(row.id)) throw refuse('profile_mismatch')
+    const repo = '/srv/workspaces/project'
+    const tasks = store.liveWorkRoster.filter((r) => r.profile === profile && r.session_id === row.id).flatMap((r) => r.tasks ?? [])
+    return { worktrees: [{ path: repo, repo, branch: 'main', subagent_id: null, goal: null }, ...tasks.filter((k) => k.branch)
+      .map((k) => ({ path: `${repo}/${k.branch}`, repo, branch: k.branch, subagent_id: k.subagent_id, goal: k.goal ?? null }))] }
+  }
+
   // Store one current view per socket for each synthetic chat. A send is a
   // property of the turn, not of the socket that happened to start the turn.
   function attach(row, profile, conn, sessionId) {
@@ -203,5 +216,5 @@ export function createChatViews(store, data, refuse) {
     }
   }
 
-  return { event, settle, roster, list, isOpen, attach, submit, detach, close, publish }
+  return { event, settle, roster, list, worktrees, isOpen, attach, submit, detach, close, publish }
 }

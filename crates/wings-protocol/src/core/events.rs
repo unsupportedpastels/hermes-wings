@@ -515,6 +515,7 @@ impl Client {
             Action::BotAttach(tx) => return self.fail_bot_attach(tx, message),
             Action::Detach | Action::Directory(_) | Action::Group(..) => return,
             Action::ProcessList(_) => return,
+            Action::SessionWorktrees(b) => return self.session_worktrees_failed(b, message),
             Action::SubagentList(binding, _) => return self.subagent_list_failed(binding),
             Action::SubagentControl(rpc) => return self.subagent_control_failed(rpc, message),
             Action::SubagentRoster(p) => return self.roster_failed(&p, &self.redact(message)),
@@ -770,6 +771,7 @@ impl Client {
                 self.terminal_font = field(&cfg["terminal"], "font_family").trim().to_owned();
             }
             Action::ProcessList(binding) => self.process_list_receipt(rpc_id, binding, &v),
+            Action::SessionWorktrees(binding) => self.session_worktrees_receipt(binding, &v),
             Action::SubagentList(binding, rev) => self.subagent_list_receipt(binding, rev, &v),
             Action::SubagentControl(rpc) => self.subagent_control_receipt(rpc, &v),
             Action::SubagentRoster(profile) => self.roster_reply(rpc_id, &profile, &v),

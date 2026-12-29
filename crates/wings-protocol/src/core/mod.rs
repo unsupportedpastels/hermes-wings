@@ -174,6 +174,7 @@ pub(in crate::core) enum Action {
     Capabilities(u64, Model),
     DefaultEffort,
     ProcessList(u64),
+    SessionWorktrees(u64),
     ProcessKill(u64, String),
     SubagentList(u64, u64),
     SubagentControl(subagents::controls::SubagentRpc),
@@ -296,6 +297,8 @@ pub struct Client {
     /// Per-profile live work roster sources (`subagent.roster`), window-scoped.
     pub profile_rosters: HashMap<String, status_stack::ProfileRoster>,
     pub(in crate::core) background_holds: status_stack::BackgroundHolds,
+    /// Replies since the last look that changed nothing a window shows.
+    pub(in crate::core) idle_replies: usize,
     /// Stored ids whose turn ended within Desktop's settle grace window
     /// (store/session-states.ts:614-638, SESSION_SETTLE_GRACE_MS = 30s).
     pub recently_settled: HashMap<String, std::time::Instant>,

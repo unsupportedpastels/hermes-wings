@@ -98,6 +98,7 @@ impl Client {
                             | Action::Capabilities(..)
                             | Action::Breakdown(_)
                             | Action::ProcessList(_)
+                            | Action::SessionWorktrees(_)
                             | Action::SubagentList(..)
                             | Action::SubagentRoster(_)
                             | Action::SessionControlRead(_)

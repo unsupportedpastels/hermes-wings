@@ -3265,6 +3265,8 @@ function handleRpcMethod(store, method, params, ctx) {
 
     case 'subagent.list':
       return store.chatViews.list(p, boundProfile)
+    case 'session.worktrees':
+      return store.chatViews.worktrees(p, boundProfile)
     case 'subagent.roster':
       return store.chatViews.roster(profile)
 
