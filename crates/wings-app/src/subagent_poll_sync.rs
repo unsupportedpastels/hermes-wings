@@ -4,8 +4,9 @@
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Window};
-use wings_protocol::core::Client;
+use wings_composer::SubagentStackState;
 use wings_protocol::core::status_stack::ROSTER_POLL;
+use wings_protocol::core::{Client, Tab};
 
 use crate::live_client::sync::{
     ROSTER_ACTIVE_BACKSTOP, ROSTER_IDLE_BACKSTOP, SUBAGENT_LIST_BACKSTOP, SUBAGENT_TAIL_PUSH_POLL,
@@ -47,6 +48,41 @@ pub(super) const fn tail_interval(client: &Client) -> Duration {
         SUBAGENT_TAIL_PUSH_POLL
     } else {
         SUBAGENT_TAIL_POLL
+    }
+}
+
+/// Reads the branches of the chat whose open subagent rows this window shows.
+pub(super) fn ask_branches(client: &mut Client, shown: Option<u64>, now: Instant) {
+    let live = |t: &Tab| t.chat.subagents.iter().any(|s| s.status.is_live());
+    if let Some(view) = shown
+        && client.tabs.iter().any(|t| t.view_id == view && live(t))
+    {
+        client.refresh_session_worktrees(view, now);
+    }
+}
+
+/// Copies the chat's subagents, its roster seed and the branches, each when it changed.
+pub(super) fn show_rows(client: &Client, tab: &Tab, out: &mut SubagentStackState) {
+    let mut refold = out.live != tab.chat.subagents;
+    if refold {
+        out.live = tab.chat.subagents.clone();
+    }
+    let (seed_count, seed_tasks) = match client.roster_entry_for_tab(tab) {
+        Some(entry) => (entry.subagents, entry.tasks),
+        None => (0, Vec::new()),
+    };
+    if out.seed_count != seed_count || out.seed_tasks != seed_tasks {
+        (out.seed_count, out.seed_tasks) = (seed_count, seed_tasks);
+        refold = true;
+    }
+    if refold {
+        out.fold_rows();
+    }
+    let known = tab.chat.subagent_controls.branches.by_id();
+    let shown = |(id, name): (&String, &String)| out.branches.get(id).is_some_and(|b| b == name);
+    if known.len() != out.branches.len() || !known.iter().all(shown) {
+        let copy = |(id, name): (&String, &String)| (id.clone(), name.clone().into());
+        out.branches = known.iter().map(copy).collect();
     }
 }
 
@@ -104,3 +140,7 @@ pub(super) fn push_shared_timestamps(
         active_view.and_then(|v| polls.tail_poll.as_ref().map(|(id, t)| (v, id.clone(), *t)));
     sync_subagent_timestamps_out(ws, out_roster, out_list, out_tail, cx);
 }
+
+#[cfg(test)]
+#[path = "subagent_branches_tests.rs"]
+mod branches_tests;

@@ -460,6 +460,7 @@ fn tick_polls_with(
         let client = &mut g.0;
         let sel = selected_id.as_deref();
         tick_client_polls(client, polls, window_visible, pane_visible, sel, now);
+        poll_sync::ask_branches(client, active_view.filter(|_| tail_visible), now);
         let mut changed = false;
         if let Some(tab) = client.tabs.get(client.selected)
             && (transcript_busy || tab.chat.busy || tab.chat.compacting())
@@ -472,8 +473,8 @@ fn tick_polls_with(
             }
         }
         if subagents.has_items() && subagents.now_ms != now_ms {
+            changed |= tail_visible && subagents.clock_moves(now_ms);
             subagents.now_ms = now_ms;
-            changed |= tail_visible;
         }
         changed
     });
@@ -515,17 +516,7 @@ pub(crate) fn sync_tab_subagents(
     }
     polls.active_tab = Some(key);
 
-    if out.live != tab.chat.subagents {
-        out.live = tab.chat.subagents.clone();
-    }
-    let (seed_count, seed_tasks) = match client.roster_entry_for_tab(tab) {
-        Some(entry) => (entry.subagents, entry.tasks),
-        None => (0, Vec::new()),
-    };
-    out.seed_count = seed_count;
-    if out.seed_tasks != seed_tasks {
-        out.seed_tasks = seed_tasks;
-    }
+    poll_sync::show_rows(client, tab, out);
     let controls = &tab.chat.subagent_controls;
     if out.feedback != controls.feedback {
         out.feedback = controls.feedback.clone();

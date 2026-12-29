@@ -29,7 +29,7 @@ struct Harness {
     win: WindowHandle<WingsWorkspace>,
     events: mpsc::Sender<Event>,
     wake: Wake,
-    _wire: UnboundedReceiver<Command>,
+    wire: UnboundedReceiver<Command>,
 }
 
 fn ev(kind: &str, payload: Value) -> Event {
@@ -100,7 +100,7 @@ impl Harness {
             win,
             events,
             wake,
-            _wire: wire,
+            wire,
         }
     }
 
@@ -531,4 +531,70 @@ fn hidden_window_non_native_nav_and_empty_chat_defer_wait_redraw(cx: &mut TestAp
             })
             .unwrap()
     );
+}
+
+#[gpui::test]
+fn the_same_branches_again_draw_nothing_and_new_ones_draw_once(cx: &mut TestAppContext) {
+    let _pin = crate::live_project::reuse::pin_epoch_s(120);
+    let mut h = Harness::open(cx, 1, 25.0);
+    let start = [
+        "subagent.start",
+        "You are a read-only worker.\nscanId: scan_1\nattemptId: att_1",
+    ];
+    let child = json!({"subagent_id": "sa-1", "goal": start[1], "status": "running"});
+    h.send(cx, [ev(start[0], child)]);
+    h.win
+        .update(cx, |ws, _, _| {
+            ws.workspace.composer.status_drawer_open = true;
+            ws.workspace.composer.subagents.expanded = true;
+            assert_eq!(ws.workspace.composer.subagents.live.len(), 1);
+        })
+        .unwrap();
+    let base = Instant::now();
+    let mut drawn = Vec::new();
+    for (round, branch) in ["main", "main", "main", "fix-login"]
+        .into_iter()
+        .enumerate()
+    {
+        let now = base + Duration::from_secs(11 * (round as u64 + 1));
+        h.win
+            .update(cx, |ws, _, c| tick_polls_at(ws, true, now, 5_000, c))
+            .unwrap();
+        cx.run_until_parked();
+        let mut asked = Vec::new();
+        while let Ok(command) = h.wire.try_recv() {
+            if let Command::Rpc { id, method, .. } = command
+                && method == "session.worktrees"
+            {
+                asked.push(id);
+            }
+        }
+        assert_eq!(asked.len(), 1, "round {round}");
+        let row = json!({"path": "/w", "repo": "/w", "subagent_id": "sa-1", "branch": branch});
+        let result = Ok(json!({"worktrees": [row]}));
+        // Let the clocks catch up, early in a second, so only the answer can draw.
+        loop {
+            let shown = h.win.read_with(cx, |ws, cx| {
+                let turn = cx.global::<Pcg>().0.tabs[0].chat.turn_started().unwrap();
+                let row = ws.workspace.composer.subagents.live[0].started_at_ms;
+                let row = crate::subagent_glue::current_epoch_ms() - row;
+                (turn.elapsed().subsec_millis(), row.rem_euclid(1_000))
+            });
+            if matches!(shown.unwrap(), (0..=700, 0..=700)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        h.send(cx, []);
+        drawn.push(
+            h.send(
+                cx,
+                [Event::Result {
+                    id: asked[0],
+                    result,
+                }],
+            )[1],
+        );
+    }
+    assert_eq!(drawn[1..], [0, 0, 1], "chat drawings per answer");
 }

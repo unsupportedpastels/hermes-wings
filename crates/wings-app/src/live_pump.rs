@@ -123,7 +123,8 @@ pub(crate) fn drain_into_client(cx: &mut App) -> Option<(bool, Option<Phase>, bo
         false
     };
     // Preserve collapsed non-Online -> Online transitions, including Setup/Lost teardown.
-    let had_events = !drained.is_empty();
+    let events = drained.len();
+    let had_events = events > 0;
     let batch = stream_gate::Batch::of(&drained);
     let plain = batch == stream_gate::Batch::Text && stream_gate::only_prose(&drained, cx);
     let sampled = stream_gate::sampled_prose(&drained, cx);
@@ -148,10 +149,15 @@ pub(crate) fn drain_into_client(cx: &mut App) -> Option<(bool, Option<Phase>, bo
             })
         })
         .flatten();
-    if had_events {
+    let news = cx.update_global::<Pcg, _>(|g, _| g.0.take_idle_replies()) < events;
+    if had_events && !news {
+        let pump = cx.global_mut::<LivePumpGlobal>();
+        (pump.batch, pump.plain, pump.sampled) = Default::default();
+    }
+    if news {
         crate::unsent_glue::touch(cx);
     }
-    Some((had_events, left, has_rt))
+    Some((news, left, has_rt))
 }
 
 pub(super) fn pin_window_view(
