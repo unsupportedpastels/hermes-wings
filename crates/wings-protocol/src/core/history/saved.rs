@@ -292,6 +292,17 @@ impl SavedChats {
         })
     }
 
+    /// One bounded, atomically published local page for the first frame. Do not
+    /// wait behind a writer or prune on the UI thread; the worker can retry.
+    pub(super) fn preview(&self, place: &Place) -> Option<SavedReply> {
+        let _guard = self.disk.try_lock().ok()?;
+        let old = place.path().metadata().ok()?.modified().ok()?;
+        if old.elapsed().is_ok_and(|age| age >= LIMITS.age) {
+            return None;
+        }
+        read(place)
+    }
+
     /// The saved reply of a chat. A damaged or outdated file is removed instead.
     pub(super) fn load(&self, place: &Place) -> Option<SavedReply> {
         let _guard = self.lock();
@@ -461,6 +472,7 @@ pub(super) struct Copy {
     place: Place,
     /// Show the copy while the gateway is asked.
     show: bool,
+    pub(super) preview_etag: Option<String>,
 }
 
 impl Copy {
@@ -472,7 +484,12 @@ impl Copy {
     ) -> Option<Self> {
         let saved = saved?;
         let place = saved.place(a, sid)?;
-        Some(Self { saved, place, show })
+        Some(Self {
+            saved,
+            place,
+            show,
+            preview_etag: None,
+        })
     }
 
     async fn run<R: Send + 'static>(

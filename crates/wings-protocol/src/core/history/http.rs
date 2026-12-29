@@ -384,7 +384,7 @@ async fn fetch_async(
         return Err("Already on disk");
     }
     // What is on disk is shown at once, and stays if the gateway says it still holds.
-    let mut etag = None;
+    let mut etag = copy.as_ref().and_then(|c| c.preview_etag.clone());
     if let Some(copy) = &copy
         && let Some(found) = copy.load().await
     {

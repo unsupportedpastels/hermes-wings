@@ -765,6 +765,8 @@ fn only_self_recovering_resume_reads_use_the_short_deadline() {
     };
     let mut s = Session::new(&ui, "work".into());
     s.phase = Phase::Open;
+    let full = json!({"source":"desktop","display_projection":true});
+    let paged = json!({"source":"desktop","omit_messages":true});
     for (id, method, params, secs) in [
         (1, "session.events.since", json!({}), 30),
         (2, "session.resume", json!({"omit_messages": true}), 30),
@@ -775,6 +777,8 @@ fn only_self_recovering_resume_reads_use_the_short_deadline() {
             180,
         ),
         (4, "session.resume", json!({}), 180),
+        (5, "session.resume", full, 25),
+        (6, "session.resume", paged, 25),
     ] {
         let before = Instant::now();
         s.outgoing(Command::Rpc {

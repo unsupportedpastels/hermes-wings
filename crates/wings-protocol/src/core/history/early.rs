@@ -1,7 +1,7 @@
 //! Shows a chat before its agent is online: the copy on disk at once, and the first page over
 //! HTTP while the connection is still being made. It is the read the opening sends anyway, only
 //! sooner, and once per opening. Until the gateway has confirmed a copy, nothing can be done to
-//! its messages; and nothing at all while the agent is not online.
+//! its messages. New input waits in the local queue for an authoritative binding.
 use super::{Client, History, Kind, Phase, Tab, cache, http};
 use crate::gateway_auth::has_auth;
 
@@ -31,6 +31,12 @@ impl History {
 
     pub(super) fn is_early(&self) -> bool {
         self.early == Early::Reading
+    }
+
+    // Once the early page is confirmed by HTTP, the reader can page back even
+    // if the socket handshake hasn't finished. Never use a saved cursor alone.
+    pub(super) fn may_read_early(&self) -> bool {
+        self.is_early() || (self.eager_applied && !self.replace)
     }
 
     /// Whether this was an early read. Failures of one are not shown: the opening reads again.
@@ -70,7 +76,7 @@ impl Client {
     pub(super) fn may_read(&self, t: &Tab) -> bool {
         match self.phase_for(t) {
             Phase::Online => true,
-            Phase::Connecting => t.history.is_early(),
+            Phase::Connecting => t.history.may_read_early(),
             Phase::Setup | Phase::Lost => false,
         }
     }
@@ -86,6 +92,49 @@ impl Client {
         for job in &mut self.reader.jobs {
             if Some(job.id) == running {
                 job.binding = binding;
+            }
+        }
+    }
+
+    /// Restore the same owner-checked page the worker uses, before projecting
+    /// the new view. No credentials or rows cross a machine or agent switch.
+    pub(super) fn preview_saved(&mut self, i: usize) {
+        let t = &self.tabs[i];
+        if t.history.saved_seen || !t.chat.rows.is_empty() || !t.history.eager {
+            return;
+        }
+        let Some(saved) = self.reader.saved_chats() else {
+            return;
+        };
+        let (account, extras) = self
+            .parked
+            .get(&t.slot)
+            .map_or((&self.connection, &self.session_extras), |p| {
+                (&p.connection, &p.session_extras)
+            });
+        let Some(mut a) = account.clone().filter(|a| a.profile == t.profile) else {
+            return;
+        };
+        a.profile = crate::remote_owner::wire_profile(&t.profile).to_owned();
+        let sid = &t.chat.stored;
+        let Some(found) = saved.place(&a, sid).and_then(|p| saved.preview(&p)) else {
+            return;
+        };
+        let allowed = http::collect_allowed_sids(sid, t.lookup_id(), extras);
+        if let Ok(page) = super::page::parse(
+            &a,
+            sid,
+            &allowed,
+            &Kind::Tail,
+            super::older::PAGE,
+            Vec::new(),
+            &found.body,
+        ) {
+            self.show_saved(i, page, super::current_reaction_epoch());
+            let h = &mut self.tabs[i].history;
+            if h.replace {
+                h.saved_seen = true;
+                h.preview_etag = found.etag;
             }
         }
     }
@@ -124,6 +173,9 @@ impl Client {
             h.early = Early::Reading;
             h.listed = listed;
             h.request_eager(&sid);
+            if i == self.selected {
+                self.preview_saved(i);
+            }
         }
     }
 

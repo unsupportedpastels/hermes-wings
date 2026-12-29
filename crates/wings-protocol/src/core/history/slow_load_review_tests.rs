@@ -399,6 +399,17 @@ fn fail(c: &mut Client, id: u64, why: &str) {
     });
 }
 
+// Complete the new socket's handshake, if this was the foreground's first retry.
+fn poll_recovery(c: &mut Client) {
+    c.poll_history(|| {});
+    if c.phase == Phase::Connecting {
+        c.event(Event::Connecting("redial".into()));
+        c.reader.modern = true;
+        c.event(Event::Connected);
+        c.poll_history(|| {});
+    }
+}
+
 #[test]
 fn timed_out_resume_recovers_by_itself_a_bounded_number_of_times() {
     let srv = RowServer::start(json!([msg(1, "user", "hi")]));
@@ -407,7 +418,7 @@ fn timed_out_resume_recovers_by_itself_a_bounded_number_of_times() {
     drain(&mut c);
     for attempt in 0..3 {
         fail(&mut c, id, TIMED_OUT);
-        c.poll_history(|| {});
+        poll_recovery(&mut c);
         c.poll_history(|| {});
         let sent = resumes(&mut rx);
         assert_eq!(sent.len(), 1, "one resume per timeout (attempt {attempt})");
@@ -422,7 +433,7 @@ fn timed_out_resume_recovers_by_itself_a_bounded_number_of_times() {
     let mut id = resumes(&mut rx)[0].0;
     for _ in 0..3 {
         fail(&mut c, id, TIMED_OUT);
-        c.poll_history(|| {});
+        poll_recovery(&mut c);
         id = resumes(&mut rx)[0].0;
     }
     fail(&mut c, id, TIMED_OUT);
@@ -451,7 +462,7 @@ fn background_resume_timeouts_retry_one_at_a_time() {
         fail(&mut c, id, TIMED_OUT);
     }
     for _ in 0..4 {
-        c.poll_history(|| {});
+        poll_recovery(&mut c);
     }
     let sent = resumes(&mut rx);
     assert_eq!(

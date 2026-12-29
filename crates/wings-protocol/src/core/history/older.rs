@@ -1,7 +1,7 @@
 //! A chat opens with its newest messages; the older ones follow when the reader nears them, or
 //! all of them when something needs the whole chat.
 use super::saved::{self, SavedChats};
-use super::{Arc, Client, Connection, History, Kind, Phase, Tab, Value, http, json};
+use super::{Arc, Client, Connection, History, Kind, Tab, Value, http, json};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -112,7 +112,9 @@ impl Tab {
         }
         let show = !self.history.saved_seen && self.chat.rows.is_empty();
         self.history.saved_seen = true;
-        saved::Copy::new(saved, a, sid, show)
+        let mut copy = saved::Copy::new(saved, a, sid, show)?;
+        copy.preview_etag = self.history.preview_etag.take();
+        Some(copy)
     }
 
     /// Paints the copy on disk. The read goes on, and what it brings takes its place.
@@ -182,9 +184,11 @@ impl Client {
 
     /// Whether a resume of `sid` may leave the messages out, to be read page by page instead.
     pub(in crate::core) fn may_omit_messages(&self, sid: &str) -> bool {
-        self.reader.modern
-            && !self.reader.omit_refused
-            && !self.one_use
+        self.reader.modern && !self.reader.omit_refused && self.can_read_tail(sid)
+    }
+
+    pub(super) fn can_read_tail(&self, sid: &str) -> bool {
+        !self.one_use
             && self
                 .connection
                 .as_ref()
@@ -230,8 +234,9 @@ impl Client {
         if !t.history.has_older()
             || t.history.historical
             || t.history.error == Some(http::LEGACY)
-            || self.phase_for(t) != Phase::Online
-            || self.opening_tab(view)
+            || !self.may_read(t)
+            || t.history.is_unconfirmed()
+            || (self.opening_tab(view) && !t.history.eager_applied)
         {
             return false;
         }

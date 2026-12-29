@@ -348,6 +348,102 @@ fn unconfirmed_copy_blocks_prompts_and_actions_until_confirmed() {
     assert!(c.secret_prompt_for(Some(view)).is_some());
 }
 
+#[test]
+fn chat_open_first_frame_has_the_saved_copy_and_reads_past_the_fold() {
+    let (gw, dir) = seen_before();
+    let (mut c, mut rx) = dialing(&gw, &dir.0);
+    let quiet = gw.hold.lock().unwrap();
+    c.open_session_in_place("a");
+    assert!(
+        c.history.is_unconfirmed(),
+        "before the first poll or socket reply"
+    );
+    assert_eq!(loaded_from(&c), 270);
+    drop(quiet);
+    settle(&mut c);
+    let view = c.view_id;
+    assert!(
+        c.read_older(view),
+        "the short folded page can grow before hello"
+    );
+    settle(&mut c);
+    assert_eq!(loaded_from(&c), 150);
+    online(&mut c, &mut rx, 300);
+    settle(&mut c);
+    assert_eq!(loaded_from(&c), 150);
+}
+
+#[test]
+fn chat_open_during_backoff_reads_without_waiting_for_a_dial() {
+    let gw = Gateway::start(79);
+    let (mut c, _rx) = modern_client(&gw.base, "default");
+    c.lost("Gateway connection reset by peer".into());
+    c.open_session_in_place("a");
+    assert_eq!(c.phase, Phase::Connecting);
+    settle(&mut c);
+    assert_eq!(loaded_from(&c), 49);
+}
+
+#[test]
+fn chat_open_when_the_handshake_does_not_offer_omission_still_reads() {
+    let gw = Gateway::start(79);
+    let (mut c, mut rx) = modern_client(&gw.base, "default");
+    c.reader.modern = false;
+    c.open_session_in_place("a");
+    let id = take_rpc(&mut rx, "session.resume");
+    settle(&mut c);
+    assert_eq!(c.chat.rows.len(), 30);
+    c.event(Event::Result {
+        id,
+        result: Ok(json!({"session_id":"a", "messages":[{"role":"user","content":"inline"}]})),
+    });
+    assert_eq!(c.chat.rows.len(), 1);
+    assert_eq!(c.chat.rows[0].text, "inline");
+}
+
+#[test]
+fn chat_open_resume_does_not_cancel_the_page_unfolding_the_chat() {
+    let gw = Gateway::start(79);
+    let (mut c, mut rx) = modern_client(&gw.base, "default");
+    c.open_session_in_place("a");
+    c.history.listed = Some(79);
+    let id = take_rpc(&mut rx, "session.resume");
+    settle(&mut c);
+    let quiet = gw.hold.lock().unwrap();
+    let view = c.view_id;
+    assert!(c.read_older(view));
+    until(&mut c, |_| gw.asked().len() == 2);
+    c.event(Event::Result {
+        id,
+        result: Ok(omitted_resume("a", 1, 1, 79, true, json!([]))),
+    });
+    drop(quiet);
+    settle(&mut c);
+    assert_eq!(gw.asked(), [(30, None), (120, Some(49))]);
+    assert_eq!(loaded_from(&c), 0);
+}
+
+#[test]
+fn chat_open_reads_past_the_fold_before_resume() {
+    let gw = Gateway::start(79);
+    let (mut c, mut rx) = modern_client(&gw.base, "default");
+    c.open_session_in_place("a");
+    let id = take_rpc(&mut rx, "session.resume");
+    settle(&mut c);
+    assert!(c.opening() && c.history.has_older());
+    let view = c.view_id;
+    assert!(c.read_older(view));
+    settle(&mut c);
+    assert_eq!(loaded_from(&c), 0);
+    c.event(Event::Result {
+        id,
+        result: Ok(omitted_resume("a", 1, 1, 79, true, json!([]))),
+    });
+    settle(&mut c);
+    assert_eq!(loaded_from(&c), 0);
+    assert_eq!(gw.asked(), [(30, None), (120, Some(49))]);
+}
+
 /// The tabs of the last run wait asleep, also while Wings connects.
 #[test]
 fn sleeping_tabs_read_nothing_while_connecting() {

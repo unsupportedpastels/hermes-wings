@@ -177,6 +177,7 @@ pub struct History {
     early: early::Early,
     /// The copy on disk was looked at.
     saved_seen: bool,
+    preview_etag: Option<String>,
     failed_at: Option<std::time::Instant>,
     pending: Option<Kind>,
     running: Option<u64>,
@@ -642,7 +643,7 @@ impl Client {
                     continue;
                 }
                 (
-                    t.history.is_early(),
+                    t.history.may_read_early(),
                     t.slot,
                     t.profile.clone(),
                     t.view_id,

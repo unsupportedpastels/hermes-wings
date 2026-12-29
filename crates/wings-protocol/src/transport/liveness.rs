@@ -49,7 +49,9 @@ pub(super) fn rpc_timeout(method: &str, params: &Value) -> Duration {
         "clarify.respond" => 300,
         "plugins.manage" if params["action"] == "update_all" => 600,
         "wake.start" => 180,
-        // Paged resumes recover automatically; a full transcript does not.
+        // A desktop chat open is retried by the view, even if the server
+        // needs to include the messages. Mutations retain their own budgets.
+        "session.resume" if params["source"] == "desktop" => 25,
         "session.resume" if params["omit_messages"] == true => 30,
         "session.resume" => 180,
         "approval.pending"

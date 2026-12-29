@@ -213,6 +213,11 @@ impl Client {
         let warm = self.restore_warm_transcript(id);
         self.refresh_chat();
         self.finish_warm_or_eager_open(warm);
+        if self.phase == Phase::Connecting {
+            self.start_early_reads();
+        } else {
+            self.preview_saved(self.routing.unwrap_or(self.selected));
+        }
     }
 
     pub(in crate::core) fn has_streaming_tool(&self) -> bool {
@@ -325,6 +330,22 @@ impl Client {
             self.tabs[i].history.resume_timed_out = false;
             self.tabs[i].history.resume_retries += 1;
             self.with_tab(i, |c| {
+                // A socket can still answer pings after losing the reply. Give
+                // the visible chat one fresh connection, but never cut across
+                // a write. The new handshake restores the view, not its sends.
+                if !background
+                    && c.history.resume_retries == 1
+                    && c.can_force_reconnect()
+                    && !c
+                        .tabs
+                        .iter()
+                        .any(|t| t.slot == c.slot && c.has_pending_mutation(t.slot, t.view_id))
+                {
+                    c.retry = false;
+                    c.reset_error();
+                    c.force_reconnect();
+                    return;
+                }
                 c.refresh_chat();
                 c.start_eager_tail();
             });
@@ -435,7 +456,8 @@ impl Client {
     pub(in crate::core) fn start_eager_tail(&mut self) {
         if self.phase == Phase::Online
             && self.opening()
-            && self.request_paging()
+            && !self.history.legacy
+            && self.can_read_tail(&self.chat.stored)
             && !self.chat.stored.is_empty()
             && self.chat.rows.is_empty()
             && self.history.pending.is_none()
@@ -504,7 +526,9 @@ impl Client {
                 && msg_count.is_some_and(|c| c == self.history.ids.len() as u64);
             if same_sid
                 && !count_matches
-                && !next.busy
+                // Matching stored counts also vouch for a running turn when
+                // there is no live row to merge. Keep its older page in flight.
+                && (!next.busy || self.history.listed_vouches(msg_count))
                 && next.rows.is_empty()
                 && !old.is_empty()
                 && self.history.newest_row.is_some()

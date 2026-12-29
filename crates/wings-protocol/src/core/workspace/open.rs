@@ -28,7 +28,7 @@ impl Tab {
 }
 
 impl Client {
-    fn has_pending_mutation(&self, slot: u64, view: u64) -> bool {
+    pub(in crate::core) fn has_pending_mutation(&self, slot: u64, view: u64) -> bool {
         self.pending_for(slot).values().any(|p| {
             p.owner == Some(view)
                 && (matches!(
@@ -56,6 +56,9 @@ impl Client {
         self.open_owned(id);
     }
     pub fn open_session_in_place(&mut self, id: &str) {
+        if !id.is_empty() && self.phase == Phase::Lost {
+            self.reconnect();
+        }
         if !matches!(self.phase, Phase::Online | Phase::Connecting) || id.is_empty() {
             return;
         }
@@ -108,9 +111,7 @@ impl Client {
                 self.push_draft();
                 target = self.tabs.len() - 1;
             } else {
-                // Plain-clicking a sidebar chat row navigates in-place in the active pane
-                // (Desktop `open-session.ts:6-15, 265-290`), reserving new-tab creation for
-                // Cmd+Click, middle-click, or "Open in new tab".
+                // Plain sidebar clicks replace the active pane.
                 let old_view = self.view_id;
                 self.pending.retain(|_, p| p.owner != Some(old_view));
                 if !self.chat.subscription.is_empty() {
@@ -141,9 +142,7 @@ impl Client {
             || !self.chat.model.model.is_empty()
             || self.protected(self)
         {
-            // Only the sidebar's `in-place` intent spends the current pane
-            // (Desktop open-session.ts:6-15); every other door (⌘K,
-            // notifications, rewind, mail, /resume) keeps the base rules.
+            // Other entry points keep the current pane.
             let before = self.tabs.len();
             self.new_tab();
             if self.tabs.len() == before {
