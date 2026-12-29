@@ -71,6 +71,7 @@ struct PendingVerify {
 }
 
 struct PressOrigin {
+    editor: Option<gpui::EntityId>,
     mask: u128,
     focus: Option<WeakFocusHandle>,
     had_focus: bool,
@@ -85,6 +86,7 @@ impl PressOrigin {
     fn capture(ws: &Ws, window: &Window, cx: &App) -> Self {
         let focused = window.focused(cx);
         Self {
+            editor: ws.front_editor_id(),
             mask: open_blocking_mask(ws, window, cx),
             had_focus: focused.is_some(),
             focus: focused.map(|h| h.downgrade()),
@@ -96,6 +98,7 @@ impl PressOrigin {
 
     fn matches_current(&self, ws: &Ws, window: &Window, cx: &App) -> bool {
         if self.suppressed
+            || self.editor != ws.front_editor_id()
             || self.mask != open_blocking_mask(ws, window, cx)
             || self.nav != ws.shell.active_nav
             || self.transient != transient_layer_bits(ws)
@@ -389,6 +392,9 @@ fn is_fresh_overlay_handle(ws: &Ws, handle: &FocusHandle, window: &Window, cx: &
 
 fn is_workspace_field(ws: &Ws, handle: &FocusHandle, cx: &App) -> bool {
     *handle == ws.composer_input.focus_handle(cx)
+        || ws
+            .front_pane(cx)
+            .is_some_and(|p| p.read(cx).composer_input.focus_handle(cx) == *handle)
         || ws
             .group_chats
             .room_input()

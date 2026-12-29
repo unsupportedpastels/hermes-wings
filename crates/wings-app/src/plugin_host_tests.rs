@@ -708,3 +708,13 @@ fn a_switch_on_the_plugins_page_looks_at_the_disk_again(cx: &mut TestAppContext)
     assert!(!on, "the last plugin is off, so the page is gone at once");
     live.edit(|ws, _, _| assert!(!crate::plugin_overlay::is_attached(ws)));
 }
+
+/// Keep discovery pending so the normal delay timer and the explicit
+/// per-message action can be exercised from a mounted workspace.
+pub(crate) fn hold_discovery(cx: &mut gpui::App) {
+    with(cx, |host| {
+        host.checking = true;
+        host.delay.possible = Some("filter".into());
+    });
+    super::send::pump(cx);
+}

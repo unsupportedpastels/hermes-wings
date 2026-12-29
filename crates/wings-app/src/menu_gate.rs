@@ -392,6 +392,12 @@ pub(crate) fn any_blocking_surface(ws: &Ws, window: &Window, cx: &App) -> bool {
 /// Returns `true` when focus currently sits in the chat or group-chat message box.
 fn is_message_box_focused(ws: &Ws, window: &Window, cx: &App) -> bool {
     ws.composer_input.focus_handle(cx).is_focused(window)
+        || ws.front_pane(cx).is_some_and(|p| {
+            p.read(cx)
+                .composer_input
+                .focus_handle(cx)
+                .is_focused(window)
+        })
         || ws
             .group_chats
             .room_input()

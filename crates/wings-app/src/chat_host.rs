@@ -21,6 +21,7 @@ use wings_shell::split_layout::SplitLayout;
 #[derive(Clone)]
 pub(crate) struct Owner {
     pub(crate) window: gpui::WeakEntity<Ws>,
+    pub(crate) chrome: FocusHandle,
     retired: Rc<std::cell::Cell<bool>>,
     generation: u64,
     binding: u64,
@@ -35,10 +36,12 @@ impl Owner {
         client: &Client,
         view: u64,
         window: gpui::WeakEntity<Ws>,
+        chrome: FocusHandle,
     ) -> Option<Self> {
         let tab = client.tabs.get(client.index_of(view)?)?;
         Some(Self {
             window,
+            chrome,
             retired: Default::default(),
             generation,
             binding: tab.binding,
@@ -301,13 +304,27 @@ impl Slot {
             return;
         };
         let stamp = c.pane_revision(tab);
-        if self.drawn.as_ref() == Some(&stamp) && self.chat.read(cx).theme == root.theme {
+        // Plugin progress is not a gateway receipt. A slow handler can reveal
+        // the explicit send action without changing any message or draft.
+        let chat = self.chat.read(cx);
+        let ui = &chat.workspace.composer.queue_ui;
+        let held = &tab.queue.held;
+        let waiting_changed = (!ui.waiting.is_empty()
+            || !held.sends.is_empty()
+            || held.skippable().is_some())
+            && (ui.plugin_delay.as_ref().map(|(_, name)| name) != c.waiting_for_plugin.as_ref()
+                || ui.skip_plugins.as_deref() != held.skippable()
+                || ui.waiting != held.waiting_ids());
+        if !waiting_changed && self.drawn.as_ref() == Some(&stamp) && chat.theme == root.theme {
             return;
         }
         if self.chat.update(cx, |ws, cx| {
             ws.theme = root.theme;
             let ready = ws.project_bound_pane(cx);
             if ready {
+                if waiting_changed {
+                    cached_panes::redraw_chat(ws, cx);
+                }
                 cx.notify();
             }
             ready
@@ -380,6 +397,7 @@ impl Host {
                 &cx.global::<Pcg>().0,
                 view,
                 cx.weak_entity(),
+                root.focus.clone(),
             ) else {
                 continue;
             };

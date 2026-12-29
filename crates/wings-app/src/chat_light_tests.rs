@@ -1,4 +1,6 @@
 use super::*;
+#[path = "chat_bound_keys_tests.rs"]
+mod bound_keys;
 fn connected(cx: &mut TestAppContext, label: &str) -> Rig {
     let first = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
     let mut rig = launch(cx, label, vec![first], true);

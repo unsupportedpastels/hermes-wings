@@ -366,7 +366,11 @@ fn is_covered(ws: &Ws, window: &Window, cx: &C<'_>) -> bool {
 /// to the chat, Enter (also Cmd/Ctrl+Enter) still belongs to a draft with text
 /// or files. The card's own buttons remain explicit decisions.
 fn listens(ws: &Ws, key: &str, window: &Window, cx: &C<'_>) -> bool {
-    let chat = ws.focus.is_focused(window);
+    let chat = ws.focus.is_focused(window)
+        || ws
+            .chat_owner
+            .as_ref()
+            .is_some_and(|o| o.chrome.is_focused(window));
     if chat && key == "escape" {
         return true;
     }

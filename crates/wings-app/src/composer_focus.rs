@@ -127,6 +127,7 @@ pub(super) fn surface_allows(ws: &Ws, window: &Window, cx: &Cx<'_>, is_space: bo
     }
     if let Some(focused) = window.focused(cx)
         && focused != ws.focus
+        && ws.chat_owner.as_ref().is_none_or(|o| o.chrome != focused)
     {
         if focused_takes_text(ws, window, cx) {
             return false;
