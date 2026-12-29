@@ -33,6 +33,9 @@ wings-webview.workspace = true
 # Required so macOS selects a real text system instead of a no-op stub.
 gpui_platform = { workspace = true, features = ["font-kit"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["x11", "wayland"] }
+
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3.0"
 
