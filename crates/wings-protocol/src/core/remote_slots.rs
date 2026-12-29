@@ -88,6 +88,18 @@ impl Client {
         }
     }
 
+    /// The main socket owns the shared sidebar reads, even with another local agent in front.
+    /// Its generation changes on reconnect, not on a tab switch.
+    pub fn main_sidebar_epoch(&self) -> Option<[u8; 16]> {
+        let (phase, epoch) = if self.slot == 0 {
+            (self.phase, self.sidebar_epoch)
+        } else {
+            let main = self.parked.get(&0)?;
+            (main.phase, main.sidebar_epoch)
+        };
+        (phase == Phase::Online).then_some(*epoch.as_bytes())
+    }
+
     /// The state of this window's own machine.
     pub fn home_phase(&self) -> Phase {
         match self.parked.get(&0) {

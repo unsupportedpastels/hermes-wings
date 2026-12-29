@@ -22,6 +22,7 @@ struct Machine {
     asked: Vec<String>,
     checked: Vec<String>,
     waiting: bool,
+    recovered: bool,
 }
 
 struct Rig {
@@ -66,6 +67,12 @@ impl Rig {
                     } else {
                         json!({"sessions": []})
                     }
+                }
+                "projects.tree" if m.recovered && params["profile"] == "ops" => {
+                    json!({"projects":[{"id":"p2","name":"After reconnect","primary_path":"/new","folders":["/new"]}]})
+                }
+                "free_tier.status" if m.recovered && params["profile"] == "ops" => {
+                    json!({"has_guest":false,"notices":[{"id":"plan","title":"New plan","placement":"tray"}]})
                 }
                 "inbox.list" => {
                     let agent = params["profile"].as_str().unwrap_or("nobody").to_owned();
@@ -306,4 +313,93 @@ fn unopened_agent_waits_over_the_home_socket(cx: &mut TestAppContext) {
             .count(),
         3
     );
+}
+
+#[gpui::test]
+fn inbox_recovers_when_the_main_socket_returns_after_ops(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx, [("default", 3), ("ops", 4), ("research", 5)]);
+    rig.wait_for(12);
+    open_result(&mut rig, "ops", "cron_ops_0");
+    rig.wait_for(12);
+    rig.asked();
+    rig.set("research", 8);
+    {
+        let mut machine = rig.machine.lock().unwrap();
+        machine.recovered = true;
+        machine.waiting = true;
+    }
+    // Ops is online first. Only the main slot reconnects now; it has no selected tab.
+    rig.client(|c| {
+        assert_eq!(c.profile(), "ops");
+        let front = c.agent_slot();
+        c.focus_slot(0);
+        c.force_reconnect();
+        c.focus_slot(front);
+    });
+    let (win, news) = (rig.win, &rig.news);
+    let start = Instant::now();
+    wait_until(&mut rig.v, |v| {
+        for e in news.try_iter() {
+            v.update_global::<Pcg, _>(|g, _| g.0.event(e));
+            win.update(v, |ws, w, cx| ws.sync_from_client(w, cx))
+                .unwrap();
+            v.run_until_parked();
+        }
+        win.read_with(v, |ws, _| {
+            ws.shell.show_inbox && ws.shell.inbox_unread == 15
+        })
+        .unwrap()
+            || start.elapsed() > std::time::Duration::from_secs(4)
+    });
+    assert_eq!(
+        rig.asked(),
+        ["default", "ops", "research"],
+        "all counts belong to the new main connection"
+    );
+    assert_eq!(
+        win.read_with(&rig.v, |ws, _| ws
+            .shell
+            .show_inbox
+            .then_some(ws.shell.inbox_unread))
+            .unwrap(),
+        Some(15)
+    );
+    rig.v
+        .update_global::<Pcg, _>(|g, _| assert_eq!(g.0.profile(), "ops"));
+    win.update(&mut rig.v, |ws, w, cx| {
+        let now = Instant::now() + Duration::from_secs(35);
+        crate::live_client::attention::tick_at(ws, true, now, None, w, cx);
+        ws.open_notifications(now, w, cx);
+    })
+    .unwrap();
+    wait_until(&mut rig.v, |v| {
+        for e in news.try_iter() {
+            v.update_global::<Pcg, _>(|g, _| g.0.event(e));
+            v.run_until_parked();
+        }
+        win.update(v, |ws, _, cx| {
+            ws.sync_account_notifications(cx);
+            let waiting = ws.shell.agents_waiting == 1
+                && ws
+                    .shell
+                    .notification_items
+                    .iter()
+                    .any(|n| n.id == "waiting-local-research-s7");
+            let account = ws
+                .shell
+                .free_tier_notice
+                .as_ref()
+                .is_some_and(|n| n.title == "New plan");
+            let project = ws
+                .live
+                .cached_projects
+                .get("ops")
+                .is_some_and(|ps| ps.iter().any(|p| p.id == "p2"));
+            if start.elapsed() > Duration::from_secs(8) {
+                panic!("waiting: {waiting}, account: {account}, project: {project}");
+            }
+            waiting && account && project
+        })
+        .unwrap()
+    });
 }

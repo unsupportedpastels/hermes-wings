@@ -7,7 +7,7 @@ Run only in a disposable desktop with WebKitGTK sandbox support, xdotool and xfw
     python3 tools/inbox_app.py --app target/debug/hermes-wings --webapp dist-webapp --pause 10'
 
 Clicks use the default 1x English layout. A missing row fails the run, never a second click.
-Only the loopback fixture is used. --leave opens Library right after the result. --outage
+Only the loopback fixture is used. --restart restarts it with another agent in front. --leave opens Library right after the result. --outage
 stops the gateway for three seconds at each click. --drop-read loses the first read on the
 wire. The wire log must show a native read over the same socket as the owner's resume.
 """
@@ -199,6 +199,49 @@ def run(opts, home, stack):
             flush=True,
         )
         if i < len(expected) - 1:
+            if opts.restart and i == 1:
+                # Ops is in front. No tab changes, page revivals or clicks until the rail recovers.
+                # Persist the two reads when restarting the otherwise in-memory mock.
+                data = json.loads(db.read_text())
+                done = [
+                    (r["profile"], r["id"])
+                    for r in records()
+                    if r["method"] == "marked"
+                ]
+                assert done == expected[:2], done
+                for row in data["sessions"]:
+                    if (row["profile"], row["id"]) in done:
+                        row.update(unread=False, last_read_at=int(time.time()))
+                db.write_text(json.dumps(data))
+                stop(gw)
+                time.sleep(5)
+                offset = len(records())
+                gw = sp.Popen(
+                    [
+                        "node",
+                        ROOT / "tools/mock_gateway.mjs",
+                        "--port",
+                        str(info["port"]),
+                        "--token",
+                        info["token"],
+                        "--fixture",
+                        db,
+                    ],
+                    env=dict(env, WINGS_MOCK_INBOX_LOG=str(wire)),
+                    stdout=sp.PIPE,
+                )
+                stack.callback(stop, gw)
+                assert json.loads(gw.stdout.readline())["port"] == info["port"]
+                time.sleep(15)
+                restored = records()[offset:]
+                for event in restored:
+                    print("reconnected", event)
+                agents = {
+                    r["profile"]
+                    for r in restored
+                    if r["native"] and r["method"] == "inbox.list"
+                }
+                assert agents == {p for p, _ in expected}, agents
             time.sleep(opts.pause)
     click(67, 287)
     time.sleep(3)
@@ -253,7 +296,7 @@ def main():
         "--fonts", type=Path, default=ROOT / "crates/wings-icons/assets/fonts"
     )
     parser.add_argument("--pause", type=float, default=1)
-    for key in ("leave", "outage", "drop-read"):
+    for key in ("leave", "outage", "drop-read", "restart"):
         parser.add_argument("--" + key, action="store_true")
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:

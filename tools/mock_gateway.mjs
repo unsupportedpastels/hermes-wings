@@ -5751,7 +5751,8 @@ async function main() {
         conn.lastMethod = frame.method
         if (log) {
           if (frame.id === 'native.hello' || frame.id === 'native.capabilities') native = true
-          if (frame.method === 'session.resume' || frame.method === 'inbox.read') record(frame.method, frame.params)
+          if (['session.resume', 'inbox.read', 'inbox.list', 'session.active_list', 'profiles.list',
+            'projects.list', 'free_tier.status'].includes(frame.method)) record(frame.method, frame.params)
           if (frame.method === 'inbox.read' && store.dropFirstRead) {
             store.dropFirstRead = false
             socket.destroy()

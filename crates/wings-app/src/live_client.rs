@@ -101,6 +101,7 @@ pub struct LiveState {
     pub connect_error: Option<String>,
     pub http_client: SharedHttpProxy,
     pub fetched_profiles: HashSet<String>,
+    pub(crate) main_sidebar_epoch: Option<[u8; 16]>,
     pub(crate) projects_fetch_seq: HashMap<String, u64>,
     pub(crate) next_project_session_req: u64,
     pub(crate) project_session_req: HashMap<(String, String), u64>,
@@ -664,6 +665,14 @@ impl WingsWorkspace {
             );
         }
         sync::older::sync_sidebar(self, cx);
+        // If a second agent reconnects first, its profile reads use a temporary key. When
+        // the main socket returns the shared cache changes keys, but the front agent stays
+        // Online. Rejoin the new cache once rather than waiting for a tab switch.
+        let main = cx.global::<Pcg>().0.main_sidebar_epoch();
+        if main.is_some() && self.live.main_sidebar_epoch != main {
+            self.live.fetched_profiles.clear();
+        }
+        self.live.main_sidebar_epoch = main;
         sync::inbox::read_missing(self, window, cx);
         crate::shell_links::sync_badges(self, cx);
         crate::rail_glue::sync(self, window, cx);
