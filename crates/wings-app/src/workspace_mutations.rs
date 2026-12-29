@@ -519,7 +519,6 @@ impl WingsWorkspace {
         }
         target
     }
-
     fn checked_sidebar_target(&self, sid: &str, require_row: bool, cx: &C<'_>) -> Option<String> {
         use crate::export_unopened_glue::mutation_menu_owner;
         use wings_protocol::sidebar_model::{
@@ -644,6 +643,7 @@ impl WingsWorkspace {
             self.sync_live_draft(cx);
             crate::prompt_suggestion_glue::sync_composer_input_suggestion(self, cx);
             crate::app_logos::sync(self, cx);
+            crate::workspace::chat_host::sync(self, cx);
         }
     }
     pub(crate) fn handle_sidebar_or_hover(

@@ -37,23 +37,49 @@ impl WingsWorkspace {
         };
         w.defer(cx, move |w, cx| {
             let _ = owner.window.update(cx, |root, cx| {
-                if !owner.current(root.live.connection_generation, cx)
-                    || !root.shell.active_nav.is_native()
-                    || root.front_chat() != Some(owner.view)
-                {
-                    return;
-                }
-                let Some(prev) = cx.update_global::<Pcg, _>(|g, _| {
-                    focus_view_guard(&mut g.0, owner.view).map(|(_, p)| p)
-                }) else {
-                    return;
-                };
-                run(root, w, cx);
-                if prev.is_some() {
-                    cx.update_global::<Pcg, _>(|g, _| restore_view_guard(&mut g.0, prev));
-                }
+                root.from_editor(&owner, cx, |ws, cx| run(ws, w, cx))
             });
         });
+    }
+
+    pub(crate) fn input_window_action(
+        &mut self,
+        cx: &mut C<'_>,
+        run: impl FnOnce(&mut Self, &mut C<'_>) + 'static,
+    ) {
+        let Some(owner) = self.chat_owner.clone() else {
+            return run(self, cx);
+        };
+        cx.defer(move |cx| {
+            let _ = owner
+                .window
+                .update(cx, |root, cx| root.from_editor(&owner, cx, run));
+        });
+    }
+
+    fn from_editor(
+        &mut self,
+        owner: &crate::workspace::chat_host::Owner,
+        cx: &mut C<'_>,
+        run: impl FnOnce(&mut Self, &mut C<'_>),
+    ) {
+        if !owner.current(self.live.connection_generation, cx)
+            || !self.shell.active_nav.is_native()
+            || self.front_chat() != Some(owner.view)
+            || crate::workspace_mutations::group_chat_glue::has_active_room(self)
+            || self.show_connect()
+        {
+            return;
+        }
+        let Some(prev) = cx
+            .update_global::<Pcg, _>(|g, _| focus_view_guard(&mut g.0, owner.view).map(|(_, p)| p))
+        else {
+            return;
+        };
+        run(self, cx);
+        if prev.is_some() {
+            cx.update_global::<Pcg, _>(|g, _| restore_view_guard(&mut g.0, prev));
+        }
     }
 
     /// Applies a transcript command to this editor's chat.

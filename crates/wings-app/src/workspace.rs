@@ -179,9 +179,17 @@ impl WingsWorkspace {
             ComposerInputEvent::AcceptSuggestion => {
                 let _ = crate::prompt_suggestion_glue::accept(this, None, cx);
             }
-            ComposerInputEvent::OpenLink(url, out) => bp::open_chip_link(this, url, *out, cx),
+            ComposerInputEvent::OpenLink(url, out) => {
+                let (url, out) = (url.clone(), *out);
+                this.input_window_action(cx, move |root, cx| {
+                    bp::open_chip_link(root, &url, out, cx)
+                });
+            }
             ComposerInputEvent::OpenSession(val) => {
-                let _ = crate::content_cards_glue::open_session_ref(this, val, cx);
+                let val = val.clone();
+                this.input_window_action(cx, move |root, cx| {
+                    let _ = crate::content_cards_glue::open_session_ref(root, &val, cx);
+                });
             }
             ComposerInputEvent::DismissSuggestion => {
                 if !this.dismiss_transient_overlays(cx) {

@@ -306,3 +306,56 @@ fn a_tab_change_cannot_flush_an_outdated_window_draft(cx: &mut TestAppContext) {
         )
     });
 }
+
+#[gpui::test]
+fn a_chip_opens_on_the_window_not_the_pane(cx: &mut TestAppContext) {
+    use wings_composer::ComposerInputEvent;
+    let rig = connected(cx, "split-chips");
+    let input = rig
+        .main
+        .read_with(cx, |ws, cx| {
+            ws.front_pane(cx).unwrap().read(cx).composer_input.clone()
+        })
+        .unwrap();
+    let url = "https://example.org/notes";
+    input.update(cx, |_, cx| {
+        cx.emit(ComposerInputEvent::OpenLink(url.into(), false))
+    });
+    rig.main
+        .read_with(cx, |ws, cx| {
+            assert_eq!(ws.browser_pane.active_url(), url);
+            let chat = ws.front_pane(cx).unwrap();
+            assert!(!chat.read(cx).browser_pane.has_pending_open());
+        })
+        .unwrap();
+    input.update(cx, |_, cx| {
+        cx.emit(ComposerInputEvent::OpenSession("default/a".into()))
+    });
+    cx.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, _| {
+            assert_eq!(ws.front_chat(), Some(ws.live.tab_view_ids["a"]))
+        })
+        .unwrap();
+}
+#[gpui::test]
+fn opening_a_chip_to_a_new_chat_mounts_its_editor(cx: &mut TestAppContext) {
+    use wings_composer::ComposerInputEvent;
+    let rig = connected(cx, "split-new-chip");
+    let input = rig
+        .main
+        .read_with(cx, |ws, cx| {
+            ws.front_pane(cx).unwrap().read(cx).composer_input.clone()
+        })
+        .unwrap();
+    input.update(cx, |_, cx| {
+        cx.emit(ComposerInputEvent::OpenSession("default/c".into()))
+    });
+    cx.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, cx| {
+            assert_eq!(ws.front_chat(), Some(ws.live.tab_view_ids["c"]));
+            assert!(ws.front_pane(cx).is_some(), "missing editor for new chat");
+        })
+        .unwrap();
+}
