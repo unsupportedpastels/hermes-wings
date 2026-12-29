@@ -337,6 +337,7 @@ impl Client {
         let (message, _) = crate::transport::strip_runtime_draining(message);
         let (message, next_gen) = crate::transport::later::strip_execution_generation(message);
         let (message, code) = crate::transport::strip_submit_refusal(message);
+        let asked = Asked::by(&a);
         let what = match a {
             Action::Roster => return self.drop_saved_agents(),
             Action::ApprovalPending(_) => return,
@@ -537,7 +538,7 @@ impl Client {
             Action::SessionControlRead(_) | Action::SessionControlRun(_) => return,
         };
         if self.routed_on_slot() {
-            self.error = format!("{what}: {}", self.redact(message));
+            self.error = format!("{what}: {}", self.plain_reason(asked, message));
         }
     }
     pub(super) fn receipt(&mut self, rpc_id: u64, a: Action, v: Value) {

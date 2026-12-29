@@ -636,7 +636,7 @@ impl Client {
         if self.retry_goal_save_without(message) {
             return;
         }
-        let message = self.redact(message);
+        let message = self.plain_reason(crate::core::Asked::Change, message);
         if self.chat.status_stack.control.save.is_some() {
             return self.finish_goal_save(Err(super::GoalSaveError::Refused(message)));
         }

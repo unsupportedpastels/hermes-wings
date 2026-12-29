@@ -65,6 +65,7 @@ pub mod new_chat_model;
 pub mod paging_tests;
 mod pending_stop;
 pub mod picker_usage;
+mod plain_reason;
 mod plugin_calls;
 pub mod presence;
 pub mod profile_switch;
@@ -115,6 +116,7 @@ pub const PREVIEW_SUFFIX: &str = "\n… (preview — expand to load full output)
 use crate::api::{Command, Connection, Event, Tx};
 use chat::{array, field};
 pub use mod_reexports::*;
+use plain_reason::Asked;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use types::{SESSION_SETTLE_GRACE, uuid};

@@ -425,7 +425,7 @@ impl Client {
                     }
                 }
                 Err(msg) => {
-                    let msg = c.redact(&msg);
+                    let msg = c.plain_reason(Asked::Read, &msg);
                     c.sys(format!("error: {msg}"));
                     outcome = SessionDiffOutcome::Applied;
                 }

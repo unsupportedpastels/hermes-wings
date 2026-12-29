@@ -197,7 +197,10 @@ impl Client {
         }
         let i = self.routing.unwrap_or(self.selected);
         if self.tabs.get(i).is_some_and(|t| t.slot == self.slot) {
-            self.error = format!("Could not rewind the chat: {}", self.redact(message));
+            self.error = format!(
+                "Could not rewind the chat: {}",
+                self.plain_reason(Asked::Change, message)
+            );
         }
     }
 

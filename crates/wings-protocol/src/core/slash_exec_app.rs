@@ -592,7 +592,7 @@ impl Client {
                 format!("chat busy — Hermes is still replying. Stop the current reply first, then run /{verb}.")
             });
         }
-        let message = self.redact(message);
+        let message = self.plain_reason(Asked::Change, message);
         self.sys(format!("error: {message}"));
     }
 }

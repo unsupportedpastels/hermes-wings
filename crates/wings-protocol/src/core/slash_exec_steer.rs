@@ -4,7 +4,7 @@
 use super::super::attachments::Local;
 use super::super::queue::delivery::DELIVERY_UNCONFIRMED_ERROR;
 use super::super::queue::drain::pack_prepared_attachments;
-use super::super::{Client, Phase, field};
+use super::super::{Asked, Client, Phase, field};
 use super::{SlashExec, parse_slash};
 use serde_json::{Value, json};
 
@@ -187,7 +187,7 @@ impl Client {
             self.chat.generation = self.chat.generation.max(g);
         }
         self.keep_pending_steer_slash(cmd);
-        let msg = self.redact(message);
+        let msg = self.plain_reason(Asked::Change, message);
         self.sys(format!("error: {msg}"));
     }
 

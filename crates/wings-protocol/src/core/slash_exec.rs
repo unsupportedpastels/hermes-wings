@@ -696,7 +696,7 @@ impl Client {
                     }
                 } else {
                     c.restore_unconsumed_slash_files(files);
-                    let msg = c.redact(message);
+                    let msg = c.plain_reason(Asked::Change, message);
                     c.sys(format!("error: {msg}"));
                 }
             }
@@ -732,7 +732,7 @@ impl Client {
                 c.sys(format!("error: /{name} failed: {orig}"));
             }
             _ => {
-                let msg = c.redact(message);
+                let msg = c.plain_reason(Asked::Change, message);
                 c.sys(format!("error: {msg}"));
             }
         });
