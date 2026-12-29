@@ -187,7 +187,7 @@ pub(crate) fn row_line(label: String, text: RowText, tail: Option<Div>) -> Div {
         .min_w_0()
         .truncate()
         .debug_selector(|| "status-row-text".to_owned())
-        .child(label);
+        .child(wings_ui::one_line(label));
     text_column(text)
         .flex()
         .gap(px(8.0))

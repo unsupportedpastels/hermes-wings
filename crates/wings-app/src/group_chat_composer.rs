@@ -317,7 +317,7 @@ pub(super) fn render_composer(
                         .min_w_0()
                         .truncate()
                         .text_color(theme.text_secondary())
-                        .child(SharedString::from(summary)),
+                        .child(wings_ui::one_line(summary)),
                 )
         });
     div()

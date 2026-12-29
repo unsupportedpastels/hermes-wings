@@ -5,7 +5,7 @@ use wings_ui::scale::px;
 
 use gpui::{
     AnyElement, App, Deferred, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Role,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
+    ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Window, div,
     prelude::FluentBuilder,
 };
 use wings_i18n::generated::strings;
@@ -115,7 +115,7 @@ fn row(
         "" => strings::SIDEBAR_ROW_UNTITLED_PLACEHOLDER,
         title => title,
     };
-    let title = SharedString::from(title.to_owned());
+    let title = wings_ui::one_line(title.to_owned());
     let hover = theme.floating_hover();
     let (id, pick) = (item.id.clone(), Rc::clone(handler));
     div()

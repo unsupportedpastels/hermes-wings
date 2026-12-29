@@ -557,7 +557,7 @@ pub(crate) fn render_fence(
                         .text_size(chat_px(font_size::CONVERSATION_TEXT_FONT_SIZE))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if streaming { ink.opacity(0.55) } else { ink })
-                        .child(SharedString::from(found.title)),
+                        .child(wings_ui::one_line(found.title)),
                 )
                 .child(small(detail)),
         )

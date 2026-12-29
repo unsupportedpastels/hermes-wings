@@ -480,7 +480,7 @@ pub(crate) fn render_attachments_strip(
                         .min_w_0()
                         .flex_shrink(1.0)
                         .truncate()
-                        .child(SharedString::from(att.label.clone())),
+                        .child(wings_ui::one_line(att.label.clone())),
                 )
                 .when_some(
                     att.badge.as_ref().filter(|s| !s.trim().is_empty()),

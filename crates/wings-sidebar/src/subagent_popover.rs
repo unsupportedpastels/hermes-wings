@@ -643,7 +643,7 @@ pub(crate) fn render_popover_task_row(
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .child(SharedString::from(trimmed_goal.to_owned())),
+                        .child(wings_ui::one_line(trimmed_goal.to_owned())),
                 ),
         )
         .child(

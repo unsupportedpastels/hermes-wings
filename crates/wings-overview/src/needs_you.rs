@@ -193,7 +193,7 @@ pub(crate) fn render_needs_you_label(item: &NeedsYouItem, theme: &Theme) -> Div 
         .line_height(px(NEEDS_YOU_LABEL_LINE_HEIGHT_PX))
         .font_weight(Theme::weight_medium())
         .text_color(theme.text_primary())
-        .child(item.display_title().to_owned())
+        .child(wings_ui::one_line(item.display_title().to_owned()))
 }
 
 pub(crate) fn needs_you_review_action(item: &NeedsYouItem) -> Option<OverviewAction> {

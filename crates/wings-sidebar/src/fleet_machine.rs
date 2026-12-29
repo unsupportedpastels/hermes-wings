@@ -559,7 +559,7 @@ pub(crate) fn sign_in_row(
                     .truncate()
                     .text_size(px(font_size::PORTAL_TYPE_META_SIZE))
                     .text_color(theme.sidebar_meta())
-                    .child(note),
+                    .child(wings_ui::one_line(note)),
             )
             .child(sign_in),
     )

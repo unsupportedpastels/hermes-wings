@@ -659,7 +659,12 @@ fn render_queued_line(state: &ComposerState, theme: &Theme) -> Option<Div> {
                     .text_color(theme.text_tertiary())
                     .child(strings::COMPOSER_QUEUED_FOR_RUN),
             )
-            .child(div().min_w_0().truncate().child(next.preview.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(wings_ui::one_line(next.preview.clone())),
+            )
     })
 }
 

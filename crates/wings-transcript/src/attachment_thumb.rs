@@ -310,7 +310,7 @@ fn chip_label_and_badge(el: Div, glyph: Icon, label: String, b: Option<&str>, t:
         .min_w_0()
         .flex_shrink(1.0)
         .truncate()
-        .child(SharedString::from(label));
+        .child(wings_ui::one_line(label));
     el.flex()
         .items_center()
         .gap(px(6.0))

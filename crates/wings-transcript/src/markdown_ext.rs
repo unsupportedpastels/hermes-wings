@@ -772,7 +772,7 @@ pub(crate) fn render_image_chip(
     }
     let glyph = icon(Icon::Image, 13.0, t.text_secondary());
     let mut text = div().min_w_0().flex_shrink(1.0).truncate();
-    text = text.child(SharedString::from(label));
+    text = text.child(wings_ui::one_line(label));
     el = el.child(div().flex_none().child(glyph)).child(text);
     if let Some(b) = meta {
         let mut tag = div().flex_none().text_size(chat_px(10.5));

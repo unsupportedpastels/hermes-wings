@@ -223,7 +223,7 @@ fn row(
                 .min_w_0()
                 .truncate()
                 .when(tab.active, |el| el.font_weight(Theme::weight_semibold()))
-                .child(tab.title.clone()),
+                .child(wings_ui::one_line(tab.title.clone())),
         )
         .child(actions)
 }

@@ -161,7 +161,13 @@ pub fn session_drag_ghost_surface(label: SharedString, theme: &Theme) -> Div {
             SESSION_DRAG_GHOST_ICON_PX,
             theme.text_tertiary(),
         )))
-        .child(div().min_w_0().flex_1().truncate().child(label))
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .child(wings_ui::one_line(label)),
+        )
 }
 
 /// Returns `true` when `drag` may be dropped onto the Pinned section for `target_machine`.

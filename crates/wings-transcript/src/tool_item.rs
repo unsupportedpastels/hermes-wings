@@ -91,7 +91,7 @@ pub struct ToolCallItem {
 /// Renders a running tool row's formatted live progress label (`SCAFFOLD_META_CLASS max-w-64 truncate`).
 pub(crate) fn render_progress_label(id: &str, text: &str, theme: &Theme) -> Div {
     let sel = format!("transcript-tool-progress-{id}");
-    let mut el = build_tool_count_label(text, theme)
+    let mut el = build_tool_count_label(&wings_ui::one_line(text.to_owned()), theme)
         .min_w_0()
         .max_w(px(TOOL_PROGRESS_MAX_WIDTH_PX))
         .truncate()

@@ -45,7 +45,7 @@ fn line(fork: &ForkMark, theme: &Theme, handler: &ActionHandler) -> Div {
         "" => strings::REDESIGN_PORTAL_BRANCH_UNTITLED_CHAT,
         title => title,
     };
-    let title = SharedString::from(title.to_owned());
+    let title = wings_ui::one_line(title.to_owned());
     let rule = || {
         div()
             .flex_none()

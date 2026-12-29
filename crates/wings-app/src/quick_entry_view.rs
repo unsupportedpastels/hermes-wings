@@ -3,7 +3,7 @@
 
 use gpui::{
     App, AppContext, Bounds, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window,
+    Render, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, point,
     prelude::FluentBuilder, size,
 };
@@ -177,7 +177,7 @@ impl QuickEntryView {
             .hover(move |s| s.bg(hover))
             .cursor_pointer()
             .truncate()
-            .child(SharedString::from(label.to_owned()))
+            .child(wings_ui::one_line(label.to_owned()))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if !view.sending {
                     (view.target, view.unsure) = (target.clone(), None);

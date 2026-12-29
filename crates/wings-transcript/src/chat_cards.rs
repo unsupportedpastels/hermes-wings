@@ -387,7 +387,7 @@ fn render_changed_files(
                     .min_w_0()
                     .truncate()
                     .text_color(soft)
-                    .child(SharedString::from(file_name(&file.path).to_owned())),
+                    .child(wings_ui::one_line(file_name(&file.path).to_owned())),
             )
             .child(
                 div()

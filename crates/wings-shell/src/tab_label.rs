@@ -44,7 +44,12 @@ pub(super) fn label(
         .on_children_prepainted(move |bounds, _, _| {
             text_width.set(bounds.first().map_or(px(0.0), |b| b.size.width));
         })
-        .child(div().flex_none().whitespace_nowrap().child(title))
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .child(wings_ui::one_line(title)),
+        )
         .child(fades.size_0());
     div()
         .flex_1()

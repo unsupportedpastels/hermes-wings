@@ -445,7 +445,7 @@ pub(crate) fn render_routine_select(
                 .line_height(px(19.0))
                 .font_weight(Theme::weight_medium())
                 .text_color(theme.text_primary())
-                .child(routine.name.clone()),
+                .child(wings_ui::one_line(routine.name.clone())),
         )
 }
 
@@ -739,7 +739,7 @@ pub(crate) fn render_item_row(
                 .line_height(px(19.0))
                 .font_weight(Theme::weight_medium())
                 .text_color(theme.text_primary())
-                .child(item.label.clone()),
+                .child(wings_ui::one_line(item.label.clone())),
         )
         .when(!badge.is_empty(), |el| {
             el.child(

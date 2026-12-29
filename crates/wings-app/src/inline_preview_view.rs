@@ -5,7 +5,7 @@ use std::rc::Rc;
 use wings_ui::scale::px;
 
 use gpui::{
-    Bounds, Context, Div, InteractiveElement, MouseButton, ParentElement, Pixels, SharedString,
+    Bounds, Context, Div, InteractiveElement, MouseButton, ParentElement, Pixels,
     StatefulInteractiveElement, Styled, canvas, div, prelude::FluentBuilder,
 };
 use wings_i18n::generated::strings;
@@ -140,7 +140,7 @@ fn header_bar(
                 .line_height(px(lh::PORTAL_BREADCRUMB_LINE))
                 .font_weight(Theme::weight_medium())
                 .text_color(theme.text_primary())
-                .child(SharedString::from(title)),
+                .child(wings_ui::one_line(title)),
         )
         .children(open_btn)
         .child(close_btn)

@@ -45,7 +45,7 @@ fn row(m: &ApprovalCardModel, job: &ApprovalJob, t: &Theme, h: &ActionHandler) -
     } else {
         &job.name
     };
-    let label = SharedString::from(format!("{}. {name}", job.index));
+    let label = wings_ui::one_line(format!("{}. {name}", job.index));
     let id = eid(&format!("job-{}", job.index), &m.id);
     let group = SharedString::from(id.to_string());
     let selector = format!("approval-job-{}", job.index);

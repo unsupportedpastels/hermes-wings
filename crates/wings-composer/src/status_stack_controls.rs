@@ -761,7 +761,13 @@ fn error_line(text: String, theme: &Theme, handler: &ActionHandler) -> Div {
         .text_color(ink)
         .debug_selector(|| "control-error".to_owned())
         .child(icon(Icon::Error, ROW_ICON_PX, ink))
-        .child(div().flex_1().min_w_0().truncate().child(text))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(wings_ui::one_line(text)),
+        )
         .child(close)
 }
 

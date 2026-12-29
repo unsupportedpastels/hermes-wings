@@ -213,7 +213,7 @@ fn meta_row(
     muted: bool,
     t: &Theme,
 ) -> Div {
-    let (text, tip_theme) = (val.into(), *t);
+    let (text, tip_theme) = (wings_ui::one_line(val), *t);
     let tip_text = text.clone();
     let color = [t.text_primary(), t.text_secondary()][usize::from(muted)];
     let cell = div()

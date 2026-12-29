@@ -147,7 +147,7 @@ pub(crate) fn render_system_message(
                 .line_height(chat_px(line_height_px::CONVERSATION_CAPTION_LINE_HEIGHT))
                 .font_weight(Theme::weight_regular())
                 .text_color(theme.text_secondary())
-                .child(SharedString::from(msg.content.clone())),
+                .child(wings_ui::one_line(msg.content.clone())),
         );
 
     div()

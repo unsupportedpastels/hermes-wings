@@ -221,3 +221,31 @@ fn a_plain_note_is_fainter_than_muted_text() {
         assert_ne!(faint, theme.text_muted());
     }
 }
+
+struct PaletteText(&'static str);
+
+impl gpui::Render for PaletteText {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let mut item = CommandItem::new("a", self.0);
+        item.description = Some(self.0.to_owned());
+        let text = row_text(&item, None, "notes", &Theme::dark());
+        let text = text.debug_selector(|| "palette-text".to_owned());
+        div().size_full().child(div().w(px(300.0)).child(text))
+    }
+}
+
+#[gpui::test]
+fn a_chat_title_with_line_breaks_keeps_its_row_height(cx: &mut gpui::TestAppContext) {
+    let mut heights = [
+        "Read the notes",
+        "Read the notes\r\n\tand write\nthe answer",
+    ]
+    .map(|text| {
+        let window = cx.add_window(|_, _| PaletteText(text));
+        let mut vcx = gpui::VisualTestContext::from_window(window.into(), cx);
+        vcx.run_until_parked();
+        vcx.debug_bounds("palette-text").expect("row").size.height
+    });
+    heights.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+    assert_eq!(heights[0], heights[1]);
+}

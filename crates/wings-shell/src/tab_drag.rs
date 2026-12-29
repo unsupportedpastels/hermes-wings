@@ -368,7 +368,7 @@ impl Ghost {
             .text_size(px(font_size::PORTAL_TYPE_CAPTION_SIZE))
             .font_weight(Theme::weight_regular())
             .text_color(self.theme.text_primary())
-            .child(div().truncate().child(self.label))
+            .child(div().truncate().child(wings_ui::one_line(self.label)))
     }
 }
 

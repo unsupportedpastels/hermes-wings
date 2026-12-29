@@ -667,7 +667,7 @@ pub(crate) fn build_linear_sections(
                     .text_size(px(font_size::PORTAL_TYPE_CAPTION_SIZE))
                     .font_weight(Theme::weight_regular())
                     .text_color(theme.text_tertiary())
-                    .child(div().min_w_0().truncate().child(SharedString::from(ctx))),
+                    .child(div().min_w_0().truncate().child(wings_ui::one_line(ctx))),
             )
         });
 

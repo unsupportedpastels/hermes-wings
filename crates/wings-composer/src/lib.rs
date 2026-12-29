@@ -219,6 +219,9 @@ pub(crate) mod live_key {
 }
 
 #[cfg(test)]
+mod one_line_rows_tests;
+
+#[cfg(test)]
 mod tests {
     use std::rc::Rc;
 

@@ -532,7 +532,7 @@ pub(crate) fn build_completion_list(
                     .truncate()
                     .font_weight(Theme::weight_medium())
                     .text_color(theme.text_primary())
-                    .child(item.label.clone()),
+                    .child(wings_ui::one_line(item.label.clone())),
             )
             .when_some(desc, |el, text| {
                 el.child(
@@ -542,7 +542,7 @@ pub(crate) fn build_completion_list(
                         .truncate()
                         .text_size(px(font_size::PORTAL_TYPE_CAPTION_SIZE))
                         .text_color(theme.text_tertiary())
-                        .child(text),
+                        .child(wings_ui::one_line(text)),
                 )
             });
         inner = inner.child(row);

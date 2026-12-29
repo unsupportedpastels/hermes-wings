@@ -137,16 +137,19 @@ fn row_text(item: &CommandItem, preview: Option<&String>, query: &str, theme: &T
         .line_height(relative(line_height_ratio::TEXT_DS_UI_LINE_HEIGHT))
         .font_weight(Theme::weight_regular());
     let label = if let Some(text) = preview {
-        label.text_color(theme.text_muted()).child(text.clone())
+        label
+            .text_color(theme.text_muted())
+            .child(wings_ui::one_line(text.clone()))
     } else {
         let mark = HighlightStyle {
             color: Some(theme.accent_color("ui-accent", colors::UI_ACCENT)),
             font_weight: Some(Theme::weight_medium()),
             ..HighlightStyle::default()
         };
-        let marks = match_ranges(&item.label, query);
+        let text = wings_ui::one_line(item.label.clone());
+        let marks = match_ranges(&text, query);
         let marks = marks.into_iter().map(move |range| (range, mark));
-        label.child(StyledText::new(item.label.clone()).with_highlights(marks))
+        label.child(StyledText::new(text).with_highlights(marks))
     };
     let text = div().min_w_0().flex().flex_col().gap(px(1.0)).child(label);
     text.when_some(item.description.clone(), |el, desc| {
@@ -159,7 +162,7 @@ fn row_text(item: &CommandItem, preview: Option<&String>, query: &str, theme: &T
                 .line_height(px(line_height_px::PORTAL_BREADCRUMB_LINE))
                 .font_weight(Theme::weight_display())
                 .text_color(theme.text_muted())
-                .child(desc),
+                .child(wings_ui::one_line(desc)),
         )
     })
 }

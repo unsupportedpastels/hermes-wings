@@ -8,7 +8,7 @@ use wings_ui::scale::{chat_px, px};
 
 use gpui::{
     AnyElement, ClickEvent, Div, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Rgba, SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
+    Rgba, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
 use wings_icons::generated::Icon;
 use wings_tokens::generated::{ColorPair, colors};
@@ -259,7 +259,7 @@ fn chip(id: String, r: &Reference<'_>, label: &str, t: &Theme, h: &ActionHandler
             div()
                 .min_w_0()
                 .truncate()
-                .child(SharedString::from(label.to_owned())),
+                .child(wings_ui::one_line(label.to_owned())),
         )
         .when_some(opens, |el, action| {
             el.cursor_pointer()

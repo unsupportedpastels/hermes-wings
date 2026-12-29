@@ -141,6 +141,9 @@ pub fn wiring_summary() -> (&'static str, &'static str, &'static str) {
 }
 
 #[cfg(test)]
+mod one_line_rows_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{CRATE_NAME, wiring_summary};
 

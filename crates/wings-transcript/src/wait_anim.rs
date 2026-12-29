@@ -300,7 +300,7 @@ pub(crate) fn format_provider_wait_hint(text: &str) -> (SharedString, Option<u8>
             percent.map(|p| p.min(100)),
             true,
         ),
-        None => (SharedString::from(text.trim().to_owned()), None, false),
+        None => (wings_ui::one_line(text.trim().to_owned()), None, false),
     }
 }
 
