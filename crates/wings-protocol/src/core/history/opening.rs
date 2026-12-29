@@ -183,6 +183,14 @@ pub(in crate::core) fn archived(v: &Value) -> bool {
 }
 
 impl Client {
+    pub(in crate::core) fn reject_archived_opening(&mut self, v: &Value) -> bool {
+        if !self.waiting_for_attach() || !(self.archived_parked || archived(v)) {
+            return false;
+        }
+        self.failed(Action::Resume, "Chat archived");
+        true
+    }
+
     pub(in crate::core) fn refused_opening(&mut self, message: &str) -> bool {
         if self.history.retrying_resume() || !self.return_opening_input() {
             return false;

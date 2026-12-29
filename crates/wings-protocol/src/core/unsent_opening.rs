@@ -57,7 +57,7 @@ impl Stowed {
 }
 
 impl SavedMessage {
-    pub(super) fn from_opening(&self) -> bool {
+    pub(super) fn is_opening_message(&self) -> bool {
         self.waiting && self.owner.identity.starts_with(OPENING)
     }
 }

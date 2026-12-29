@@ -519,8 +519,8 @@ impl Client {
             let at = match self.stowed_for(&m.owner, &m.agent, &m.chat, &m.draft) {
                 Some(at) => at,
                 None => {
-                    let text =
-                        (!m.chat.is_empty() && !m.from_opening()).then(|| draft(&m.agent, &m.chat));
+                    let text = (!m.chat.is_empty() && !m.is_opening_message())
+                        .then(|| draft(&m.agent, &m.chat));
                     let text = text.flatten().unwrap_or_default();
                     let tab = ClosedTab::for_draft(&m.agent, &m.chat, &m.draft, text);
                     let owner = m.owner.clone();
@@ -745,7 +745,7 @@ impl ClosedTab {
             }
             return;
         }
-        if m.from_opening() {
+        if m.is_opening_message() {
             self.unsent
                 .kept
                 .opening

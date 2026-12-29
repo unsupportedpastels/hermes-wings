@@ -346,20 +346,13 @@ impl Client {
         }
     }
     pub(super) fn install_snapshot(&mut self, v: &Value, created: bool) {
-        if !created
-            && self.waiting_for_attach()
-            && (self.archived_parked || history::opening::archived(v))
-        {
-            self.failed(Action::Resume, "Chat archived");
+        if !created && self.reject_archived_opening(v) {
             return;
         }
         let mut next = Chat::snapshot(v);
         if next.id.is_empty()
             || !self.queue.accepts_binding(&next)
-            || !self.in_scope(v)
-            || !self.in_scope(&v["usage"])
-            || !self.in_scope(&v["info"])
-            || !self.in_scope(&v["info"]["usage"])
+            || !self.info_in_scope(v)
             || !self.in_scope(&v["todo_state"])
             || self.tabs.iter().any(|t| {
                 t.slot == self.slot
