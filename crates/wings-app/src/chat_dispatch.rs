@@ -28,7 +28,7 @@ impl WingsWorkspace {
 
     /// Handle a sheet, navigation or a right-panel request only in the
     /// originating window and only if the origin is still the front chat.
-    pub(super) fn window_action(
+    pub(crate) fn window_action(
         &self,
         w: &mut Window,
         cx: &mut C<'_>,
@@ -84,6 +84,21 @@ impl WingsWorkspace {
         }
     }
 
+    /// A sheet outlives the click that presented it. A selected socket is
+    /// not its owner, and a remounted editor is not its original caller.
+    pub(crate) fn with_sheet_chat<R>(
+        &mut self,
+        editor: Option<gpui::EntityId>,
+        cx: &mut C<'_>,
+        run: impl FnOnce(&mut Self, &mut C<'_>) -> R,
+    ) -> Option<R> {
+        match editor {
+            Some(id) if self.front_editor_id() == Some(id) => self.on_front(cx, run),
+            None if !self.showing_split() => Some(run(self, cx)),
+            _ => None,
+        }
+    }
+
     /// Applies a transcript command to this editor's chat.
     pub fn handle_transcript_action(&mut self, action: Ta, cx: &mut C<'_>) {
         self.transcript_action(action, None, cx);
@@ -92,6 +107,9 @@ impl WingsWorkspace {
         self.transcript_action(a, Some(w), cx);
     }
     fn transcript_action(&mut self, a: Ta, w: Option<&mut Window>, cx: &mut C<'_>) {
+        use wings_protocol::core::error_surface::ErrorAction;
+        use wings_transcript::connection_card::ConnectionVerb as V;
+        use wings_transcript::error_card_model::ErrorCommand;
         if self.chat_owner.is_some()
             && matches!(
                 &a,
@@ -110,6 +128,22 @@ impl WingsWorkspace {
                     | Ta::StartNewSession
                     | Ta::OpenArtifact { .. }
                     | Ta::OpenReview(_)
+                    | Ta::Connection {
+                        verb: V::Setup(_) | V::Browse | V::Rename(_),
+                        ..
+                    }
+                    | Ta::ErrorCard {
+                        command: ErrorCommand::Run(
+                            ErrorAction::UpdateApiKey
+                                | ErrorAction::SignInAgain
+                                | ErrorAction::SignInFreeTier
+                                | ErrorAction::ConnectProvider
+                                | ErrorAction::StartNewSession
+                                | ErrorAction::OpenBilling
+                                | ErrorAction::UpgradePlan
+                        ),
+                        ..
+                    }
                     | Ta::ApprovalUi(ApprovalUiAction::OpenSafetySettings)
                     | Ta::ReadAloud { .. }
             )

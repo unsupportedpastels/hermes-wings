@@ -786,3 +786,6 @@ fn speech_arriving_during_composition_preserves_the_marked_text_and_does_not_sen
 
 #[path = "chat_edit_menu_tests.rs"]
 mod edit_menu;
+
+#[path = "chat_card_menu_tests.rs"]
+mod card_menu;

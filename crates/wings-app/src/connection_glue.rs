@@ -372,6 +372,7 @@ struct Field {
 
 /// The form of a row that needs credentials, and an install's Advanced choices.
 pub(crate) struct Setup {
+    editor: Option<gpui::EntityId>,
     op_id: String,
     target: Box<ConnTarget>,
     fields: Vec<Field>,
@@ -427,6 +428,7 @@ fn open_setup(ws: &mut Ws, op_id: &str, name: &str, window: &mut Window, cx: &mu
     let first = fields.first().map(|f| f.input.focus_handle(cx));
     window.focus(first.as_ref().unwrap_or(&focus), cx);
     ws.live.connection_setup = Some(Setup {
+        editor: ws.front_editor_id(),
         op_id: op_id.to_owned(),
         target,
         fields,
@@ -480,9 +482,11 @@ fn confirm_setup(ws: &mut Ws, cx: &mut C<'_>) {
         }
     }
     let row = json!({ "name": t.name, "status": "approved", "env": env });
-    let op_id = setup.op_id.clone();
+    let (op_id, editor) = (setup.op_id.clone(), setup.editor);
     close_setup(ws, cx);
-    respond(ws, &op_id, json!({ "targets": [row] }), cx);
+    ws.with_sheet_chat(editor, cx, |chat, cx| {
+        respond(chat, &op_id, json!({ "targets": [row] }), cx)
+    });
 }
 
 /// Mounts the open form over `root`.

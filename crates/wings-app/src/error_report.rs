@@ -45,6 +45,7 @@ pub(crate) enum Phase {
 }
 
 pub(crate) struct Dialog {
+    editor: Option<gpui::EntityId>,
     context: String,
     pub(crate) phase: Phase,
     focus: FocusHandle,
@@ -64,6 +65,13 @@ pub(crate) fn open(
     window: Option<&mut Window>,
     cx: &mut Context<Ws>,
 ) {
+    if ws.chat_owner.is_some() {
+        if let Some(w) = window {
+            ws.window_action(w, cx, move |root, w, cx| open(root, context, Some(w), cx));
+        }
+        return;
+    }
+    let editor = ws.front_editor_id();
     let focus = cx.focus_handle();
     if let Some(window) = window {
         window.focus(&focus, cx);
@@ -71,6 +79,7 @@ pub(crate) fn open(
     let report = &mut ws.live.error_report;
     report.generation += 1;
     report.dialog = Some(Dialog {
+        editor,
         context,
         phase: Phase::Consent,
         focus,
@@ -93,8 +102,12 @@ pub(crate) fn upload(ws: &mut Ws, cx: &mut Context<Ws>) {
     if !cx.has_global::<Pcg>() {
         return;
     }
+    let editor = dialog.editor;
     dialog.phase = Phase::Uploading;
     let (context, generation) = (dialog.context.clone(), report.generation);
+    if ws.with_sheet_chat(editor, cx, |_, _| ()).is_none() {
+        return close(ws, cx);
+    }
     cx.notify();
     cx.spawn(async move |weak, cx| {
         let logs = cx
@@ -109,9 +122,13 @@ pub(crate) fn upload(ws: &mut Ws, cx: &mut Context<Ws>) {
             if !logs.is_empty() {
                 params["extra_files"] = json!({ "desktop.log": logs });
             }
-            Some(
-                cx.update_global::<Pcg, _>(|g, _| g.0.rpc_result("diagnostics.share_nous", params)),
-            )
+            let reply = ws.with_sheet_chat(editor, cx, |_, cx| {
+                cx.update_global::<Pcg, _>(|g, _| g.0.rpc_result("diagnostics.share_nous", params))
+            });
+            if reply.is_none() {
+                close(ws, cx);
+            }
+            reply
         });
         let Ok(Some(reply)) = reply else { return };
         let phase = outcome(reply.recv().await.unwrap_or_else(|e| Err(e.to_string())));
