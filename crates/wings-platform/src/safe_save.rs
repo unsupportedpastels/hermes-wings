@@ -103,9 +103,9 @@ fn replace_with(path: &Path, expected: &[u8], new: &[u8], gap: impl FnOnce()) ->
     Ok(Saved::Changed)
 }
 
-/// Exchanges two files in the same folder in one step.
+/// Exchanges two paths on the same volume in one step, including app directories.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn swap(a: &Path, b: &Path) -> io::Result<()> {
+pub fn swap(a: &Path, b: &Path) -> io::Result<()> {
     use std::ffi::{CString, c_char, c_int, c_uint};
     use std::os::unix::ffi::OsStrExt;
 

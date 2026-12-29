@@ -1,6 +1,14 @@
 //! The native client updater has no gateway, agent, profile or page-supplied settings.
+mod install;
+mod stage;
+#[cfg(test)]
+mod tests;
+mod view;
+pub use install::{helper, reader};
 use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
+pub use view::start;
+pub(crate) use view::{ROUTE, open, request};
 use wings_protocol::source_update::History;
 
 const COMMIT: Option<&str> = option_env!("WINGS_SOURCE_COMMIT");

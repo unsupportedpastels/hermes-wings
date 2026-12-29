@@ -7,6 +7,13 @@
 //! handles (such as redirected files, pipes, or an existing console) are left
 //! untouched.
 
+/// Only a normal, non-elevated process may start the source updater.
+#[cfg(windows)]
+pub fn elevated() -> bool {
+    // SAFETY: IsUserAnAdmin takes no arguments and checks the calling token.
+    unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() }
+}
+
 const CONSOLE_FLAGS: &[&str] = &[
     "-h",
     "--help",

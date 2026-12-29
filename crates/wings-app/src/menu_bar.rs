@@ -56,7 +56,9 @@ pub(crate) fn install(cx: &mut App) {
     cx.on_action(|_: &CheckForUpdates, cx| {
         boot::with_active_workspace(cx, true, |ws, window, cx| {
             ws.close_command_palette(false, Some(window), cx);
-            ws.open_settings_route(UPDATES_ROUTE, window, cx);
+            if !crate::self_update::open() {
+                ws.open_settings_route(UPDATES_ROUTE, window, cx);
+            }
         });
     });
     cx.on_action(|_: &CloseTab, cx| {

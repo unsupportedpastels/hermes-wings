@@ -90,6 +90,22 @@ impl Tab {
     }
 }
 
+pub(crate) fn running(ws: &Ws, cx: &App) -> Vec<String> {
+    ws.browser_pane
+        .tools
+        .terminal
+        .tabs
+        .iter()
+        .filter(|tab| {
+            matches!(
+                tab.pane.read(cx).status,
+                pane::Status::Starting | pane::Status::Open | pane::Status::Reconnecting
+            )
+        })
+        .map(|tab| tab.title(cx))
+        .collect()
+}
+
 /// A tab's name being edited.
 struct Renaming {
     id: u64,

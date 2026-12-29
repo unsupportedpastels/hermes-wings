@@ -338,6 +338,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if args == ["--wings-swap"] {
+        return match wings_app::self_update::helper() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Hermes Wings: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(code) = dispatch_protocol_cli(&args) {
         return code;
     }
@@ -349,6 +358,13 @@ fn main() -> ExitCode {
 
     #[cfg(any(unix, windows))]
     let instance = acquire_single_instance(&options);
+    let updates = !options.fixture_mode && !wings_protocol::credentials::os_keychain_denied();
+    let _running = match updates.then(wings_app::self_update::reader).transpose() {
+        Ok(lock) => lock,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return ExitCode::FAILURE,
+        Err(_) => None,
+    };
+    let updates_enabled = _running.is_some();
 
     let (url_tx, url_rx) = async_channel::unbounded::<String>();
     // `args` already excludes argv[0] (skipped in `collect_utf8_args` above).
@@ -412,6 +428,9 @@ fn main() -> ExitCode {
         start_marks::mark("settings");
         wings_app::install_network_watch(cx);
         install_app_menus(cx);
+        if updates_enabled {
+            wings_app::self_update::start(cx);
+        }
         start_marks::mark("menus");
 
         #[cfg(any(unix, windows))]

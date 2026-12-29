@@ -1,0 +1,444 @@
+//! A native update window remains available even if the settings webview is closed.
+//! Only its own button may begin a build or hand off to the swap helper.
+use super::{COMMIT, DATE, check, install::Layout, stage};
+use crate::{globals::ProtocolClientGlobal, workspace::WingsWorkspace};
+use gpui::{
+    App, AppContext, Bounds, Context, Global, InteractiveElement, IntoElement, ParentElement,
+    PromptButton, PromptLevel, Render, StatefulInteractiveElement, Styled, Window, WindowBounds,
+    WindowOptions, div, size,
+};
+use serde_json::{Value, json};
+use std::{
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use wings_ui::{Theme, scale::px};
+
+static EVENTS: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
+pub(crate) const ROUTE: &str = "/settings?tab=about&page=wings-update";
+
+enum Event {
+    Open,
+    Check,
+    Checked(Value),
+    Build,
+    Step(String),
+    Done(Result<String, String>),
+    Restart,
+    Failed(String),
+}
+#[derive(Default)]
+struct State {
+    opening: bool,
+    checking: bool,
+    status: Value,
+    step: String,
+    cancel: Option<Arc<AtomicBool>>,
+    seal: Option<String>,
+    error: Option<String>,
+    confirming: bool,
+}
+impl Global for State {}
+struct View;
+fn send(event: Event) -> bool {
+    EVENTS.get().is_some_and(|tx| tx.try_send(event).is_ok())
+}
+pub(crate) fn open() -> bool {
+    send(Event::Open)
+}
+pub(crate) fn request() -> Value {
+    if open() {
+        json!({"ok":true,"handedOff":true,"message":"Continue in Hermes Wings."})
+    } else {
+        json!({"ok":false,"error":"unavailable","message":"Open Hermes Wings to update."})
+    }
+}
+
+pub fn start(cx: &mut App) {
+    let (tx, rx) = async_channel::bounded(32);
+    if EVENTS.set(tx).is_err() {
+        return;
+    }
+    let mut state = State::default();
+    if let Ok(layout) = Layout::current() {
+        if let Some((target, seal)) = layout.ready() {
+            state.seal = Some(seal);
+            state.status = json!({"targetSha":target});
+        }
+        let reason = layout.root.join("error.txt");
+        if let Ok(error) = std::fs::read_to_string(&reason) {
+            state.error = Some(error);
+            let _ = std::fs::remove_file(reason);
+            open();
+        }
+    }
+    cx.set_global(state);
+    cx.spawn(async move |cx| {
+        while let Ok(event) = rx.recv().await {
+            cx.update(|cx| handle(event, cx));
+        }
+    })
+    .detach();
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(Duration::from_secs(15))
+            .await;
+        loop {
+            send(Event::Check);
+            cx.background_executor()
+                .timer(Duration::from_secs(24 * 60 * 60))
+                .await;
+        }
+    })
+    .detach();
+}
+
+fn show(cx: &mut App) {
+    for window in cx.windows() {
+        if let Some(view) = window.downcast::<View>()
+            && view.update(cx, |_, w, _| w.activate_window()).is_ok()
+        {
+            return;
+        }
+    }
+    if cx.global::<State>().opening {
+        return;
+    }
+    cx.global_mut::<State>().opening = true;
+    let bounds = Bounds::centered(None, size(px(560.), px(490.)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        ..Default::default()
+    };
+    let task = cx.open_window(options, |w, cx| {
+        w.set_window_title("Hermes Wings");
+        w.activate_window();
+        cx.new(|_| View)
+    });
+    cx.spawn(async move |cx| {
+        let _ = task.await;
+        cx.update(|cx| cx.global_mut::<State>().opening = false);
+    })
+    .detach();
+}
+fn handle(event: Event, cx: &mut App) {
+    let state = cx.global_mut::<State>();
+    match event {
+        Event::Open => {
+            if state.status.is_null() && state.error.is_none() {
+                send(Event::Check);
+            }
+            show(cx);
+        }
+        Event::Check => {
+            if state.checking || state.cancel.is_some() || state.seal.is_some() {
+                return;
+            }
+            state.checking = true;
+            state.error = None;
+            if std::thread::Builder::new()
+                .name("wings-check".into())
+                .spawn(|| {
+                    send(Event::Checked(check(false)));
+                })
+                .is_err()
+            {
+                send(Event::Failed("Cannot start update check.".into()));
+            }
+        }
+        Event::Checked(status) => {
+            state.checking = false;
+            state.error = status["message"]
+                .as_str()
+                .filter(|_| status["error"].is_string())
+                .map(str::to_owned);
+            state.status = status;
+            for window in cx.windows() {
+                if let Some(view) = window.downcast::<WingsWorkspace>() {
+                    let _ = view.update(cx, |ws, _, cx| {
+                        super::project(&mut ws.shell.status_bar);
+                        cx.notify();
+                    });
+                }
+            }
+        }
+        Event::Build => {
+            if state.checking
+                || state.cancel.is_some()
+                || state.seal.is_some()
+                || state.status["updateAvailable"] != true
+            {
+                return;
+            }
+            let base = state.status["currentSha"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let target = state.status["targetSha"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let cancel = Arc::new(AtomicBool::new(false));
+            state.cancel = Some(cancel.clone());
+            state.step = "Preparing the update".into();
+            state.error = None;
+            let worker = move || {
+                let result = Layout::current().and_then(|layout| {
+                    stage::prepare(
+                        &layout,
+                        &base,
+                        &target,
+                        &cancel,
+                        |step| {
+                            send(Event::Step(step));
+                        },
+                        stage::ORIGIN,
+                    )
+                });
+                send(Event::Done(result.map_err(|e| e.to_string())));
+            };
+            if std::thread::Builder::new()
+                .name("wings-stage".into())
+                .spawn(worker)
+                .is_err()
+            {
+                send(Event::Done(Err("Could not start the build.".into())));
+            }
+        }
+        Event::Step(step) => state.step = step,
+        Event::Done(result) => {
+            state.cancel = None;
+            match result {
+                Ok(seal) => state.seal = Some(seal),
+                Err(error) => state.error = Some(error),
+            }
+        }
+        Event::Failed(error) => {
+            state.error = Some(error);
+            state.checking = false;
+            state.confirming = false;
+        }
+        Event::Restart => {
+            if let Some(seal) = state.seal.clone()
+                && !state.confirming
+            {
+                state.confirming = true;
+                confirm(seal, cx);
+            }
+        }
+    }
+    cx.refresh_windows();
+}
+
+fn losses(cx: &mut App) -> Vec<String> {
+    let mut rows = vec![];
+    if let Some(g) = cx.try_global::<ProtocolClientGlobal>() {
+        for tab in &g.0.tabs {
+            let files = tab
+                .edit_files()
+                .iter()
+                .chain(tab.queue.entries.iter().flat_map(|e| &e.attachments))
+                .chain(tab.queue.editing.iter().flat_map(|e| &e.prior_files));
+            for file in files {
+                rows.push(format!("Unsent attachment: {}", file.name));
+            }
+        }
+    }
+    for win in cx.windows() {
+        if let Some(handle) = win.downcast::<WingsWorkspace>() {
+            let _ = handle.update(cx, |ws, _, cx| {
+                for file in crate::right_panel::files::edit::unsaved(ws) {
+                    rows.push(format!("Unsaved edits: {file}"));
+                }
+                for name in crate::right_panel::terminal::running(ws, cx) {
+                    rows.push(format!("Terminal: {name}"));
+                }
+            });
+        }
+    }
+    let (count, titles) = crate::bootstrap::quit_guard_glue::collect_active_work(None, cx);
+    if count > 0 {
+        rows.push(format!("Active chats ({count}): {}", titles.join(", ")));
+    }
+    rows
+}
+fn restart(seal: String, cx: &mut App) {
+    match Layout::current().and_then(|layout| layout.restart(&seal)) {
+        Ok(()) => crate::bootstrap::quit_app(cx),
+        Err(e) => {
+            send(Event::Failed(e.to_string()));
+        }
+    }
+}
+fn confirm(seal: String, cx: &mut App) {
+    let lost = losses(cx);
+    if lost.is_empty() {
+        return restart(seal, cx);
+    }
+    let target = cx.windows().into_iter().find_map(|w| w.downcast::<View>());
+    let answer = target.and_then(|view| {
+        view.update(cx, |_, w, cx| {
+            w.prompt(
+                PromptLevel::Warning,
+                "Restart Hermes Wings and leave this work?",
+                Some(&lost.join("\n")),
+                &[
+                    PromptButton::cancel("Cancel"),
+                    PromptButton::ok("Restart to update"),
+                ],
+                cx,
+            )
+        })
+        .ok()
+    });
+    cx.spawn(async move |cx| {
+        let confirmed = if let Some(answer) = answer {
+            answer.await == Ok(1)
+        } else {
+            false
+        };
+        cx.update(|cx| {
+            cx.global_mut::<State>().confirming = false;
+            if confirmed {
+                if losses(cx) == lost {
+                    restart(seal, cx)
+                } else {
+                    send(Event::Restart);
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+fn log() {
+    let Ok(layout) = Layout::current() else {
+        return;
+    };
+    let viewer = if cfg!(windows) {
+        "notepad.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if let Err(e) = std::process::Command::new(viewer).arg(layout.log()).spawn() {
+        send(Event::Failed(e.to_string()));
+    }
+}
+
+impl Render for View {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.global::<Theme>();
+        let state = cx.global::<State>();
+        let status = &state.status;
+        let button = |label: &'static str, action: fn(&mut App)| {
+            div()
+                .id(label)
+                .cursor_pointer()
+                .bg(theme.control())
+                .rounded(px(8.))
+                .px(px(12.))
+                .py(px(8.))
+                .hover(move |el| el.bg(theme.floating_hover()))
+                .child(label)
+                .on_click(move |_, _, cx| action(cx))
+        };
+        let mut actions = div().flex().flex_wrap().gap(px(8.)).items_center();
+        let mut body = div()
+            .id("wings-changes")
+            .overflow_y_scroll()
+            .flex_1()
+            .min_h_0();
+        let title = if state.seal.is_some() {
+            actions = actions.child(button("Restart to update", |_| {
+                send(Event::Restart);
+            }));
+            "Ready to restart"
+        } else if state.cancel.is_some() {
+            actions = actions.child(button("Cancel", |cx| {
+                if let Some(c) = &cx.global::<State>().cancel {
+                    c.store(true, Ordering::Release);
+                }
+            }));
+            state.step.as_str()
+        } else if state.checking {
+            "Checking for updates…"
+        } else {
+            actions = actions.child(button("Check again", |_| {
+                send(Event::Check);
+            }));
+            if status["updateAvailable"] == true {
+                actions = actions.child(button("Update Hermes Wings", |_| {
+                    send(Event::Build);
+                }));
+                if status["behind"].is_null() {
+                    "Installed version unknown. Showing the latest changes."
+                } else {
+                    "A new version is available"
+                }
+            } else if status["updateAvailable"] == false {
+                "Hermes Wings is up to date"
+            } else {
+                "Check for updates"
+            }
+        };
+        if (state.cancel.is_some() || state.error.is_some() || state.seal.is_some())
+            && Layout::current().is_ok_and(|layout| layout.log().is_file())
+        {
+            actions = actions.child(button("Open log", |_| log()));
+        }
+        if let Some(error) = &state.error {
+            body = body.child(
+                div()
+                    .text_color(theme.text_danger())
+                    .pb(px(12.))
+                    .child(error.clone()),
+            );
+        }
+        if cfg!(target_os = "macos") && status["updateAvailable"] == true {
+            body=body.child(div().pb(px(12.)).child("This is a local build. macOS may ask again for microphone, notification or Keychain access."));
+        }
+        if let Some(rows) = status["commits"].as_array() {
+            for row in rows {
+                let change = row["summary"].as_str().unwrap_or_default();
+                let sha = short(&row["sha"]);
+                body = body.child(
+                    div()
+                        .py(px(7.))
+                        .border_b_1()
+                        .border_color(theme.border_floating())
+                        .child(format!("{sha}   {change}")),
+                );
+            }
+        }
+        let installed = COMMIT.and_then(|s| s.get(..9)).unwrap_or("unknown");
+        let date = DATE.and_then(|s| s.get(..10)).unwrap_or("");
+        let latest = short(&status["targetSha"]);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .p(px(24.))
+            .gap(px(14.))
+            .bg(theme.elevated())
+            .text_color(theme.text_primary())
+            .font_family(wings_ui::faces::body())
+            .text_size(px(14.))
+            .child(div().text_size(px(21.)).child("Hermes Wings"))
+            .child(
+                div()
+                    .text_color(theme.text_tertiary())
+                    .child(format!("Installed: {installed}  {date}     main: {latest}")),
+            )
+            .child(div().text_size(px(16.)).child(title.to_owned()))
+            .child(body)
+            .child(actions)
+    }
+}
+fn short(value: &Value) -> &str {
+    value.as_str().and_then(|s| s.get(..9)).unwrap_or("—")
+}

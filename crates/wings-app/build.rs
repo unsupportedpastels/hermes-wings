@@ -46,10 +46,20 @@ fn source() {
         }
     }
     println!("cargo:rerun-if-env-changed=WINGS_VERIFIED_SOURCE");
-    if std::env::var("WINGS_VERIFIED_SOURCE")
-        .ok()
-        .as_deref()
-        .is_some_and(|v| Some(v) == stamp.split_ascii_whitespace().next())
+    let published = git(&["remote", "get-url", "origin"]).is_some_and(|url| {
+        url.trim_end_matches(".git") == "https://github.com/unsupportedpastels/hermes-wings"
+    }) && git(&[
+        "merge-base",
+        "--is-ancestor",
+        "HEAD",
+        "refs/remotes/origin/main",
+    ])
+    .is_some();
+    if published
+        || std::env::var("WINGS_VERIFIED_SOURCE")
+            .ok()
+            .as_deref()
+            .is_some_and(|v| Some(v) == stamp.split_ascii_whitespace().next())
     {
         println!("cargo:rustc-env=WINGS_PUBLIC_BUILD=1");
     }

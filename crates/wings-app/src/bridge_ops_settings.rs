@@ -28,9 +28,7 @@ pub(super) fn handle(up: &Up, method: &str, args: &[Value]) -> Option<Value> {
         "dataUrlReadMax.set" => set_read_max(settings_dir(up).as_deref(), args),
         "connections.setLaunchMode" => set_launch_mode(up, args),
         "updates.check" => crate::self_update::check(os_denied()),
-        "updates.apply" => {
-            json!({ "ok": false, "error": "unsupported", "message": copy::UPDATES_UNSUPPORTED })
-        }
+        "updates.apply" => crate::self_update::request(),
         "uninstall.summary" => uninstall_summary(std::env::current_exe().ok().as_deref()),
         "uninstall.run" => {
             json!({ "ok": false, "error": "externally-managed", "message": copy::UNINSTALL_EXTERNAL })

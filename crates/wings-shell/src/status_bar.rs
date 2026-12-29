@@ -345,12 +345,17 @@ fn build_version_chip(
         .debug_selector(move || selector.clone())
         .cursor_pointer()
         .on_click(move |_, window, cx| {
-            handler(version_chip_action(), window, cx);
+            let action = if role == "client" {
+                ShellAction::OpenSettingsRoute("/settings?tab=about&page=wings-update")
+            } else {
+                version_chip_action()
+            };
+            handler(action, window, cx);
         })
         .child(icon(Icon::Hash, 12.0, fg))
         .child(format_version_with_hint(role, version, has_update, hint));
     let name = if role == "client" {
-        "Hermes Desktop"
+        "Hermes Wings"
     } else {
         strings::SHELL_STATUSBAR_BACKEND
     };

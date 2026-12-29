@@ -430,6 +430,21 @@ fn command_center(ws: &Ws, cx: &Cx<'_>, out: &mut Vec<CommandItem>) {
         .workspace
         .sidebar
         .is_cloud_connection(&ws.workspace.connection_id);
+    let page = Row::Route(crate::self_update::ROUTE.to_owned());
+    let mut item = row(
+        G,
+        &page,
+        "Update Hermes Wings",
+        Icon::Updates,
+        &["client", "update", "version", "check", "restart"],
+    );
+    item.detail = ws
+        .shell
+        .status_bar
+        .client_update_hint
+        .clone()
+        .or_else(|| ws.shell.status_bar.client_version.clone());
+    out.push(item);
     if let Some(version) = ws.shell.status_bar.backend_version.clone()
         && !cloud
     {

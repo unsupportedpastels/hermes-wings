@@ -1,0 +1,351 @@
+//! Work done only after the native Update click. Never run Git in the user's checkout.
+use super::install::{Layout, private_dir};
+use std::{
+    env,
+    fs::{self, File},
+    io::{self, Error, Read, Seek, SeekFrom, Write},
+    path::Path,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
+use wings_protocol::source_update::{bundle_digest, object_id};
+
+pub(super) const ORIGIN: &str = "https://github.com/unsupportedpastels/hermes-wings.git";
+const AGAIN: &str = "The public branch moved. Check again before updating.";
+const STOP: &str = "Update canceled. Your installed app is unchanged.";
+const HISTORY: &str = "The installed version is not a verified ancestor of main. Nothing was installed. Check the repository history before updating manually.";
+
+fn clean(cmd: &mut Command, root: &Path) {
+    cmd.env_clear().stdin(Stdio::null());
+    for name in [
+        "PATH",
+        "SystemRoot",
+        "SystemDrive",
+        "WINDIR",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ComSpec",
+        "PATHEXT",
+        "PROCESSOR_ARCHITECTURE",
+        "NUMBER_OF_PROCESSORS",
+        "ProgramData",
+    ] {
+        if let Some(value) = env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+    let home = root.join("home");
+    let real = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    cmd.env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("APPDATA", home.join("roaming"))
+        .env("LOCALAPPDATA", home.join("local"))
+        .env(
+            "RUSTUP_HOME",
+            env::var_os("RUSTUP_HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| real.join(".rustup")),
+        )
+        .env("TMPDIR", &home)
+        .env("TMP", &home)
+        .env("TEMP", &home)
+        .env("LANG", "en_US.UTF-8")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env("GIT_ALLOW_PROTOCOL", "https")
+        .env("GIT_CONFIG_COUNT", "5")
+        .env("GIT_CONFIG_KEY_0", "http.sslVerify")
+        .env("GIT_CONFIG_VALUE_0", "true")
+        .env("GIT_CONFIG_KEY_1", "http.followRedirects")
+        .env("GIT_CONFIG_VALUE_1", "false")
+        .env("GIT_CONFIG_KEY_2", "core.hooksPath")
+        .env("GIT_CONFIG_VALUE_2", home.join("empty-hooks"))
+        .env("GIT_CONFIG_KEY_3", "submodule.recurse")
+        .env("GIT_CONFIG_VALUE_3", "false")
+        .env("GIT_CONFIG_KEY_4", "credential.helper")
+        .env("GIT_CONFIG_VALUE_4", "")
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .env("CARGO_BUILD_JOBS", "2")
+        .env("WINGS_BUILD_JOBS", "2");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000 | 0x00004000); // no console, below normal priority
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+}
+
+fn git(layout: &Layout, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    clean(&mut command, &layout.root);
+    command.current_dir(layout.root.join("source")).args(args);
+    command
+}
+
+fn notice(log: &mut File, show: &mut impl FnMut(String)) -> io::Result<()> {
+    let mut text = String::new();
+    log.take(16384).read_to_string(&mut text)?;
+    for line in text.lines().filter(|l| l.starts_with("install: ")) {
+        let title = if line.ends_with("/app.log") {
+            "Building Hermes Wings"
+        } else if line.ends_with("/pages.log") {
+            "Building the settings pages"
+        } else if line.ends_with("/download.log") {
+            "Downloading the settings pages"
+        } else if line.starts_with("install: [") {
+            line.trim_start_matches("install: ")
+        } else {
+            continue;
+        };
+        show(title.to_owned());
+    }
+    Ok(())
+}
+
+fn run(
+    mut command: Command,
+    file: &Path,
+    cancel: &AtomicBool,
+    show: &mut impl FnMut(String),
+) -> io::Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(Error::other(STOP));
+    }
+    let dest = File::options().append(true).open(file)?;
+    let mut reader = File::open(file)?;
+    let start = reader.seek(SeekFrom::End(0))?;
+    let mut child = command.stdout(dest.try_clone()?).stderr(dest).spawn()?;
+    let mut canceled = false;
+    loop {
+        let _ = notice(&mut reader, show);
+        if let Some(status) = child.try_wait()? {
+            if canceled || cancel.load(Ordering::Acquire) {
+                return Err(Error::other(STOP));
+            }
+            if status.success() {
+                return Ok(());
+            }
+            let end = reader.seek(SeekFrom::End(0))?;
+            reader.seek(SeekFrom::Start(start.max(end.saturating_sub(1800))))?;
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes)?;
+            return Err(Error::other(format!(
+                "Update failed. {}",
+                String::from_utf8_lossy(&bytes).trim()
+            )));
+        }
+        if !canceled && cancel.load(Ordering::Acquire) {
+            canceled = true;
+            // Only the build subprocess tree, never a running copy of Wings.
+            #[cfg(unix)]
+            let _ = Command::new("/bin/kill")
+                .args(["-TERM", "--", &format!("-{}", child.id())])
+                .status();
+            #[cfg(windows)]
+            let _ = Command::new("taskkill.exe")
+                .args(["/T", "/PID", &child.id().to_string(), "/F"])
+                .status();
+        }
+        thread::sleep(Duration::from_millis(160));
+    }
+}
+
+fn installer(layout: &Layout, sha: &str, dry: bool) -> Command {
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("powershell.exe");
+        c.args([
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/install.ps1",
+            "-StageOnly",
+            "-Dest",
+        ]);
+        c
+    } else {
+        let mut c = Command::new("/usr/bin/nice");
+        c.args([
+            "-n",
+            "10",
+            "/bin/bash",
+            if cfg!(target_os = "macos") {
+                "tools/install.sh"
+            } else {
+                "tools/install-linux.sh"
+            },
+            "--stage-only",
+            "--dest",
+        ]);
+        c
+    };
+    clean(&mut cmd, &layout.root);
+    cmd.current_dir(layout.root.join("source"))
+        .env("WINGS_VERIFIED_SOURCE", sha)
+        .arg(layout.destination());
+    if dry {
+        cmd.arg(if cfg!(windows) {
+            "-DryRun"
+        } else {
+            "--dry-run"
+        });
+    }
+    cmd
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    if path.try_exists()? {
+        fs::remove_dir_all(path)?;
+    }
+    Ok(())
+}
+
+fn over_limit(path: &Path, left: &mut u64) -> io::Result<bool> {
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            if over_limit(&entry.path(), left)? {
+                return Ok(true);
+            }
+        } else {
+            *left = left.saturating_sub(entry.metadata()?.len());
+            if *left == 0 {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Tests can supply a disposable repository; release builds have only one source.
+pub(super) fn prepare(
+    layout: &Layout,
+    base: &str,
+    target: &str,
+    cancel: &AtomicBool,
+    mut show: impl FnMut(String),
+    origin: &str,
+) -> io::Result<String> {
+    if (!cfg!(test) && origin != ORIGIN) || !object_id(target) {
+        return Err(Error::other(AGAIN));
+    }
+    super::install::ordinary_user()?;
+    let _lock = layout.lock()?;
+    layout.check_destination()?;
+    let log = layout.log();
+    writeln!(File::create(&log)?, "Hermes Wings update to {target}")?;
+    show("Checking Git and the installation folder".into());
+    private_dir(&layout.root.join("home"))?;
+    let src = layout.root.join("source");
+    let cache = layout.root.join("build");
+    if src.join("target").is_dir() && !cache.exists() {
+        fs::rename(src.join("target"), &cache)?;
+    }
+    remove(&src)?;
+    private_dir(&src)?;
+    let git = |args: &[&str]| git(layout, args);
+    if !git(&["--version"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return Err(Error::other(if cfg!(windows) {
+            "Install Git: winget install Git.Git"
+        } else if cfg!(target_os = "macos") {
+            "Install Git: xcode-select --install"
+        } else {
+            "Install Git with your package manager, for example: sudo apt install git"
+        }));
+    }
+    show("Downloading Hermes Wings from main".into());
+    run(
+        git(&["init", "--quiet", "--template="]),
+        &log,
+        cancel,
+        &mut show,
+    )?;
+    let mut fetch = git(&[
+        "fetch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "--",
+        origin,
+        "refs/heads/main",
+    ]);
+    if cfg!(test) && origin.starts_with("file://") {
+        fetch.env("GIT_ALLOW_PROTOCOL", "file");
+    }
+    run(fetch, &log, cancel, &mut show)?;
+    let head = git(&["rev-parse", "FETCH_HEAD"]).output()?;
+    if !head.status.success() || String::from_utf8_lossy(&head.stdout).trim() != target {
+        return Err(Error::other(AGAIN));
+    }
+    show("Verifying the update history".into());
+    let is_ancestor = |id: &str| {
+        object_id(id)
+            && git(&["merge-base", "--is-ancestor", id, target])
+                .output()
+                .is_ok_and(|o| o.status.success())
+    };
+    let verified = if option_env!("WINGS_PUBLIC_BUILD").is_some() {
+        is_ancestor(super::COMMIT.unwrap_or_default())
+    } else if is_ancestor(base) {
+        true
+    } else {
+        let trees = git(&["log", "--format=%T", target]).output()?;
+        trees.status.success()
+            && String::from_utf8_lossy(&trees.stdout)
+                .lines()
+                .any(|t| Some(t) == super::TREE)
+    };
+    if !verified {
+        return Err(Error::other(HISTORY));
+    }
+    run(
+        git(&[
+            "checkout",
+            "--quiet",
+            "--detach",
+            "--no-recurse-submodules",
+            target,
+        ]),
+        &log,
+        cancel,
+        &mut show,
+    )?;
+    if cache.is_dir() {
+        fs::rename(cache, src.join("target"))?;
+    }
+    remove(&layout.destination())?;
+    show("Checking tools and free disk space".into());
+    run(installer(layout, target, true), &log, cancel, &mut show)?;
+    show("Preparing the settings pages".into());
+    run(installer(layout, target, false), &log, cancel, &mut show)?;
+    show("Verifying the new app".into());
+    let seal = bundle_digest(&layout.staged())?;
+    let mut budget = 8_u64 << 30;
+    let target_dir = src.join("target");
+    if target_dir.exists() && over_limit(&target_dir, &mut budget)? {
+        remove(&target_dir)?;
+    }
+    if cancel.load(Ordering::Acquire) {
+        return Err(Error::other(STOP));
+    }
+    layout.save_ready(&seal, target)?;
+    Ok(seal)
+}

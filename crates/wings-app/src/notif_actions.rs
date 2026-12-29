@@ -126,6 +126,9 @@ impl WingsWorkspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<bool, String> {
+        if r == crate::self_update::ROUTE && crate::self_update::open() {
+            return Ok(true);
+        }
         self.shell.select_nav(d);
         self.shell.show_tab_bar = false;
         let res = self.launch_secondary_route(d, Some(r), Instant::now(), w, cx);

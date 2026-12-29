@@ -182,6 +182,13 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.dest), [APP])
         self.assertIn(f"hermes-wings {which}", (self.app / EXE).read_text(encoding="utf-8"))
 
+    def test_stage_does_not_replace_an_existing_destination(self) -> None:
+        res = self.install("--stage-only")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assert_app("new")
+        self.assertNotEqual(self.install("--stage-only").returncode, 0)
+        self.assert_app("new")
+
     def test_installs_and_writes_only_to_the_build_and_destination_folders(self) -> None:
         before = self.tree()
         res = self.install("--keep-build")
