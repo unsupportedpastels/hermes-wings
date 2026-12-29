@@ -6,6 +6,8 @@ use super::*;
 use crate::live_client::LiveState;
 use crate::tabs_file::split_id;
 use wings_shell::split_layout::{Place, SplitLayout, Tab};
+#[path = "chat_entry.rs"]
+pub(crate) mod entry;
 
 pub(crate) struct Layout {
     gateway: String,
@@ -136,6 +138,9 @@ pub(super) fn dock(
     window: &mut Window,
     cx: &mut Context<Ws>,
 ) {
+    if drop.initial.is_some() {
+        return entry::start(ws, ids, drop, window, cx);
+    }
     let Some(layout) = ws.live.splits.as_mut() else {
         return;
     };

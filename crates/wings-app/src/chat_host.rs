@@ -279,6 +279,9 @@ pub(crate) fn sync(ws: &mut Ws, cx: &mut Context<Ws>) {
     let Some(mut layout) = ws.live.splits.take() else {
         return;
     };
+    if cx.has_global::<crate::window_tabs::splits::entry::SplitChats>() {
+        layout.host.get_or_insert_with(Default::default);
+    }
     if let Some(host) = &mut layout.host {
         host.sync(ws, &layout.tree, cx);
     }

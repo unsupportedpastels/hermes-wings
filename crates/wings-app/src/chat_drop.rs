@@ -102,9 +102,8 @@ pub(crate) fn attach(
 ) -> AnyElement {
     learn_titles(ws);
     let edge = ws
-        .chat_owner
-        .as_ref()
-        .and_then(|owner| tab_drag::preview(window.window_handle().window_id(), owner.view, cx));
+        .front_chat()
+        .and_then(|view| tab_drag::preview(window.window_handle().window_id(), view, cx));
     if has_active_room(ws) || (ws.workspace.composer.send_disabled && edge.is_none()) {
         return center;
     }

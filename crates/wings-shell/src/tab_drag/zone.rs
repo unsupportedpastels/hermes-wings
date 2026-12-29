@@ -10,6 +10,8 @@ pub struct GroupDrop {
     pub edge: Option<Edge>,
     pub before: Option<String>,
     pub source: Vec<(String, u64)>,
+    /// A first split also guards the flat strip's connection and bindings.
+    pub initial: Option<Vec<(u128, u64)>>,
 }
 
 #[derive(Default)]
@@ -52,7 +54,7 @@ impl Zones {
     }
 }
 
-fn radial(rect: Bounds<Pixels>, at: Point<Pixels>) -> Option<Edge> {
+pub(super) fn radial(rect: Bounds<Pixels>, at: Point<Pixels>) -> Option<Edge> {
     let dx = 2. * design(at.x - rect.left()) / design(rect.size.width).max(1.) - 1.;
     let dy = 2. * design(at.y - rect.top()) / design(rect.size.height).max(1.) - 1.;
     if dx.hypot(dy) < 0.62 {
@@ -125,6 +127,7 @@ pub(super) fn target(zones: &[Zone], at: Point<Pixels>, held: &Held) -> Option<T
         edge,
         before,
         source: source.clone(),
+        initial: None,
     }))
 }
 

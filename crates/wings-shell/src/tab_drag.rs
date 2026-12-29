@@ -86,7 +86,21 @@ mod zone;
 pub use zone::{GroupDrop, Zones, preview};
 use zone::{Origin, WeakZones};
 
+type FlatSource = Rc<dyn Fn(&[String], &App) -> Option<GroupDrop>>;
+
+/// Take the source identity only when the press becomes a drag. Idle chat
+/// frames never copy the strip or build a tree.
+pub fn watch_flat(
+    window: WindowId,
+    cx: &mut App,
+    source: impl Fn(&[String], &App) -> Option<GroupDrop> + 'static,
+) {
+    let entry = cx.default_global::<TabDrags>().flat.entry(window);
+    entry.or_insert_with(|| Rc::new(source));
+}
+
 struct Held {
+    initial: Option<GroupDrop>,
     group: Option<Origin>,
     source: WindowId,
     ids: Vec<String>,
@@ -102,6 +116,7 @@ struct Held {
 #[derive(Default)]
 struct TabDrags {
     places: HashMap<WindowId, Places>,
+    flat: HashMap<WindowId, FlatSource>,
     zones: HashMap<WindowId, WeakZones>,
     held: Option<Held>,
 }
@@ -166,6 +181,7 @@ pub fn forget(window: WindowId, cx: &mut App) {
         let drags = cx.global_mut::<TabDrags>();
         drags.places.remove(&window);
         drags.zones.remove(&window);
+        drags.flat.remove(&window);
         if drags.held.as_ref().is_some_and(|h| h.source == window) {
             drags.held = None;
         }
@@ -210,7 +226,15 @@ pub(crate) fn start(load: Load, at: Point<Pixels>, window: &mut Window, cx: &mut
         }
     });
     let group = zone::identify(window.window_handle().window_id(), &load.ids, cx);
+    let initial = if group.is_none() {
+        cx.try_global::<TabDrags>()
+            .and_then(|d| d.flat.get(&window.window_handle().window_id()))
+            .and_then(|get| get(&load.ids, cx))
+    } else {
+        None
+    };
     cx.default_global::<TabDrags>().held = Some(Held {
+        initial,
         group,
         source: window.window_handle().window_id(),
         ids: load.ids,
@@ -276,8 +300,17 @@ pub(crate) fn follow(at: Point<Pixels>, window: &mut Window, cx: &mut App) {
             before: slot_before(&places.slots(), design(at.x), &ids, pinned),
         })
     } else if own.contains(&at) {
-        let chat = places.chat.get().is_some_and(|b| b.contains(&at));
-        (chat && link).then_some(TabDrop::Chat)
+        let chat = places.chat.get().filter(|b| b.contains(&at));
+        if let (Some(rect), Some(initial)) = (chat, &held.initial)
+            && let Some(edge) = zone::radial(rect, at)
+        {
+            Some(TabDrop::Group(GroupDrop {
+                edge: Some(edge),
+                ..initial.clone()
+            }))
+        } else {
+            (chat.is_some() && link).then_some(TabDrop::Chat)
+        }
     } else if screen_known() {
         let screen = window.bounds().origin + at;
         match other_window(id, screen, cx) {

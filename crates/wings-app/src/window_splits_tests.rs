@@ -1,4 +1,6 @@
 use super::*;
+#[path = "chat_entry_tests.rs"]
+mod entry;
 #[path = "chat_light_tests.rs"]
 mod light;
 

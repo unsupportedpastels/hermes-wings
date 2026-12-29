@@ -22,6 +22,7 @@ impl WingsWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ChatStage {
+        crate::window_tabs::splits::entry::watch(self, window, cx);
         let theme = self.theme;
         let show_connect = self.show_connect();
         let in_group = !show_connect && gc::has_active_room(self);
