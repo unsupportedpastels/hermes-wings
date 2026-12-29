@@ -555,12 +555,17 @@ pub(super) fn copy_text(ws: &mut Ws, path: String, cx: &mut Cx<'_>) {
     cx.notify();
 }
 
+/// The path with the system's own separators: the Windows shell refuses `C:/a/b.md`.
+fn shell_path(path: &str) -> PathBuf {
+    std::path::Path::new(path).components().collect()
+}
+
 /// Shows the entry in the system file manager, when it is on this computer.
 pub(super) fn reveal(ws: &mut Ws, entry: &Entry, cx: &mut Cx<'_>) {
     if !is_local(ws) {
         return warn(ws, s::FILE_MENU_REVEAL_UNAVAILABLE, None, cx);
     }
-    let path = PathBuf::from(&entry.path);
+    let path = shell_path(&entry.path);
     if path.is_absolute() && path.symlink_metadata().is_ok() {
         cx.reveal_path(&path);
     } else {

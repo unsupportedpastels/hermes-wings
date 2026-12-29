@@ -427,7 +427,7 @@ impl RenderOnce for Card {
                     if glyph.is_some() {
                         match local {
                             Some(Local::Folder) if is_local(ws) => {
-                                cx.open_with_system(Path::new(&target.entry.path))
+                                cx.open_with_system(&super::shell_path(&target.entry.path))
                             }
                             Some(Local::File | Local::Folder) => {
                                 super::reveal(ws, &target.entry, cx)

@@ -340,3 +340,13 @@ fn filecard_save_replaces_only_when_told_and_makes_a_missing_file() {
     write(path.clone(), bytes("second"), true).expect("replaced");
     assert_eq!(std::fs::read(&path).unwrap(), b"second");
 }
+
+#[test]
+fn filecard_reveal_uses_the_separators_of_the_system() {
+    let (path, want) = if cfg!(windows) {
+        ("C:/work/out\\a.md", "C:\\work\\out\\a.md")
+    } else {
+        ("/work/out/a.md", "/work/out/a.md")
+    };
+    assert_eq!(super::super::shell_path(path).to_str(), Some(want));
+}
