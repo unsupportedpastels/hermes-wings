@@ -395,25 +395,16 @@ pub(crate) fn open_external(ws: &mut Ws, url: &str, cx: &mut WsCx<'_>) {
         }
         return warn_toast(ws, EXT_FAIL, None, cx);
     };
-    #[cfg(test)]
-    let _ = open_external_with(ws, &n, hotkey_tests::open_external_spy, cx);
-    #[cfg(not(test))]
-    let _ = open_external_with(ws, &n, open_external_url, cx);
+    open_external_with(ws, &n, open_external_url, cx);
 }
 
-fn open_external_with<E: FnMut(&str) -> Result<(), UpstreamError>>(
+fn open_external_with(
     ws: &mut Ws,
     url: &str,
-    mut external: E,
+    external: impl FnOnce(&str) -> Result<(), UpstreamError> + Send + 'static,
     cx: &mut WsCx<'_>,
-) -> bool {
-    match external(url) {
-        Ok(()) => true,
-        Err(_) => {
-            crate::open_failed::show(ws, url, false, cx);
-            false
-        }
-    }
+) {
+    links::launch(ws, url, external, cx, |_, _, _| {});
 }
 
 enum OpenPlan {
@@ -458,16 +449,20 @@ pub(crate) fn open_link_default(
     stay: bool,
     cx: &mut WsCx<'_>,
 ) -> OpenLinkOutcome {
+    links::open_then(ws, url, window, stay, cx, |_, _, _| {})
+}
+
+fn route_link(
+    ws: &mut Ws,
+    url: &str,
+    window: Option<&mut Window>,
+    stay: bool,
+    cx: &mut WsCx<'_>,
+) -> OpenLinkOutcome {
     let normalized = match plan_open(ws, url, stay, cx) {
         OpenPlan::InApp(n) => n,
         OpenPlan::Blocked => return OpenLinkOutcome::Blocked,
-        OpenPlan::External(n) => {
-            return if open_external_with(ws, &n, open_external_url, cx) {
-                OpenLinkOutcome::OpenedExternal(n)
-            } else {
-                OpenLinkOutcome::Failed
-            };
-        }
+        OpenPlan::External(n) => return OpenLinkOutcome::OpenedExternal(n),
     };
     if cfg!(test) && !real_web_view_denied() {
         deny_real_web_view();
@@ -479,14 +474,14 @@ pub(crate) fn open_link_default(
             .browser_pane
             .host
             .open_with(&normalized, |_, _, _| Err(WebViewError::NotMounted));
-        finish_open(ws, normalized, stay, res, open_external_url, cx)
+        finish_open(ws, normalized, stay, res, cx)
     } else if let Some(win) = window {
         let bhost = build_browser_host(ws, cx);
         let res = ws
             .browser_pane
             .host
             .open_with_host(&normalized, bhost, win, cx);
-        finish_open(ws, normalized, stay, res, open_external_url, cx)
+        finish_open(ws, normalized, stay, res, cx)
     } else {
         let scope = BrowserPaneScope::capture(ws, cx);
         let bp = &mut ws.browser_pane;
@@ -506,7 +501,7 @@ pub(crate) fn open_link_with<C, E>(
     url: &str,
     stay: bool,
     create: C,
-    external: E,
+    mut external: E,
     cx: &mut WsCx<'_>,
 ) -> OpenLinkOutcome
 where
@@ -521,9 +516,10 @@ where
         OpenPlan::InApp(n) => n,
         OpenPlan::Blocked => return OpenLinkOutcome::Blocked,
         OpenPlan::External(n) => {
-            return if open_external_with(ws, &n, external, cx) {
+            return if external(&n).is_ok() {
                 OpenLinkOutcome::OpenedExternal(n)
             } else {
+                crate::open_failed::show(ws, &n, false, cx);
                 OpenLinkOutcome::Failed
             };
         }
@@ -537,15 +533,21 @@ where
         .open_with(&normalized, move |cfg, opts, bh| {
             create(cfg, opts, view::guard_browser_host(bh, reg))
         });
-    finish_open(ws, normalized, stay, res, external, cx)
+    let outcome = finish_open(ws, normalized, stay, res, cx);
+    if let OpenLinkOutcome::FallbackExternal(url) = &outcome
+        && external(url).is_err()
+    {
+        crate::open_failed::show(ws, url, false, cx);
+        return OpenLinkOutcome::Failed;
+    }
+    outcome
 }
 
-fn finish_open<E: FnMut(&str) -> Result<(), UpstreamError>>(
+fn finish_open(
     ws: &mut Ws,
     normalized: String,
     stay: bool,
     res: Result<String, PreviewOpenError>,
-    external: E,
     cx: &mut WsCx<'_>,
 ) -> OpenLinkOutcome {
     ws.browser_pane.pending_open_url = None;
@@ -571,7 +573,6 @@ fn finish_open<E: FnMut(&str) -> Result<(), UpstreamError>>(
             OpenLinkOutcome::OpenedInApp(loaded)
         }
         Err(ref err) if is_unsup(err) => {
-            let opened = open_external_with(ws, &normalized, external, cx);
             if stay || ws.browser_pane.mode == RightPaneMode::Browser {
                 let scope = BrowserPaneScope::capture(ws, cx);
                 let bp = &mut ws.browser_pane;
@@ -585,11 +586,7 @@ fn finish_open<E: FnMut(&str) -> Result<(), UpstreamError>>(
                 bot_screen::rpc::close_browser_pane(ws, cx);
             }
             cx.notify();
-            if opened {
-                OpenLinkOutcome::FallbackExternal(normalized)
-            } else {
-                OpenLinkOutcome::Failed
-            }
+            OpenLinkOutcome::FallbackExternal(normalized)
         }
         Err(PreviewOpenError::DisallowedUrl { .. } | PreviewOpenError::EmbedOriginBlocked) => {
             if !ws.browser_pane.host.is_open() {

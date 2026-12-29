@@ -679,9 +679,18 @@ pub(crate) fn toggle_other_ways(ws: &mut WingsWorkspace, cx: &mut WsCx<'_>) {
 
 pub(crate) fn open_external_url(ws: &mut WingsWorkspace, url: &str, cx: &mut WsCx<'_>) {
     let backend = Arc::clone(&ws.first_run.backend);
-    if let Err(err) = backend.open_docs(url) {
-        ws.push_open_external_failure(url, &err, cx);
-    }
+    let address = url.to_owned();
+    let target = address.clone();
+    crate::open_failed::launch_in(
+        ws,
+        cx,
+        move || backend.open_docs(&target),
+        move |ws, result, cx| {
+            if let Err(err) = result.unwrap_or_else(|| Err("Browser unavailable".into())) {
+                ws.push_open_external_failure(&address, &err, cx);
+            }
+        },
+    );
 }
 
 pub(crate) fn click_run_locally(ws: &mut WingsWorkspace, win: &mut Window, cx: &mut WsCx<'_>) {

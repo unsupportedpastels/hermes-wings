@@ -193,8 +193,25 @@ pub(crate) fn try_handle(
             handle_open_session_in_terminal(ws, id, args, target, window, cx);
         }
         "openPreviewInBrowser" => {
-            let reply = handle_open_preview_in_browser(ws, args, cx);
-            deliver_host_op_reply(&ws.secondary, Some(target), id, reply, cx);
+            let id = id.clone();
+            let reply = move |ws: &WingsWorkspace, value, cx: &mut Context<WingsWorkspace>| {
+                deliver_host_op_reply(&ws.secondary, Some(target), &id, value, cx);
+            };
+            match preview_target(args, cx) {
+                Err(error) => reply(ws, error, cx),
+                Ok(url) => crate::open_failed::launch_in(
+                    ws,
+                    cx,
+                    move || open_external_url(&url),
+                    move |ws, result, cx| {
+                        let result = result.unwrap_or_else(|| {
+                            Err(UpstreamError::Transport("Browser unavailable".into()))
+                        });
+                        let value = preview_reply(ws, result, cx);
+                        reply(ws, value, cx);
+                    },
+                ),
+            }
         }
         "setKeepAwake" => {
             let reply = handle_set_keep_awake(args, cx);
@@ -301,14 +318,7 @@ fn validate_preview_browser_url(
         .map_err(|_| "Only valid http(s) URLs can be opened in the browser.")
 }
 
-fn handle_open_preview_in_browser(
-    ws: &mut WingsWorkspace,
-    args: &[Value],
-    cx: &mut Context<WingsWorkspace>,
-) -> Value {
-    open_preview_in_browser_with(ws, args, open_external_url, cx)
-}
-
+#[cfg(test)]
 fn open_preview_in_browser_with<E>(
     ws: &mut WingsWorkspace,
     args: &[Value],
@@ -318,32 +328,43 @@ fn open_preview_in_browser_with<E>(
 where
     E: FnMut(&str) -> Result<(), UpstreamError>,
 {
+    match preview_target(args, cx) {
+        Ok(url) => preview_reply(ws, opener(&url), cx),
+        Err(error) => error,
+    }
+}
+
+fn preview_target(args: &[Value], cx: &Context<WingsWorkspace>) -> Result<String, Value> {
     let raw_input = args.first().and_then(Value::as_str).unwrap_or("");
-    if has_ctrl(raw_input) {
-        return json!({ "ok": false, "error": "Only valid http(s) URLs can be opened in the browser." });
-    }
     let raw = raw_input.trim();
-    if !is_http_or_https(raw) {
-        return json!({ "ok": false, "error": "Only valid http(s) URLs can be opened in the browser." });
+    if has_ctrl(raw_input) || !is_http_or_https(raw) {
+        return Err(
+            json!({ "ok": false, "error": "Only valid http(s) URLs can be opened in the browser." }),
+        );
     }
-    if let Err(err) = validate_external_url(raw) {
-        return json!({ "ok": false, "error": sanitize_error_message(&err.to_string(), &[]) });
-    }
+    validate_external_url(raw).map_err(
+        |err| json!({"ok":false, "error":sanitize_error_message(&err.to_string(), &[])}),
+    )?;
     let origins = cx
         .try_global::<WebViewHostGlobal>()
         .map(WebViewHostGlobal::embed_origins)
         .unwrap_or_default();
-    let mut normalized = match validate_preview_browser_url(raw, origins.first().cloned()) {
-        Ok(url) => url,
-        Err(msg) => return json!({ "ok": false, "error": msg }),
+    let validate = |origin| {
+        validate_preview_browser_url(raw, origin).map_err(|msg| json!({"ok":false,"error":msg}))
     };
+    let normalized = validate(origins.first().cloned())?;
     for origin in origins.into_iter().skip(1) {
-        normalized = match validate_preview_browser_url(raw, Some(origin)) {
-            Ok(url) => url,
-            Err(msg) => return json!({ "ok": false, "error": msg }),
-        };
+        validate(Some(origin))?;
     }
-    match opener(&normalized) {
+    Ok(normalized)
+}
+
+fn preview_reply(
+    ws: &mut WingsWorkspace,
+    result: Result<(), UpstreamError>,
+    cx: &mut Context<WingsWorkspace>,
+) -> Value {
+    match result {
         Ok(()) => json!({ "ok": true }),
         Err(err) => {
             let msg = sanitize_error_message(&err.to_string(), &[]);

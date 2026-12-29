@@ -5,7 +5,7 @@
 
 use super::{
     BrowserPaneError, close_pane, copy_current_url, go_back, go_forward, open_current_external,
-    open_link_default, reload, retry, sync_host_config,
+    reload, retry, sync_host_config,
 };
 use crate::live_bridge_helpers::{MAX_BRIDGE_PAYLOAD_BYTES, owned_host_op_target};
 use crate::secondary_fallback::{measure_bounds, resolve_theme_with_skin, stage_rgba_u8};
@@ -522,12 +522,12 @@ pub(crate) enum GuestOpenLinkOutcome {
     Rejected,
 }
 
-fn forbidden_open_external(id: &str) -> PortalBridgeToWeb {
+pub(super) fn open_reply(id: &str, ok: bool) -> PortalBridgeToWeb {
     PortalBridgeToWeb::BridgeResponse {
         id: id.to_owned(),
-        ok: false,
+        ok,
         payload: None,
-        error: Some(BridgeError {
+        error: (!ok).then(|| BridgeError {
             code: "forbidden".to_owned(),
             message: "external URL rejected".to_owned(),
             status: Some(403),
@@ -574,9 +574,9 @@ pub(crate) fn try_handle_guest_open_link(
     };
     if let Err(err) = validate_external_url(url) {
         let _ = ws.secondary.upstream().take_last_open_external_error();
-        let _ =
-            ws.secondary
-                .deliver_bridge_response(surface, gen_id, forbidden_open_external(id), cx);
+        let _ = ws
+            .secondary
+            .deliver_bridge_response(surface, gen_id, open_reply(id, false), cx);
         ws.push_open_external_failure(url, &err.to_string(), cx);
         cx.notify();
         return GuestOpenLinkOutcome::Rejected;
@@ -584,9 +584,9 @@ pub(crate) fn try_handle_guest_open_link(
     sync_host_config(ws, cx);
     if ws.browser_pane.host.validate_url(url).is_err() {
         let _ = ws.secondary.upstream().take_last_open_external_error();
-        let _ =
-            ws.secondary
-                .deliver_bridge_response(surface, gen_id, forbidden_open_external(id), cx);
+        let _ = ws
+            .secondary
+            .deliver_bridge_response(surface, gen_id, open_reply(id, false), cx);
         ws.push_toast(
             strings::PREVIEW_WEB_FAILED_TO_LOAD,
             None,
@@ -596,20 +596,13 @@ pub(crate) fn try_handle_guest_open_link(
         return GuestOpenLinkOutcome::Rejected;
     }
     let _ = ws.secondary.upstream().take_last_open_external_error();
-    let ok = open_link_default(ws, url, Some(window), false, cx).succeeded();
-    let reply = if ok {
-        PortalBridgeToWeb::BridgeResponse {
-            id: id.clone(),
-            ok: true,
-            payload: None,
-            error: None,
-        }
-    } else {
-        forbidden_open_external(id)
-    };
-    let _ = ws
-        .secondary
-        .deliver_bridge_response(surface, gen_id, reply, cx);
+    let id = id.clone();
+    super::links::open_then(ws, url, Some(window), false, cx, move |ws, ok, cx| {
+        let reply = open_reply(&id, ok);
+        let _ = ws
+            .secondary
+            .deliver_bridge_response(surface, gen_id, reply, cx);
+    });
     GuestOpenLinkOutcome::Handled(msg)
 }
 

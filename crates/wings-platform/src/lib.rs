@@ -157,6 +157,13 @@ unsafe extern "system" {
 fn open_url_windows(url: &str) -> Result<(), String> {
     let operation = encode_wide_nul("open")?;
     let target = encode_wide_nul(url)?;
+    use windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    // SAFETY: The shell runs on a dedicated worker, with no existing COM objects.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
+        .ok()
+        .map_err(|err| err.to_string())?;
     // SAFETY: `operation` and `target` are NUL-terminated UTF-16 buffers kept alive for the
     // duration of `ShellExecuteW`; unused pointers are null. Per `shellapi.h`, the returned
     // `HINSTANCE` is only an `INT_PTR` status code (`> 32` indicates success).
@@ -170,6 +177,8 @@ fn open_url_windows(url: &str) -> Result<(), String> {
             SW_SHOWNORMAL,
         )
     };
+    // SAFETY: Balance either successful initialization result on this same thread.
+    unsafe { CoUninitialize() };
     let status = result as isize;
     if shell_execute_succeeded(status) {
         Ok(())
@@ -215,7 +224,7 @@ fn open_url_command(url: &str) -> std::process::Command {
 /// validation still runs and valid URLs return `Err("external open disabled in test")`.
 /// On Unix, the spawned helper process is reaped via `.status()` on a detached helper
 /// thread so the caller never blocks the UI thread or leaves zombie processes behind.
-/// On Windows, `ShellExecuteW` is invoked directly without spawning a shell.
+/// On Windows, call only from a worker: `ShellExecuteW` can dispatch window messages.
 pub fn open_url_safely(url: &str) -> Result<(), String> {
     let canonical = canonical_open_url(url)?;
     if real_web_view_denied() {

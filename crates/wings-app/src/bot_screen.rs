@@ -26,7 +26,7 @@ use wings_tokens::generated::{font_size as fs, line_height_px as lh, spacing};
 use wings_ui::controls::{ButtonSize, ButtonVariant, button};
 use wings_ui::icon::{icon, spinner};
 use wings_ui::{Theme, scale::px};
-use wings_webview::bridge::{BridgeError, PortalBridgeFromWeb, PortalBridgeToWeb};
+use wings_webview::bridge::{PortalBridgeFromWeb, PortalBridgeToWeb};
 use wings_webview::embed::script::build_at_document_start_script;
 use wings_webview::embed::{PortalEmbedConfig, validate_external_url};
 use wings_webview::guards::{backend_available, deny_real_web_view, real_web_view_denied};
@@ -53,7 +53,7 @@ use super::view::{
     bar_button, drop_embed_with_lease, register_bot_origin, take_embed_server,
     workspace_blocks_browser_pane_in,
 };
-use super::{BrowserPaneScope, RightPaneMode, close_pane, open_link_default};
+use super::{BrowserPaneScope, RightPaneMode, close_pane};
 use crate::bootstrap::resolve_webapp_dir;
 use crate::globals::LoopbackBinding;
 use crate::live_bridge::run_off_thread;
@@ -491,31 +491,26 @@ fn process_own_bridge(
             return close_pane(ws, cx);
         }
         PortalBridgeFromWeb::OpenExternal { id, url } => {
-            let ok = validate_external_url(url).is_ok()
-                && open_link_default(ws, url, Some(w), false, cx).succeeded();
-            let error = (!ok).then(|| {
-                ws.push_toast(
-                    strings::PREVIEW_WEB_FAILED_TO_LOAD,
-                    None,
-                    ToastTone::Warning,
-                );
-                BridgeError {
-                    code: "forbidden".into(),
-                    message: "external URL rejected".into(),
-                    status: Some(403),
-                    body: None,
+            let id = id.clone();
+            let finish = move |ws: &mut Ws, ok: bool, cx: &mut WsCx<'_>| {
+                if !ok {
+                    ws.push_toast(
+                        strings::PREVIEW_WEB_FAILED_TO_LOAD,
+                        None,
+                        ToastTone::Warning,
+                    );
                 }
-            });
-            let reply = PortalBridgeToWeb::BridgeResponse {
-                id: id.clone(),
-                ok,
-                payload: None,
-                error,
+                let reply = super::view::open_reply(&id, ok);
+                ws.browser_pane
+                    .bot_screen
+                    .deliver_reply(surface, gen_id, reply);
+                cx.notify();
             };
-            ws.browser_pane
-                .bot_screen
-                .deliver_reply(surface, gen_id, reply);
-            return cx.notify();
+            if validate_external_url(url).is_err() {
+                return finish(ws, false, cx);
+            }
+            super::links::open_then(ws, url, Some(w), false, cx, finish);
+            return;
         }
         _ => {}
     }

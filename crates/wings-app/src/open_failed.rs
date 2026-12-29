@@ -19,6 +19,51 @@ use crate::workspace::WingsWorkspace;
 
 type Cx<'a> = Context<'a, WingsWorkspace>;
 
+// Shell handlers can pump messages. Keep the OS call off the window thread, in
+// click order. Only owned data crosses threads, never the window or its context.
+pub(crate) fn launch<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> async_channel::Receiver<T> {
+    type Job = Box<dyn FnOnce() + Send>;
+    static QUEUE: std::sync::OnceLock<std::sync::mpsc::SyncSender<Job>> =
+        std::sync::OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Job>(32);
+        let _ = std::thread::Builder::new()
+            .name("wings-launch".into())
+            .spawn(move || {
+                for job in rx {
+                    job();
+                }
+            });
+        tx
+    });
+    let (tx, rx) = async_channel::bounded(1);
+    // A full or disconnected queue drops the sender, just like a failed worker.
+    let _ = queue.try_send(Box::new(move || {
+        let _ = tx.try_send(work());
+    }));
+    rx
+}
+
+pub(crate) fn launch_in<T: Send + 'static>(
+    ws: &mut WingsWorkspace,
+    cx: &mut Cx<'_>,
+    work: impl FnOnce() -> T + Send + 'static,
+    finish: impl FnOnce(&mut WingsWorkspace, Option<T>, &mut Cx<'_>) + 'static,
+) {
+    let rx = launch(work);
+    // The test executor cannot wait for native threads; only guarded openers run in tests.
+    if cfg!(test) {
+        return finish(ws, rx.recv_blocking().ok(), cx);
+    }
+    cx.spawn(async move |weak, cx| {
+        let result = rx.recv().await.ok();
+        let _ = weak.update(cx, |ws, cx| finish(ws, result, cx));
+    })
+    .detach();
+}
+
 const MAX_WIDTH: f32 = 480.0;
 const TOP_OFFSET: f32 = 128.0;
 const ADDRESS_MAX_HEIGHT: f32 = 160.0;

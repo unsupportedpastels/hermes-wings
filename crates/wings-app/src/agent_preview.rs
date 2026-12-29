@@ -148,7 +148,7 @@ fn open(
         let host = build_browser_host(ws, cx);
         ws.browser_pane.host.open_with_host(&url, host, window, cx)
     };
-    let _ = finish_open(ws, url, true, result, |_| Ok(()), cx);
+    let _ = finish_open(ws, url, true, result, cx);
     // A tool in front of the browser gives way to the page.
     ws.browser_pane.tools.yield_front();
 }

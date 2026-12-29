@@ -693,14 +693,7 @@ fn warm_open_link_and_retry_preserve_event_pump_task(cx: &mut TestAppContext) {
                 "boom".into(),
             )));
             assert_eq!(
-                finish_open(
-                    ws,
-                    "https://example.com/fail".into(),
-                    false,
-                    err,
-                    |_| Ok(()),
-                    cx
-                ),
+                finish_open(ws, "https://example.com/fail".into(), false, err, cx),
                 OpenLinkOutcome::Failed
             );
             assert!(

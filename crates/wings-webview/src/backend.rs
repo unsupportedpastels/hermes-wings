@@ -233,32 +233,29 @@ fn open_external_command(url: &str) -> std::process::Command {
 
 #[cfg(windows)]
 fn shell_execute_open(wide_url: &[u16]) -> Result<(), String> {
-    const SW_SHOWNORMAL: i32 = 1;
-    const OPEN_VERB: [u16; 5] = [b'o' as u16, b'p' as u16, b'e' as u16, b'n' as u16, 0];
-    #[link(name = "shell32")]
-    // SAFETY: Declaration matches the Win32 `ShellExecuteW` signature in `shellapi.h` (`HINSTANCE` is pointer-sized).
-    unsafe extern "system" {
-        fn ShellExecuteW(
-            hwnd: *mut core::ffi::c_void,
-            lp_operation: *const u16,
-            lp_file: *const u16,
-            lp_parameters: *const u16,
-            lp_directory: *const u16,
-            n_show_cmd: i32,
-        ) -> isize;
-    }
-    // SAFETY: `OPEN_VERB` and `wide_url` are valid NUL-terminated UTF-16 slices live for the
-    // duration of the synchronous `ShellExecuteW` call; unused pointer arguments are null.
+    use ::windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    use ::windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    use ::windows::core::{PCWSTR, w};
+    // SAFETY: The shell runs on a dedicated worker, with no existing COM objects.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
+        .ok()
+        .map_err(|err| err.to_string())?;
+    // SAFETY: Both UTF-16 strings are NUL terminated and live through the call.
     let rc = unsafe {
         ShellExecuteW(
-            core::ptr::null_mut(),
-            OPEN_VERB.as_ptr(),
-            wide_url.as_ptr(),
-            core::ptr::null(),
-            core::ptr::null(),
+            None,
+            w!("open"),
+            PCWSTR(wide_url.as_ptr()),
+            None,
+            None,
             SW_SHOWNORMAL,
         )
-    };
+    }
+    .0 as isize;
+    // SAFETY: Balance either successful initialization result on this same thread.
+    unsafe { CoUninitialize() };
     if rc > 32 {
         Ok(())
     } else {

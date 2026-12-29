@@ -9,7 +9,7 @@ use wings_protocol::chat_items::{ArtifactKind, ChatItem};
 use wings_shell::model::NavDestination;
 use wings_transcript::model::TranscriptAction;
 use wings_webview::embed::UpstreamError;
-use wings_webview::guards::{deny_real_web_view, real_web_view_denied};
+use wings_webview::guards::real_web_view_denied;
 
 use super::menu::open_external_tooltip;
 use super::{BrowserPaneError, RightPaneMode, close_pane, open_external, open_link};
@@ -24,26 +24,8 @@ thread_local! {
     static EXTERNAL_OPENS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(super) fn open_external_spy(url: &str) -> Result<(), UpstreamError> {
-    if !real_web_view_denied() {
-        deny_real_web_view();
-    }
-    let res = open_external_url(url);
-    if res.is_ok() {
-        EXTERNAL_OPENS.with(|log| log.borrow_mut().push(url.trim().to_owned()));
-    }
-    res
-}
-
-pub(super) fn open_external_mailto_spy(url: &str) -> Result<(), UpstreamError> {
-    if !real_web_view_denied() {
-        deny_real_web_view();
-    }
-    let res = super::links::open_mailto_platform(url);
-    if res.is_ok() {
-        EXTERNAL_OPENS.with(|log| log.borrow_mut().push(url.trim().to_owned()));
-    }
-    res
+pub(super) fn record_external(url: &str) {
+    EXTERNAL_OPENS.with(|log| log.borrow_mut().push(url.to_owned()));
 }
 
 pub(crate) fn take_external_opens() -> Vec<String> {
@@ -71,6 +53,36 @@ fn spawn(cx: &mut TestAppContext) -> (WindowHandle<WingsWorkspace>, VisualTestCo
     .unwrap();
     vcx.run_until_parked();
     (win, vcx)
+}
+
+#[gpui::test]
+fn external_launch_leaves_the_ui_thread(cx: &mut TestAppContext) {
+    let (win, mut vcx) = spawn(cx);
+    let ui = std::thread::current().id();
+    let (send, recv) = std::sync::mpsc::channel();
+    let url = "https://github.com/acme/widget/pull/42";
+    win.update(&mut vcx, |ws, _, cx| {
+        super::open_external_with(
+            ws,
+            url,
+            move |target| {
+                send.send((target.to_owned(), std::thread::current().id()))
+                    .unwrap();
+                Err(UpstreamError::Transport("missing handler".into()))
+            },
+            cx,
+        );
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    let (target, worker) = recv.recv().unwrap();
+    assert_eq!(target, url);
+    assert_ne!(
+        ui, worker,
+        "the shell can dispatch window messages during a click"
+    );
+    win.update(&mut vcx, |ws, _, _| assert!(ws.open_failed.is_some()))
+        .unwrap();
 }
 
 #[test]

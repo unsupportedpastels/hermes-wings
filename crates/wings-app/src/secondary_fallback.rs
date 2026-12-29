@@ -128,7 +128,9 @@ pub(crate) fn open_webview2_download_url(url: &str) -> Result<(), String> {
 fn download_webview2_btn(t: &Theme) -> impl IntoElement {
     let (v, s) = (ButtonVariant::Primary, ButtonSize::Md);
     button("secondary-download-webview2", "Download WebView2", v, s, t).on_click(|_, _, _| {
-        let _ = open_webview2_download_url(WEBVIEW2_DOWNLOAD_URL);
+        drop(crate::open_failed::launch(|| {
+            open_webview2_download_url(WEBVIEW2_DOWNLOAD_URL)
+        }));
     })
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

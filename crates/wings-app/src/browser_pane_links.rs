@@ -49,16 +49,58 @@ pub(super) fn try_open_external_mailto(ws: &mut Ws, url: &str, cx: &mut WsCx<'_>
         warn_toast(ws, EXT_FAIL, None, cx);
         return true;
     };
-    #[cfg(test)]
-    let _ = open_external_with(
-        ws,
-        trimmed,
-        super::hotkey_tests::open_external_mailto_spy,
-        cx,
-    );
-    #[cfg(not(test))]
-    let _ = open_external_with(ws, trimmed, open_mailto_platform, cx);
+    open_external_with(ws, trimmed, open_mailto_platform, cx);
     true
+}
+
+pub(super) fn launch(
+    ws: &mut Ws,
+    url: &str,
+    external: impl FnOnce(&str) -> Result<(), UpstreamError> + Send + 'static,
+    cx: &mut WsCx<'_>,
+    done: impl FnOnce(&mut Ws, bool, &mut WsCx<'_>) + 'static,
+) {
+    let owner = super::BrowserPaneScope::capture(ws, cx);
+    let target = url.to_owned();
+    let address = target.clone();
+    crate::open_failed::launch_in(
+        ws,
+        cx,
+        move || external(&target),
+        move |ws, result, cx| {
+            let ok = matches!(result, Some(Ok(())));
+            #[cfg(test)]
+            if ok {
+                super::hotkey_tests::record_external(&address);
+            }
+            if !ok {
+                let current = super::BrowserPaneScope::capture(ws, cx);
+                if owner == current || owner.same_chat(&current) {
+                    crate::open_failed::show(ws, &address, false, cx);
+                }
+            }
+            done(ws, ok, cx);
+        },
+    );
+}
+
+pub(super) fn open_then(
+    ws: &mut Ws,
+    url: &str,
+    window: Option<&mut gpui::Window>,
+    stay: bool,
+    cx: &mut WsCx<'_>,
+    done: impl FnOnce(&mut Ws, bool, &mut WsCx<'_>) + 'static,
+) -> super::OpenLinkOutcome {
+    use super::OpenLinkOutcome::{FallbackExternal, OpenedExternal};
+    let outcome = super::route_link(ws, url, window, stay, cx);
+    match &outcome {
+        OpenedExternal(target) | FallbackExternal(target) => {
+            launch(ws, target, super::open_external_url, cx, done)
+        }
+        _ => done(ws, outcome.succeeded(), cx),
+    }
+    outcome
 }
 
 pub(super) fn validate_mailto(raw: &str) -> Option<&str> {

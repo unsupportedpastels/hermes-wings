@@ -126,7 +126,26 @@ pub(super) fn handle(
             cx.write_to_clipboard(ClipboardItem::new_string(text(p, "text").to_owned()));
             Ok(json!({ "ok": true }))
         }
-        "openExternal" => open_external(ws, text(p, "url")),
+        "openExternal" => {
+            let url = text(p, "url").to_owned();
+            let upstream = ws.secondary.upstream_arc();
+            let rx = crate::open_failed::launch(move || {
+                validate_external_url(&url).map_err(|e| e.to_string())?;
+                upstream.open_external(&url).map_err(|e| e.to_string())?;
+                Ok(json!({ "ok": true }))
+            });
+            return reply_later(
+                host,
+                id,
+                async move {
+                    rx.recv()
+                        .await
+                        .unwrap_or_else(|_| Err("Request failed".to_owned()))
+                },
+                window,
+                cx,
+            );
+        }
         "rpc" => return rpc(host, id, p, window, cx),
         "selectPaths" => return select_paths(host, id, &p["options"], window, cx),
         "selectSavePath" => return select_save_path(host, id, &p["options"], window, cx),
@@ -419,13 +438,6 @@ fn composer(ws: &mut WingsWorkspace, p: &Value, window: &mut Window, cx: &mut Cx
         _ => return json!({ "ok": false }),
     }
     json!({ "ok": true })
-}
-
-fn open_external(ws: &WingsWorkspace, url: &str) -> Answer {
-    validate_external_url(url).map_err(|e| e.to_string())?;
-    let upstream = ws.secondary.upstream();
-    upstream.open_external(url).map_err(|e| e.to_string())?;
-    Ok(json!({ "ok": true }))
 }
 
 /// Sends `answer` to the document that asked, whenever it is ready.
