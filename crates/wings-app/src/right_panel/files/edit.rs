@@ -273,7 +273,7 @@ pub(super) fn notice(shown: &mut Shown, read: api::Loaded, cx: &mut Cx<'_>) -> O
 pub(super) fn save(ws: &mut Ws, overwrite: bool, cx: &mut Cx<'_>) {
     let local = is_local(ws);
     let scope = ws.browser_pane.tools.scope().cloned();
-    let target = scope.and_then(|c| RestTarget::capture(ws, Some(&c.profile), None).ok()?);
+    let target = scope.and_then(|c| c.target(ws, cx));
     let Some(shown) = state(ws).files.preview.as_mut() else {
         return;
     };

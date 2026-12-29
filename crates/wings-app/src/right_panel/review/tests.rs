@@ -219,9 +219,7 @@ fn last_turn_compares_with_the_turn_start_and_is_read_only(cx: &mut TestAppConte
     assert!(act(&win, &mut vcx, |ws, _, _| paths(ws)).is_empty());
 
     let cwd = dir.str();
-    act(&win, &mut vcx, |ws, _, cx| {
-        record_turn_base(ws, cwd, "default", cx)
-    });
+    act(&win, &mut vcx, |ws, _, cx| record_turn_base(ws, cwd, cx));
     wait(&win, &mut vcx, "the turn base", |ws| {
         base_for(ws, DiffScope::LastTurn).as_deref() == Some(start.as_str())
     });

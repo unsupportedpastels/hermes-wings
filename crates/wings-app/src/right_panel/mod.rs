@@ -177,7 +177,8 @@ impl Scope {
             profile: found.profile.unwrap_or_default(),
             chat: id,
             saved: session.is_some(),
-            view: view.map(|v| (v, 0)),
+            // No binding has this number, so the request goes nowhere.
+            view: view.map(|v| (v, u64::MAX)),
             session_id: session,
             remote: foreign,
             tab,
@@ -213,6 +214,13 @@ impl Scope {
         };
         target.session_id = self.session_id.clone();
         Some(target)
+    }
+
+    /// Whether requests of this scope still go to the machine `target` was made for.
+    fn reaches(&self, target: &RestTarget, ws: &Ws, cx: &App) -> bool {
+        let url = |t: &RestTarget| t.client.connection().url.clone();
+        self.target(ws, cx)
+            .is_some_and(|now| url(&now) == url(target))
     }
 
     /// Cheap check that the window still shows this chat.
@@ -679,9 +687,7 @@ fn run_owned_job<T: Send + 'static>(
                 .scope()
                 .is_some_and(|now| owns(&scope, now))
                 && owns(&scope, &Scope::capture(ws, cx))
-                && scope.target(ws, cx).is_some_and(|now| {
-                    now.client.connection().url == target.client.connection().url
-                })
+                && scope.reaches(&target, ws, cx)
             {
                 done(ws, out, cx);
                 cx.notify();
@@ -714,6 +720,8 @@ pub(crate) fn is_local(ws: &Ws) -> bool {
 mod flip_tests;
 #[cfg(test)]
 mod overview_item_tests;
+#[cfg(test)]
+mod owner_tests;
 #[cfg(test)]
 mod test_gateway;
 #[cfg(test)]

@@ -27,6 +27,7 @@ use super::panel_sel::LazyLineColors;
 use super::{Cx, Tool, Ws, files, state, warn};
 use crate::globals::ProtocolClientGlobal;
 use crate::live_rest_ext::RestTarget;
+use crate::workspace_mutations::norm_profile;
 
 /// How old the pull request information may get before the end of a turn looks it up again.
 const SHIP_AGE: Duration = Duration::from_secs(30);
@@ -263,7 +264,7 @@ pub(super) fn watch_turns(ws: &mut Ws, cx: &mut Cx<'_>) {
         running.contains(&tab.view_id)
             && !ws.browser_pane.tools.turns.running.contains(&tab.view_id)
             && owner.is_chat(&tab.chat.stored)
-            && tab.profile == owner.profile
+            && norm_profile(&tab.profile) == owner.profile
     });
     state(ws).turns.running = running;
     if started && let Some(cwd) = owner.cwd.as_ref() {
@@ -275,13 +276,15 @@ pub(super) fn watch_turns(ws: &mut Ws, cx: &mut Cx<'_>) {
                 .bases
                 .retain(|base| !base.owner.same_chat(&owner));
         } else {
-            record_turn_base(ws, cwd.clone(), &owner.profile, cx);
+            record_turn_base(ws, cwd.clone(), cx);
         }
     }
 }
 
-fn record_turn_base(ws: &mut Ws, cwd: String, profile: &str, cx: &Cx<'_>) {
+fn record_turn_base(ws: &mut Ws, cwd: String, cx: &Cx<'_>) {
     let owner = super::Scope::capture(ws, cx);
+    let target = owner.target(ws, cx);
+    let asked = owner.clone();
     let turns = &mut state(ws).turns;
     turns.bases.retain(|base| !base.owner.same_chat(&owner));
     turns.seq += 1;
@@ -295,7 +298,7 @@ fn record_turn_base(ws: &mut Ws, cwd: String, profile: &str, cx: &Cx<'_>) {
     if turns.bases.len() > MAX_TURN_BASES {
         turns.bases.remove(0);
     }
-    let Ok(Some(target)) = RestTarget::capture(ws, Some(profile), None) else {
+    let Some(target) = target else {
         return;
     };
     let Ok(reply) = target.clone().spawn_blocking("wings-turn-base", move |t| {
@@ -308,8 +311,8 @@ fn record_turn_base(ws: &mut Ws, cwd: String, profile: &str, cx: &Cx<'_>) {
         let Ok(Some((sha, root))) = reply.recv().await else {
             return;
         };
-        let _ = weak.update(cx, |ws, _| {
-            if !target.is_stale(ws)
+        let _ = weak.update(cx, |ws, cx| {
+            if asked.reaches(&target, ws, cx)
                 && let Some(base) = state(ws).turns.bases.iter_mut().find(|b| b.seq == seq)
             {
                 base.sha = Some(sha);

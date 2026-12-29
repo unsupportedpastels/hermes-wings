@@ -26,7 +26,7 @@ use super::doc::Doc;
 use super::edit_view::action;
 use super::preview::{Content, Shown};
 use super::{download, open_preview, reveal};
-use crate::live_rest_ext::{ReportFormat, RestTarget, export_report, preflight_report_export};
+use crate::live_rest_ext::{ReportFormat, export_report, preflight_report_export};
 use crate::workspace_actions::browser_pane::view as browser_view;
 
 /// Starts the commands of the buttons shown with a finished export.
@@ -131,8 +131,8 @@ fn reason(code: &str) -> String {
 }
 
 fn open(ws: &mut Ws, position: Point<Pixels>, cx: &mut Cx<'_>) {
-    let profile = ws.browser_pane.tools.scope().map(|c| c.profile.clone());
-    let target = RestTarget::capture(ws, profile.as_deref(), None);
+    let scope = ws.browser_pane.tools.scope().cloned();
+    let target = scope.and_then(|c| c.target(ws, cx));
     let files = &mut state(ws).files;
     let Some(shown) = files.preview.as_ref() else {
         return;
@@ -151,7 +151,7 @@ fn open(ws: &mut Ws, position: Point<Pixels>, cx: &mut Cx<'_>) {
     });
     cx.notify();
     let wanted = path.clone();
-    let reply = target.ok().flatten().and_then(|t| {
+    let reply = target.and_then(|t| {
         t.spawn_blocking("wings-export-check", move |t| {
             preflight_report_export(t, &wanted, None)
         })
@@ -197,8 +197,8 @@ fn toggle(ws: &mut Ws, format: ReportFormat, cx: &mut Cx<'_>) {
 
 /// Writes the chosen formats. The answer is told wherever the user is by then.
 fn run(ws: &mut Ws, cx: &mut Cx<'_>) {
-    let profile = ws.browser_pane.tools.scope().map(|c| c.profile.clone());
-    let target = RestTarget::capture(ws, profile.as_deref(), None);
+    let scope = ws.browser_pane.tools.scope().cloned();
+    let target = scope.and_then(|c| c.target(ws, cx));
     let (local, machine) = (is_local(ws), ws.workspace.connection_id.clone());
     let files = &mut state(ws).files;
     let Some(menu) = files.export.take().filter(|m| !m.chosen.is_empty()) else {
@@ -210,7 +210,7 @@ fn run(ws: &mut Ws, cx: &mut Cx<'_>) {
     };
     let (path, doc, chosen) = (menu.entry.path, menu.doc, menu.chosen);
     let formats = chosen.clone();
-    let sent = target.ok().flatten().and_then(|t| {
+    let sent = target.and_then(|t| {
         t.spawn_blocking("wings-export", move |t| {
             export_report(t, &path, doc.text(), &formats, None).map_err(|e| e.to_string())
         })
