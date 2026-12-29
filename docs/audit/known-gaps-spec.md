@@ -2,7 +2,7 @@
 
 This list compares Wings with Hermes Desktop at `584faaea58acf567bf1df268a33c3773f515804f`. It also records platform checks that still need a device or account. Closed numbers are never reused. `tools/parity_scan.py` reads the identifiers in this file, including the full dotted method names.
 
-**Item count:** 20 entries.
+**Item count:** 21 entries.
 
 ## Platform support and verification
 
@@ -59,6 +59,10 @@ Speech playback uses PCM over `WS /api/audio/speak-stream`. Using `POST /api/aud
 Delivered documents and plain file links open beside the chat, or in a sheet in narrow windows. Download uses that chat’s gateway and asks where to save; files on this computer offer the file manager instead. PDF and Office files have no native renderer and can be saved or revealed. HTML is shown as source.
 
 A changed-file row opens its own Git diff, its read-only tool changes or the file in Files. Review keeps the turn’s files together across repositories.
+
+### 36. Subagent counts in the sidebar
+
+Sidebar rows show the number of running subagents while the chat works. Agents without an open connection, and most chats on other machines, show Working without a number.
 
 ## Intentionally held or outside the client’s scope
 
