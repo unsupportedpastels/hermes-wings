@@ -354,6 +354,9 @@ fn classify(path: &str, ui: &Entity<Buttons>, window: &mut Window, cx: &mut App)
         .detach();
 }
 
+/// Least width of a card's icon and file name.
+const NAME_MIN_W: f32 = 120.0;
+
 impl RenderOnce for Card {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Some(root) = self.workspace.upgrade() else {
@@ -489,6 +492,40 @@ impl RenderOnce for Card {
                 .child(label)
         };
         let tip = target.raw.clone();
+        let glyph = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(24.))
+            .rounded(px(6.))
+            .bg(t.badge_neutral_fill())
+            .child(icon(Icon::Monitor, 14., t.text_secondary()));
+        let name = div()
+            .id("name")
+            .debug_selector(|| "filecard-name".to_owned())
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(px(12.48))
+            .font_weight(Theme::weight_medium())
+            .text_color(t.text_primary())
+            .tooltip(move |_, cx| tooltip_view(tip.clone(), t, cx))
+            .child(target.entry.name.clone());
+        let buttons = div()
+            .flex_none()
+            .max_w_full()
+            .flex()
+            .gap(px(8.))
+            .child(button(
+                left.0,
+                left.1,
+                Some(left.2),
+                saving || (local.is_some() && opening),
+            ))
+            .when(local != Some(Local::Folder), |row| {
+                row.child(button(right.0, right.1, None, opening))
+            });
         div()
             .id(key)
             .debug_selector(|| "transcript-file-attachment-card".to_owned())
@@ -496,6 +533,7 @@ impl RenderOnce for Card {
             .max_w(px(640.))
             .min_w_0()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .rounded(px(8.))
@@ -505,37 +543,17 @@ impl RenderOnce for Card {
             .px(px(10.))
             .py(px(6.))
             .child(
+                // The buttons take a line of their own before the name gets too short to read.
                 div()
-                    .flex_none()
+                    .flex_1()
+                    .min_w(px(NAME_MIN_W))
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .size(px(24.))
-                    .rounded(px(6.))
-                    .bg(t.badge_neutral_fill())
-                    .child(icon(Icon::Monitor, 14., t.text_secondary())),
+                    .gap(px(8.))
+                    .child(glyph)
+                    .child(name),
             )
-            .child(
-                div()
-                    .id("name")
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.48))
-                    .font_weight(Theme::weight_medium())
-                    .text_color(t.text_primary())
-                    .tooltip(move |_, cx| tooltip_view(tip.clone(), t, cx))
-                    .child(target.entry.name.clone()),
-            )
-            .child(button(
-                left.0,
-                left.1,
-                Some(left.2),
-                saving || (local.is_some() && opening),
-            ))
-            .when(local != Some(Local::Folder), |row| {
-                row.child(button(right.0, right.1, None, opening))
-            })
+            .child(buttons)
             .into_any_element()
     }
 }

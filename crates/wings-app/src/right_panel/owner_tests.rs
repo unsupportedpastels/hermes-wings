@@ -353,3 +353,27 @@ fn hide_asks_before_edits_are_lost(cx: &mut TestAppContext) {
         "a.md\n"
     );
 }
+
+#[gpui::test]
+fn a_card_keeps_its_name_in_a_narrow_column(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let (win, mut vcx) = delivered(cx, &gateway, &dir);
+    act(&win, &mut vcx, |ws, _, _| {
+        ws.workspace.sidebar.cloud_connections.clear();
+    });
+    show(&win, &mut vcx, &dir, "a.md");
+    settle(&win, &mut vcx);
+    let mut seen = Vec::new();
+    for width in [1400.0, 900.0, 420.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.0)));
+        vcx.run_until_parked();
+        let card = vcx.debug_bounds("transcript-file-attachment-card");
+        let name = vcx.debug_bounds("filecard-name").expect("name");
+        let open = vcx.debug_bounds("filecard-open").expect("open");
+        let card = card.expect("card");
+        assert!(open.right() <= card.right() && open.bottom() <= card.bottom());
+        seen.push((f32::from(card.size.width), f32::from(name.size.width)));
+    }
+    assert!(seen.iter().any(|(card, _)| *card < 400.0), "{seen:?}");
+    assert!(seen.iter().all(|(_, name)| *name >= 88.0), "{seen:?}");
+}
