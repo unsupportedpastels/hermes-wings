@@ -39,7 +39,7 @@ impl WingsWorkspace {
         };
         w.defer(cx, move |w, cx| {
             let _ = owner.window.update(cx, |root, cx| {
-                root.from_editor(&owner, cx, |ws, cx| run(ws, w, cx))
+                root.dispatch_from_editor(&owner, cx, |ws, cx| run(ws, w, cx))
             });
         });
     }
@@ -55,11 +55,11 @@ impl WingsWorkspace {
         cx.defer(move |cx| {
             let _ = owner
                 .window
-                .update(cx, |root, cx| root.from_editor(&owner, cx, run));
+                .update(cx, |root, cx| root.dispatch_from_editor(&owner, cx, run));
         });
     }
 
-    fn from_editor(
+    fn dispatch_from_editor(
         &mut self,
         owner: &crate::workspace::chat_host::Owner,
         cx: &mut C<'_>,
