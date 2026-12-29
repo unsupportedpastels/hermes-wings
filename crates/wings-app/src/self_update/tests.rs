@@ -62,7 +62,7 @@ chmod +x "$3/hermes-wings"
     let build = |sha: &str| {
         stage::prepare(
             &layout,
-            &base,
+            Some(&base),
             sha,
             &cancel,
             |_| {},
@@ -115,6 +115,17 @@ chmod +x "$3/hermes-wings"
     let forced = commit();
     git(&repo, &["branch", "-M", "main"]);
     assert!(build(&forced).unwrap_err().to_string().contains("ancestor"));
+    if option_env!("WINGS_PUBLIC_BUILD").is_none() {
+        stage::prepare(
+            &layout,
+            None,
+            &forced,
+            &cancel,
+            |_| {},
+            &format!("file://{}", repo.display()),
+        )
+        .unwrap();
+    }
     fs::rename(&repo, root.0.join("offline")).unwrap();
     assert!(build(&forced).is_err());
     assert!(layout.app.join("hermes-wings").exists());

@@ -236,7 +236,7 @@ fn over_limit(path: &Path, left: &mut u64) -> io::Result<bool> {
 /// Tests can supply a disposable repository; release builds have only one source.
 pub(super) fn prepare(
     layout: &Layout,
-    base: &str,
+    base: Option<&str>,
     target: &str,
     cancel: &AtomicBool,
     mut show: impl FnMut(String),
@@ -304,7 +304,9 @@ pub(super) fn prepare(
     };
     let verified = if option_env!("WINGS_PUBLIC_BUILD").is_some() {
         is_ancestor(super::COMMIT.unwrap_or_default())
-    } else if is_ancestor(base) {
+    } else if base.is_none_or(is_ancestor) {
+        // Only the native prompt for an unpublished build can authorize a
+        // replacement. An installed public build always requires ancestry.
         true
     } else {
         let trees = git(&["log", "--format=%T", target]).output()?;

@@ -50,6 +50,11 @@ pub(crate) fn check(denied: bool) -> Value {
             for (key, val) in fields {
                 status[key] = val;
             }
+            if status["behind"].is_null() && option_env!("WINGS_PUBLIC_BUILD").is_some() {
+                status["message"] = json!(
+                    "Could not find the installed commit in recent public history. Wings will verify the full history before building."
+                );
+            }
             *LAST.lock().unwrap_or_else(|p| p.into_inner()) = status.clone();
         }
         Ok(_) => unreachable!(),
@@ -64,7 +69,7 @@ pub(crate) fn check(denied: bool) -> Value {
 pub(crate) fn project(bar: &mut wings_shell::model::StatusBarModel) {
     let Ok(last) = LAST.try_lock() else { return };
     if let Some(available) = last["updateAvailable"].as_bool() {
-        bar.client_update_available = available;
+        bar.client_update_available = available && !last["behind"].is_null();
         bar.client_update_hint = last["behind"]
             .as_u64()
             .filter(|n| *n > 0)

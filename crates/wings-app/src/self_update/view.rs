@@ -24,7 +24,7 @@ enum Event {
     Open,
     Check,
     Checked(Value),
-    Build,
+    Build(Option<String>),
     Step(String),
     Done(Result<String, String>),
     Restart,
@@ -165,7 +165,7 @@ fn handle(event: Event, cx: &mut App) {
                 }
             }
         }
-        Event::Build => {
+        Event::Build(authorized) => {
             if state.checking
                 || state.cancel.is_some()
                 || state.seal.is_some()
@@ -181,6 +181,15 @@ fn handle(event: Event, cx: &mut App) {
                 .as_str()
                 .unwrap_or_default()
                 .to_owned();
+            let private =
+                state.status["behind"].is_null() && option_env!("WINGS_PUBLIC_BUILD").is_none();
+            if private && authorized.as_ref() != Some(&target) {
+                if !state.confirming {
+                    state.confirming = true;
+                    confirm_public(target, cx);
+                }
+                return;
+            }
             let cancel = Arc::new(AtomicBool::new(false));
             state.cancel = Some(cancel.clone());
             state.step = "Preparing the update".into();
@@ -189,7 +198,7 @@ fn handle(event: Event, cx: &mut App) {
                 let result = Layout::current().and_then(|layout| {
                     stage::prepare(
                         &layout,
-                        &base,
+                        (!private).then_some(base.as_str()),
                         &target,
                         &cancel,
                         |step| {
@@ -233,6 +242,28 @@ fn handle(event: Event, cx: &mut App) {
     cx.refresh_windows();
 }
 
+fn confirm_public(target: String, cx: &mut App) {
+    let view = cx.windows().into_iter().find_map(|w| w.downcast::<View>());
+    let answer=view.and_then(|v| v.update(cx,|_,w,cx| w.prompt(PromptLevel::Warning,
+        "Replace this build with the public version?",
+        Some(&format!("This build is not from the public repository. The latest public version ({}) may be older or different.",target.get(..9).unwrap_or("unknown"))),
+        &[PromptButton::cancel("Cancel"),PromptButton::ok("Install public version")],cx)).ok());
+    cx.spawn(async move |cx| {
+        let yes = if let Some(answer) = answer {
+            answer.await == Ok(1)
+        } else {
+            false
+        };
+        cx.update(|cx| {
+            let s = cx.global_mut::<State>();
+            s.confirming = false;
+            if yes && s.status["targetSha"] == target {
+                send(Event::Build(Some(target)));
+            }
+        });
+    })
+    .detach();
+}
 fn losses(cx: &mut App) -> Vec<String> {
     let mut rows = vec![];
     if let Some(g) = cx.try_global::<ProtocolClientGlobal>() {
@@ -372,11 +403,19 @@ impl Render for View {
                 send(Event::Check);
             }));
             if status["updateAvailable"] == true {
-                actions = actions.child(button("Update Hermes Wings", |_| {
-                    send(Event::Build);
+                let unknown = status["behind"].is_null();
+                let label = if unknown && option_env!("WINGS_PUBLIC_BUILD").is_none() {
+                    "Install public version"
+                } else {
+                    "Update Hermes Wings"
+                };
+                actions = actions.child(button(label, |_| {
+                    send(Event::Build(None));
                 }));
-                if status["behind"].is_null() {
-                    "Installed version unknown. Showing the latest changes."
+                if unknown {
+                    status["message"]
+                        .as_str()
+                        .unwrap_or("Installed version unknown. Showing the latest changes.")
                 } else {
                     "A new version is available"
                 }

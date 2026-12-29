@@ -146,7 +146,9 @@ impl History {
             "behind":base.as_ref().map(|_|changes.len()),"updateAvailable":!changes.is_empty(),
             "commits":changes,"fetchedAt":now()*1000,"dirty":false});
         if base.is_none() {
-            value["message"] = json!("Installed version unknown. Showing recent changes on main.");
+            value["message"] = json!(
+                "This build is not from the public repository. The latest public version may be older or different."
+            );
         }
         self.etag = etag;
         self.last = Some(value.clone());
@@ -269,6 +271,12 @@ mod tests {
         let unknown = History::default().fetch(&url, "private", "").unwrap();
         assert!(unknown["behind"].is_null());
         assert_eq!(unknown["updateAvailable"], true);
+        assert!(
+            unknown["message"]
+                .as_str()
+                .unwrap()
+                .contains("not from the public repository")
+        );
         for _ in 0..2 {
             assert_eq!(history.fetch(&url, "private", ""), Err(LIMITED));
         }
