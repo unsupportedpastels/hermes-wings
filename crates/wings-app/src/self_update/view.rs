@@ -565,8 +565,9 @@ impl Render for View {
                     .child(error.clone()),
             );
         }
-        if cfg!(target_os = "macos") && status["updateAvailable"] == true {
-            body=body.child(div().pb(px(12.)).child("This is a local build. macOS may ask again for microphone, notification or Keychain access."));
+        if cfg!(target_os = "macos") && (state.seal.is_some() || status["updateAvailable"] == true)
+        {
+            body=body.child(div().pb(px(12.)).child("As with a manual install, macOS may ask again for microphone, notification or Keychain access after each update."));
         }
         if let Some(rows) = status["commits"].as_array() {
             for row in rows {
