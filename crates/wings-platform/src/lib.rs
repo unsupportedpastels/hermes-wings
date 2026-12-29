@@ -36,6 +36,8 @@ pub mod spellcheck;
 pub mod system_proxy;
 pub mod thinking_sound;
 pub mod trash;
+#[cfg(windows)]
+pub mod update_windows;
 pub mod voice_capture;
 pub mod voice_clean;
 #[cfg(test)]

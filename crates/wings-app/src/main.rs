@@ -338,8 +338,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if args == ["--wings-swap"] {
-        return match wings_app::self_update::helper() {
+    if args == ["--wings-swap"] || args == ["--wings-recover"] {
+        return match wings_app::self_update::helper(args[0] == "--wings-recover") {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("Hermes Wings: {e}");
@@ -356,9 +356,12 @@ fn main() -> ExitCode {
         return code;
     }
 
+    let updates = !options.fixture_mode && !wings_protocol::credentials::os_keychain_denied();
+    if updates && wings_app::self_update::recover_at_start().unwrap_or(false) {
+        return ExitCode::SUCCESS;
+    }
     #[cfg(any(unix, windows))]
     let instance = acquire_single_instance(&options);
-    let updates = !options.fixture_mode && !wings_protocol::credentials::os_keychain_denied();
     let _running = match updates.then(wings_app::self_update::reader).transpose() {
         Ok(lock) => lock,
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return ExitCode::FAILURE,

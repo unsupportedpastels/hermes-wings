@@ -266,7 +266,7 @@ fn losses(cx: &mut App) -> Vec<String> {
     rows
 }
 fn restart(seal: String, cx: &mut App) {
-    match Layout::current().and_then(|layout| layout.restart(&seal)) {
+    match Layout::current().and_then(|layout| layout.restart(&seal)?.proceed()) {
         Ok(()) => crate::bootstrap::quit_app(cx),
         Err(e) => {
             send(Event::Failed(e.to_string()));

@@ -1,5 +1,13 @@
 //! The helper is a copy of this executable, outside both bundles. It accepts no
 //! URL, command or destination argument. Only a locally staged build can run.
+#[path = "handoff.rs"]
+mod handoff;
+#[path = "journal.rs"]
+mod journal;
+#[cfg(test)]
+#[path = "recovery_tests.rs"]
+mod recovery_tests;
+pub use handoff::{helper, recover_at_start};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -106,10 +114,13 @@ fn lockfile(root: &Path, name: &str) -> io::Result<File> {
 }
 
 /// Held for the complete lifetime of every GUI process, including extra instances.
-pub fn reader() -> io::Result<File> {
-    let lock = lockfile(&root()?, "running")?;
+pub fn reader() -> io::Result<(File, File)> {
+    let root = root()?;
+    let lock = lockfile(&root, "running")?;
     lock.try_lock_shared().map_err(io::Error::from)?;
-    Ok(lock)
+    let member = lockfile(&root, &format!("gui-{}", std::process::id()))?;
+    member.try_lock().map_err(io::Error::from)?;
+    Ok((lock, member))
 }
 
 #[derive(Clone)]
@@ -157,6 +168,11 @@ impl Layout {
     pub(super) fn lock(&self) -> io::Result<File> {
         let lock = lockfile(&self.root, "update.lock")?;
         lock.try_lock().map_err(|_| Error::other(BUSY))?;
+        if self.pending() {
+            return Err(Error::other(
+                "Restart Wings to recover the interrupted update first.",
+            ));
+        }
         Ok(lock)
     }
     pub(super) fn log(&self) -> PathBuf {
@@ -203,62 +219,11 @@ impl Layout {
             v["seal"].as_str()?.to_owned(),
         ))
     }
-    pub(super) fn swap(
-        &self,
-        seal: &str,
-        check: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
-        self.check_destination()?;
-        if bundle_digest(&self.staged())? != seal {
-            return Err(Error::other(CHANGED));
+    pub(super) fn report(&self, message: &str) {
+        let _ = fs::write(self.root.join("error.txt"), message);
+        if let Ok(mut log) = File::options().create(true).append(true).open(self.log()) {
+            let _ = writeln!(log, "{message}");
         }
-        let backup = self.previous();
-        if backup.try_exists()? {
-            fs::remove_dir_all(&backup)?;
-        }
-        let marker = self.side.join("swapping");
-        File::create(&marker)?.sync_all()?;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        let result = {
-            // There is never an instant without a launchable app at the original path.
-            use wings_platform::safe_save::swap;
-            swap(&self.app, &self.staged())?;
-            let checked = check().and_then(|()| fs::rename(self.staged(), &backup));
-            if checked.is_err() {
-                swap(&self.app, &self.staged())?;
-            }
-            checked
-        };
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let result = {
-            fs::rename(&self.app, &backup)?;
-            let result = fs::rename(self.staged(), &self.app).and_then(|()| check());
-            if result.is_err() {
-                if self.app.try_exists()? {
-                    fs::rename(&self.app, self.staged())?;
-                }
-                fs::rename(&backup, &self.app)?;
-            }
-            result
-        };
-        let _ = fs::remove_file(marker);
-        result
-    }
-    pub(super) fn restart(&self, seal: &str) -> io::Result<()> {
-        let _lock = self.lock()?;
-        if self.ready().is_none_or(|(_, s)| s != seal) {
-            return Err(Error::other(CHANGED));
-        }
-        let helper = self.root.join(HELPER);
-        if helper.try_exists()? {
-            fs::remove_file(&helper)?;
-        }
-        fs::copy(env::current_exe()?, &helper)?;
-        Command::new(helper)
-            .current_dir(&self.root)
-            .arg("--wings-swap")
-            .spawn()?;
-        Ok(())
     }
 }
 fn installed(app: &Path) -> bool {
@@ -313,38 +278,4 @@ pub(super) fn ordinary_user() -> io::Result<()> {
         ));
     }
     Ok(())
-}
-pub fn helper() -> io::Result<()> {
-    ordinary_user()?;
-    let root = root()?;
-    let me = env::current_exe()?;
-    if me.canonicalize()? != root.join(HELPER).canonicalize()? {
-        return Err(Error::other(MOVED));
-    }
-    let v = read_ready(&root)?;
-    let app = PathBuf::from(v["app"].as_str().ok_or_else(|| Error::other(MOVED))?);
-    if !app.is_absolute()
-        || !installed(&app)
-        || bundle_digest(&app.join(EXE))? != bundle_digest(&me)?
-    {
-        return Err(Error::other(MOVED));
-    }
-    let layout = Layout::at(root, app)?;
-    let lock = lockfile(&layout.root, "update.lock")?;
-    lock.lock()?;
-    let gate = lockfile(&layout.root, "running")?;
-    gate.lock()?;
-    let result = (|| {
-        let (target, seal) = layout.ready().ok_or_else(|| Error::other(CHANGED))?;
-        if target != v["target"] || seal != v["seal"] {
-            return Err(Error::other(CHANGED));
-        }
-        layout.swap(&seal, || startup(&layout.app))
-    })();
-    let _ = fs::remove_file(layout.root.join("ready.json"));
-    if let Err(e) = result {
-        let _ = fs::write(layout.root.join("error.txt"), format!("Update failed. {e}"));
-    }
-    drop(gate);
-    start(&layout.app)
 }

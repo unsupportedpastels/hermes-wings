@@ -92,7 +92,20 @@ chmod +x "$3/hermes-wings"
     );
     assert!(layout.app.join("original").exists());
     let seal = build(&next).unwrap();
-    layout.swap(&seal, || Ok(())).unwrap();
+    layout
+        .swap(&seal, || {
+            let path = layout.root.join("transaction.json");
+            assert!(path.is_file(), "no recovery journal during startup check");
+            let value: Value = serde_json::from_slice(&fs::read(path)?).unwrap();
+            assert_eq!(value["seal"], seal);
+            assert_eq!(value["app"], json!(layout.app));
+            assert_eq!(value["stage"], json!(layout.staged()));
+            assert_eq!(value["backup"], json!(layout.previous()));
+            assert_eq!(value["phase"], "checking");
+            Ok(())
+        })
+        .unwrap();
+    assert!(!layout.root.join("transaction.json").exists());
     assert!(layout.previous().join("original").exists());
     fs::write(&script, "exit 10").unwrap();
     let broken = commit();

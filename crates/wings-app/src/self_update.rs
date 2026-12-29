@@ -4,7 +4,7 @@ mod stage;
 #[cfg(test)]
 mod tests;
 mod view;
-pub use install::{helper, reader};
+pub use install::{helper, reader, recover_at_start};
 use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
 pub use view::start;
