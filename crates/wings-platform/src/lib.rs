@@ -19,6 +19,7 @@ pub mod file_id;
 pub mod font_smoothing;
 pub mod gateway_service;
 pub mod hermes_home;
+pub mod hud;
 pub mod idle;
 pub mod keep_awake;
 pub mod keychain;
