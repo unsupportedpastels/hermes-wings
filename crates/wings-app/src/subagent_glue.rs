@@ -482,7 +482,7 @@ fn tick_polls_with(
 /// Workspace hook invoked from `poll_live_housekeeping`.
 pub(crate) fn tick_polls(ws: &mut WingsWorkspace, w: &Window, cx: &mut Context<WingsWorkspace>) {
     let (vis, a11y, now, ms) = (
-        w.is_visible(),
+        crate::hud::seen(ws, w, cx),
         w.is_a11y_active(),
         Instant::now(),
         current_epoch_ms(),

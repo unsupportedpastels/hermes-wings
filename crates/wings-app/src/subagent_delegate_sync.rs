@@ -429,13 +429,8 @@ pub(crate) fn tick_at(
 
 /// Workspace hook invoked from `live_client::poll_live_housekeeping`.
 pub(crate) fn tick(ws: &mut WingsWorkspace, window: &Window, cx: &mut Context<WingsWorkspace>) {
-    if tick_at(
-        ws,
-        window.is_visible(),
-        Instant::now(),
-        current_epoch_ms(),
-        cx,
-    ) {
+    let seen = crate::hud::seen(ws, window, cx);
+    if tick_at(ws, seen, Instant::now(), current_epoch_ms(), cx) {
         crate::live_client::tool_progress::sync_slots(ws, true, cx);
         crate::workspace::cached_panes::redraw_chat(ws, cx);
     }

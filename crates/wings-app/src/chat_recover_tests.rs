@@ -479,3 +479,42 @@ fn a_fast_switch_keeps_the_last_letters(cx: &mut TestAppContext) {
         assert_eq!(b.draft, "one two");
     });
 }
+
+/// The rows of a pane count seconds and read progress, in front or not.
+#[gpui::test]
+fn the_clocks_of_every_pane_run(cx: &mut TestAppContext) {
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "split-clock", vec![window], true);
+    resume(&mut rig, cx);
+    let child = |id: &str| {
+        json!({"type":"subagent.start","session_id":format!("rt:{id}"),"payload":{
+            "subagent_id":format!("sa-{id}"),"goal":"Check it","task_count":1,"task_index":0}})
+    };
+    let start =
+        |id: &str| json!({"type":"message.start","session_id":format!("rt:{id}"),"payload":{}});
+    let list = [start("a"), child("a"), start("b"), child("b")];
+    let note = |params| Event::Notification {
+        method: "event".into(),
+        params,
+    };
+    events(&rig, cx, list.map(note).into());
+    sync(cx, rig.main);
+    for name in ["a", "b"] {
+        pane(&rig, name, cx).update(cx, |ws, _| {
+            let rows = &mut ws.workspace.composer.subagents;
+            assert!(rows.has_items(), "{name}");
+            (rows.expanded, rows.now_ms) = (true, 0);
+        });
+    }
+    rig.main
+        .update(cx, |ws, w, cx| ws.poll_live_housekeeping(w, cx))
+        .unwrap();
+    for name in ["a", "b"] {
+        pane(&rig, name, cx).read_with(cx, |ws, _| {
+            assert!(
+                ws.workspace.composer.subagents.now_ms > 0,
+                "{name} stands still"
+            )
+        });
+    }
+}

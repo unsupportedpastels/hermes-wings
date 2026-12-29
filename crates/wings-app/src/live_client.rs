@@ -196,8 +196,8 @@ impl WingsWorkspace {
                         if this.poll_live_housekeeping(window, cx) {
                             live_pump::sync_for_window(this, window, cx, false);
                         }
-                        let next_delay = if window.is_visible() {
-                            let raw = delegate_sync::tick_interval(&this.shell, &this.workspace);
+                        let next_delay = if crate::hud::seen(this, window, cx) {
+                            let raw = crate::workspace::chat_host::tick_interval(this, cx);
                             if raw <= Duration::from_secs(1) {
                                 let now = cx.background_executor().now();
                                 let min_gap = raw.saturating_sub(Duration::from_millis(100));
@@ -462,7 +462,8 @@ impl WingsWorkspace {
         let (wake_handle, open) = (Self::runtime_wake(cx), self.shell.context_usage_shown());
         let polled_hist = wake_handle.is_some();
         let saved = live_pump::pin_window_view(self, cx);
-        let (visible, b) = (w.is_visible(), self.poll_pending_bot_open(w, cx));
+        let visible = crate::hud::seen(self, w, cx);
+        let b = self.poll_pending_bot_open(w, cx);
         if visible {
             let _ = self.poll_teammate_waits(cx);
         }
@@ -521,6 +522,7 @@ impl WingsWorkspace {
         crate::subagent_glue::tick_polls(self, w, cx);
         crate::status_stack_glue::bg_sync::tick(self, w, cx);
         delegate_sync::tick(self, w, cx);
+        crate::workspace::chat_host::tick(self, w, cx);
         presence_glue::tick(self, w, cx);
         crate::agent_meta_glue::tick(self, w, cx);
         let changed = b || dirty || sf::take_pending_archived_wake(&self.live) || !fail.is_empty();

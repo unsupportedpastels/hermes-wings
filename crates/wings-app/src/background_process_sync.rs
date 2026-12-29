@@ -364,7 +364,8 @@ pub(crate) fn on_focus_at(ws: &mut Ws, window_visible: bool, now: Instant, cx: &
 /// Runs on the workspace housekeeping tick to drive the 5-second safety-net poll.
 pub(crate) fn tick(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
     let now = cx.background_executor().now();
-    tick_at(ws, window.is_visible(), now, cx);
+    let seen = crate::hud::seen(ws, window, cx);
+    tick_at(ws, seen, now, cx);
     schedule_auto_dismiss(ws, window, now, cx);
 }
 

@@ -43,6 +43,14 @@ pub(crate) fn owns(cx: &Context<Ws>) -> bool {
         .is_some_and(|a| a.owner == cx.entity_id())
 }
 
+/// Whether someone sees this chat: in its window, or in the panel while the
+/// window behind it is hidden. Its clocks and reads must go on then.
+pub(crate) fn seen(ws: &Ws, w: &Window, cx: &Context<Ws>) -> bool {
+    let owner = ws.chat_owner.as_ref();
+    let root = owner.map_or_else(|| cx.entity_id(), |o| o.window.entity_id());
+    w.is_visible() || cx.try_global::<Active>().is_some_and(|a| a.owner == root)
+}
+
 /// The hidden root and the panel lease the same entity; they are never siblings.
 pub(crate) fn origin(win: gpui::AnyWindowHandle, cx: &App) -> gpui::AnyWindowHandle {
     cx.try_global::<Active>()

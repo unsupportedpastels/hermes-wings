@@ -592,6 +592,40 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
     )
 }
 
+/// The window's housekeeping reads for its own dormant editor. Every pane has
+/// rows of its own that count seconds or wait for a read.
+pub(crate) fn tick(root: &Ws, w: &mut Window, cx: &mut Context<Ws>) {
+    if !root.showing_split() {
+        return;
+    }
+    for chat in panes(root) {
+        chat.update(cx, |chat, cx| {
+            chat.chat_action(cx, |chat, cx| {
+                crate::subagent_glue::tick_polls(chat, w, cx);
+                crate::status_stack_glue::bg_sync::tick(chat, w, cx);
+                crate::live_project_rows::subagent_delegate_sync::tick(chat, w, cx);
+            });
+        });
+    }
+}
+
+/// As often as the busiest chat on screen needs.
+pub(crate) fn tick_interval(root: &Ws, cx: &App) -> std::time::Duration {
+    use crate::live_project_rows::subagent_delegate_sync::tick_interval as of;
+    panes(root)
+        .iter()
+        .map(|chat| of(&root.shell, &chat.read(cx).workspace))
+        .chain([of(&root.shell, &root.workspace)])
+        .min()
+        .unwrap_or_default()
+}
+
+fn panes(root: &Ws) -> Vec<Entity<Ws>> {
+    let host = root.live.splits.as_ref().and_then(|l| l.host.as_ref());
+    host.map(|h| h.slots.values().map(|s| s.chat.clone()).collect())
+        .unwrap_or_default()
+}
+
 /// The front pane for the floating panel. The window itself is not drawn
 /// then, so bring over what its frame would have.
 pub(crate) fn for_panel(ws: &Ws, cx: &mut Context<Ws>) -> Option<Entity<Ws>> {
