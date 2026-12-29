@@ -22,7 +22,7 @@ Wings is a native Rust desktop client for Hermes Agent built on GPUI (the `gpui`
 
 Secondary surfaces load lazily in one shared OS webview per window and evict when idle (default 180 seconds, deferred while dirty). Zero webviews exist at startup or while idle.
 
-- Backends: `WKWebView` on macOS, Microsoft Edge `WebView2` on Windows, `WebKitGTK` 4.1 via `dlopen` on Linux (currently gated off by `wings_webview::guards::backend_available()` returning `false`), and a stub backend on other targets. Tests use `RecordingWebView`.
+- Backends: `WKWebView` on macOS, Microsoft Edge `WebView2` on Windows, `WebKitGTK` 4.1 via `dlopen` on Linux with X11 or XWayland, and a stub backend on other targets. On Wayland, Wings automatically uses XWayland when it can connect and WebKitGTK is available. `WINGS_NATIVE_WAYLAND=1` selects native Wayland without embedded pages. See [Linux](README.md#linux). Tests use `RecordingWebView`.
 - Secondary routes (11, `SecondarySurface::ALL` in `crates/wings-webview/src/host.rs`): `settings`, `marketplace`, `account-billing`, `onboarding`, `inbox`, `routines`, `library`, `connectors-mcp`, `plugins`, `kanban`, `local-models`.
 
 ### Supporting and Composition Crates
