@@ -233,3 +233,116 @@ fn chats_of_two_worktrees_show_their_branch_but_not_in_simple_mode(cx: &mut Test
     assert_eq!(tags(&mut vcx, false), want);
     assert_eq!(tags(&mut vcx, true), [None, None]);
 }
+#[gpui::test]
+fn sharing_updates_the_other_window_but_not_a_different_agents_twin(cx: &mut TestAppContext) {
+    use crate::workspace_actions::session_actions::session_move_fallback::wire::Wire;
+    let mut w = Wire::open(
+        cx,
+        json!({"profiles.list":{"profiles":[{"name":"default"},{"name":"ops"}]},
+        "projects.set_agents":{"project":{"id":"p_s","name":"Shared","agents":["default","ops","gone"]}}}),
+    );
+    let other = cx.add_window(|_, cx| {
+        WingsWorkspace::from_loaded(
+            crate::fixture_loader::LoadedWorkspace::empty(None),
+            crate::workspace::ConnectionMode::Connected,
+            crate::RuntimeOptions::default(),
+            cx,
+        )
+    });
+    for win in [other, w.win] {
+        win.update(&mut w.cx, |ws, _, cx| {
+            ws.secondary
+                .upstream()
+                .set_connection(Some(wings_protocol::api::Connection {
+                    url: w.peer.url.clone(),
+                    profile: "default".into(),
+                    token: "synthetic".into(),
+                    oauth: false,
+                }));
+            ws.live.cached_projects.insert("default".into(), vec![]);
+            ws.live
+                .cached_projects
+                .insert("third".into(), vec![project("p_s", "Other", None)]);
+            ws.live
+                .fetched_profiles
+                .extend(["default".to_owned(), "ops".to_owned()]);
+            cx.notify();
+        })
+        .unwrap();
+        seed(win, &mut w.cx);
+    }
+    open_menu(&mut w.cx, "sidebar-project-row-p_s");
+    click(&mut w.cx, "sidebar-project-ctx-share");
+    click(&mut w.cx, "share-agent-ops");
+    click(&mut w.cx, "share-project-save");
+    w.wait(|w| {
+        !w.peer.calls("projects.set_agents").is_empty() && sees(other, &w.cx) == (true, true)
+    });
+    assert_eq!(w.peer.calls("projects.set_agents").len(), 1);
+    for win in [w.win, other] {
+        win.read_with(&w.cx, |ws, _| assert_eq!(names(ws, "third"), ["Other"]))
+            .unwrap();
+    }
+}
+
+#[gpui::test]
+fn sharing_on_another_machine_uses_only_its_agents_and_socket(cx: &mut TestAppContext) {
+    use crate::live_client::fleet_roster_fetch::fleet_sidebar_glue::fleet_machines::{
+        key,
+        tests::{act, list, machine, source},
+    };
+    use crate::workspace_actions::session_actions::session_move_fallback::wire::{Peer, Wire};
+    use wings_sidebar::fleet_state::FleetAction;
+    let mut w = Wire::open(cx, json!({}));
+    let mut lab = Peer::start(
+        json!({"GET /api/profiles/projects/tree?profile=default":{"projects":[{"id":"p_s","name":"Far","agents":["default"]}]},"projects.set_agents":null}),
+    );
+    let owner = key("lab", "default");
+    w.win
+        .update(&mut w.cx, |ws, _, cx| {
+            ws.workspace.connection_id = "home".into();
+            ws.secondary
+                .upstream()
+                .with_store(|s| s.save_all(vec![machine("lab", &lab.url)]))
+                .unwrap();
+            let mut far = source("lab", true);
+            far.profiles
+                .push(wings_protocol::fleet_roster::RosterProfileInput::from_profile("there"));
+            list(ws, &[source("home", true), far]);
+            ws.live
+                .cached_projects
+                .insert("default".into(), vec![project("p_s", "Here", None)]);
+            cx.notify();
+        })
+        .unwrap();
+    act(w.win, &mut w.cx, FleetAction::ToggleAgent(owner.clone()));
+    w.wait(|w| w.cx.debug_bounds("fleet-share-p_s").is_some());
+    click(&mut w.cx, "fleet-share-p_s");
+    assert!(w.cx.debug_bounds("share-agent-ops").is_none());
+    click(&mut w.cx, "share-agent-there");
+    click(&mut w.cx, "share-project-save");
+    w.wait(|w| {
+        w.win
+            .read_with(&w.cx, |ws, _| {
+                ws.shell
+                    .toasts
+                    .iter()
+                    .any(|t| t.title == s::SIDEBAR_PROJECTS_SHARE_AGENTS)
+            })
+            .unwrap()
+    });
+    assert_eq!(
+        lab.calls("projects.set_agents"),
+        [json!({"profile":"default","id":"p_s","agents":["default","there"]})]
+    );
+    assert!(w.peer.calls("projects.set_agents").is_empty());
+    w.win
+        .read_with(&w.cx, |ws, _| {
+            assert_eq!(names(ws, "default"), ["Here"]);
+            assert_eq!(
+                ws.live.cached_projects[&owner][0].agents.as_ref().unwrap(),
+                &["default"]
+            );
+        })
+        .unwrap();
+}

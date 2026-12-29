@@ -377,6 +377,59 @@ pub(crate) fn agent_chats(
         .min_w_0()
         .py(px(spacing::PORTAL_SIDEBAR_CHATS_PAD))
         .debug_selector(|| "sidebar-fleet-chats".to_owned());
+    let mut body = body;
+    // The fleet card has a flat chat list. Show the sharing action only for project rows
+    // on a machine that explicitly reports membership and has another agent to choose.
+    if let Some(crate::fleet_state::RemoteProjects::Loaded(projects)) =
+        state.fleet.projects.get(key)
+        && let Some((machine, _)) = crate::model::decode_fleet_agent_target(key)
+        && state
+            .fleet_groups
+            .iter()
+            .any(|g| g.connection_id == machine && g.agents.len() > 1)
+    {
+        for project in projects.iter().filter(|p| !p.agents.is_empty()) {
+            let target = crate::model::ProjectTarget {
+                id: project.id.clone(),
+                owner: Some(crate::model::ProjectOwner {
+                    profile: key.to_owned(),
+                    connection_id: None,
+                }),
+            };
+            let action = SidebarAction::Project(ProjectAction::Share(target));
+            let select = format!("fleet-share-{}", project.id);
+            let label = strings::SIDEBAR_PROJECTS_SHARE_AGENTS;
+            let hover = theme.sidebar_hover();
+            body = body.child(
+                div()
+                    .id(item_id("fleet-share", &format!("{key}:{}", project.id), 0))
+                    .debug_selector(move || select.clone())
+                    .role(Role::Button)
+                    .aria_label(format!("{label}: {}", project.name))
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .flex()
+                    .items_center()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .hover(move |s| s.bg(hover))
+                    .text_size(px(font_size::PORTAL_TYPE_META_SIZE))
+                    .text_color(theme.sidebar_meta())
+                    .child(icon(Icon::Folder, 14., theme.sidebar_meta()))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .child(project.name.clone()),
+                    )
+                    .child(label)
+                    .on_click(on_click_action(handler, action)),
+            );
+        }
+    }
     let rows = match state.fleet.chats.get(key) {
         None | Some(RemoteChats::Loading) => {
             return Some(body.child(render_skeleton_rows(theme)).into_any_element());

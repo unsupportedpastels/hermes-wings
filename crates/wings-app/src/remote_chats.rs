@@ -107,7 +107,7 @@ pub(crate) fn set_submenu(
     }
 }
 
-/// Reads the projects of agent `key` once, when "Move to project" is opened.
+/// Reads projects once, for sharing or when "Move to project" is opened.
 pub(crate) fn load_projects(ws: &mut WingsWorkspace, key: &str, cx: &mut C<'_>) {
     let known = ws.workspace.sidebar.fleet.projects.get(key);
     if known.is_some_and(|p| *p != RemoteProjects::Failed) {
@@ -123,6 +123,8 @@ pub(crate) fn load_projects(ws: &mut WingsWorkspace, key: &str, cx: &mut C<'_>) 
     fleet
         .projects
         .insert(key.to_owned(), RemoteProjects::Loading);
+    let gen_id = ws.live.connection_generation;
+    let address = http.connection().url.clone();
     let query = format!("profile={}", crate::live_rest::percent_encode(key));
     let (tx, rx) = async_channel::bounded(1);
     let spawned = std::thread::Builder::new()
@@ -140,6 +142,11 @@ pub(crate) fn load_projects(ws: &mut WingsWorkspace, key: &str, cx: &mut C<'_>) 
     cx.spawn(async move |weak, cx| {
         let read = rx.recv().await.unwrap_or_else(|_| Err(String::new()));
         let _ = weak.update(cx, |ws, cx| {
+            if ws.live.connection_generation != gen_id
+                || remote_owner::account(&key).is_none_or(|c| c.url != address)
+            {
+                return;
+            }
             match read {
                 Ok(tree) => {
                     let list = crate::live_rest::parse_projects_response(&tree, &key);
@@ -182,6 +189,18 @@ fn row(project: &PortalProject) -> ProjectRowModel {
     ProjectRowModel {
         id: project.id.clone(),
         name: project.name.clone(),
+        agents: project
+            .agents
+            .clone()
+            .map(|mut names| {
+                if names.is_empty()
+                    && let Some(owner) = &project.profile
+                {
+                    names.push(remote_owner::wire_profile(owner).to_owned());
+                }
+                names
+            })
+            .unwrap_or_default(),
         icon: project.icon.clone(),
         color: project.color.clone(),
         sessions: project.session_ids.iter().map(chat).collect(),

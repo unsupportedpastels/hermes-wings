@@ -1,6 +1,6 @@
 //! Edits the cached project rows in place, so a mutation never reads the lists again.
 
-use wings_protocol::sidebar_model::PortalProject;
+use wings_protocol::{remote_owner, sidebar_model::PortalProject};
 
 use crate::workspace::WingsWorkspace;
 use crate::workspace_mutations::norm_profile;
@@ -38,7 +38,7 @@ fn holders(ws: &WingsWorkspace, profile: &str, id: &str) -> Vec<String> {
         .keys()
         .filter(|k| {
             let k = norm_profile(k);
-            k == own || shared.iter().any(|a| norm_profile(a) == k)
+            k == own || same_machine(k, own) && has(&shared, k)
         })
         .cloned()
         .collect()
@@ -96,34 +96,95 @@ pub(crate) fn remove(ws: &mut WingsWorkspace, profile: &str, id: &str) -> Undo {
     remove_from(ws, keys, id)
 }
 
-/// Shows the project to the agents `next` and to no other of this machine.
-pub(crate) fn share(ws: &mut WingsWorkspace, profile: &str, id: &str, next: &[String]) -> Undo {
-    let sees = |key: &str| {
-        next.iter()
-            .any(|a| norm_profile(a).eq_ignore_ascii_case(key))
-    };
-    let mut undo = edit(ws, profile, id, |p| p.agents = Some(next.to_vec()));
-    let Some(project) = find(ws, profile, id).cloned() else {
-        return undo;
-    };
-    for (key, list) in &mut ws.live.cached_projects {
-        if wings_protocol::remote_owner::is_remote(key) {
-            continue;
-        }
-        let at = list.iter().position(|p| p.id == id);
-        match (at, sees(norm_profile(key))) {
-            // `edit` kept the row as it was.
-            (Some(at), false) => drop(list.remove(at)),
-            (None, true) => {
-                let mut row = project.clone();
+fn same_machine(a: &str, b: &str) -> bool {
+    remote_owner::decode(a).map(|v| v.0) == remote_owner::decode(b).map(|v| v.0)
+}
+fn has(names: &[String], key: &str) -> bool {
+    let name = remote_owner::wire_profile(norm_profile(key));
+    names.iter().any(|p| p.trim().eq_ignore_ascii_case(name))
+}
+
+/// A membership edit is scoped to one machine and the previous and new members, not every
+/// project with this id. A newly joined agent never inherits somebody else's chats.
+pub(crate) struct Sharing {
+    owner: String,
+    original: PortalProject,
+    next: Vec<String>,
+}
+impl Sharing {
+    pub(crate) fn new(
+        ws: &WingsWorkspace,
+        profile: &str,
+        id: &str,
+        next: Vec<String>,
+    ) -> Option<Self> {
+        Some(Self {
+            owner: profile.into(),
+            original: find(ws, profile, id)?.clone(),
+            next,
+        })
+    }
+    pub(crate) fn affected(&self, key: &str) -> bool {
+        norm_profile(key) == self.owner
+            || same_machine(key, &self.owner)
+                && (has(&self.next, key)
+                    || self.original.agents.as_ref().is_some_and(|a| has(a, key)))
+    }
+    pub(crate) fn removed(&self, key: &str, id: &str) -> bool {
+        self.original.id == id && self.affected(key) && !has(&self.next, key)
+    }
+    pub(crate) fn apply(
+        &self,
+        projects: &mut std::collections::HashMap<String, Vec<PortalProject>>,
+    ) -> Undo {
+        let mut undo = Undo::default();
+        let id = &self.original.id;
+        for (key, rows) in projects.iter_mut().filter(|(k, _)| self.affected(k)) {
+            let joined = has(&self.next, key);
+            if let Some(at) = rows.iter().position(|p| p.id == *id) {
+                undo.0.push((key.clone(), at, rows[at].clone()));
+                if joined {
+                    rows[at].agents = Some(self.next.clone());
+                } else {
+                    rows.remove(at);
+                }
+            } else if joined {
+                let mut row = self.original.clone();
                 row.profile = Some(key.clone());
-                list.push(row);
-                undo.1.push((key.clone(), id.to_owned()));
+                row.agents = Some(self.next.clone());
+                row.session_ids.clear();
+                row.session_count = None;
+                rows.push(row);
+                undo.1.push((key.clone(), id.clone()));
             }
-            _ => {}
+        }
+        undo
+    }
+    pub(crate) fn confirm(&self, ws: &mut WingsWorkspace) {
+        self.apply(&mut ws.live.cached_projects);
+        let keys = ws
+            .live
+            .cached_projects
+            .keys()
+            .filter(|k| self.affected(k))
+            .cloned()
+            .collect::<Vec<_>>();
+        for key in keys {
+            ws.live.projects_rpc.invalidate_listed(&key);
+            if let Some(seq) = ws.live.projects_fetch_seq.get_mut(&key) {
+                *seq = seq.wrapping_add(1);
+            }
+            if self.removed(&key, &self.original.id) {
+                forget_sessions(ws, &key, &self.original.id);
+                ws.live
+                    .project_session_req
+                    .remove(&(key.clone(), self.original.id.clone()));
+            }
+            if remote_owner::is_remote(&key) {
+                crate::remote_chats::show_projects(ws, &key);
+            }
         }
     }
-    undo
 }
 
 /// Applies the server's version of a project, adding it when `create` is set.
@@ -136,7 +197,7 @@ pub(crate) fn upsert(
     let want = norm_profile(profile).to_owned();
     let sharing = project.agents.clone().unwrap_or_default();
     if create {
-        let shares = |k: &str| k == want || sharing.iter().any(|a| norm_profile(a) == k);
+        let shares = |k: &str| k == want || same_machine(k, &want) && has(&sharing, k);
         if !ws
             .live
             .cached_projects

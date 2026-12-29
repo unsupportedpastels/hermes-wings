@@ -384,7 +384,14 @@ pub(crate) fn load_chats(ws: &mut WingsWorkspace, key: &str, force: bool, cx: &m
             match read {
                 Ok(rows) => {
                     fleet.loaded_at.insert(key.clone(), Instant::now());
-                    fleet.chats.insert(key, RemoteChats::Loaded(rows));
+                    fleet.chats.insert(key.clone(), RemoteChats::Loaded(rows));
+                    if decode_fleet_agent_target(&key)
+                        .and_then(|(machine, _)| group(ws, machine))
+                        .is_some_and(|g| g.agents.len() > 1)
+                        && ws.workspace.sidebar.fleet.agent_open(&key)
+                    {
+                        remote_chats::load_projects(ws, &key, cx);
+                    }
                 }
                 // Chats that were already listed stay.
                 Err(_) if matches!(fleet.chats.get(&key), Some(RemoteChats::Loaded(_))) => {}

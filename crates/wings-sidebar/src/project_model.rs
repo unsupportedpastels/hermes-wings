@@ -149,7 +149,18 @@ impl ProjectRowModel {
                 profile,
             }),
             path: text(&p.primary_path),
-            agents: p.agents.clone().unwrap_or_default(),
+            agents: p
+                .agents
+                .clone()
+                .map(|mut a| {
+                    if a.is_empty()
+                        && let Some(profile) = text(&p.profile)
+                    {
+                        a.push(profile);
+                    }
+                    a
+                })
+                .unwrap_or_default(),
         }
     }
 

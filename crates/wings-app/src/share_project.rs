@@ -45,6 +45,8 @@ pub(crate) struct Agent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ShareProject {
     target: ProjectTarget,
+    generation: u64,
+    remote_url: Option<String>,
     name: String,
     agents: Vec<Agent>,
     /// Names on the machine, those of agents not listed here included.
@@ -132,13 +134,15 @@ pub(crate) fn open(ws: &mut WingsWorkspace, target: ProjectTarget, w: &mut Windo
     let Some(project) = local::find(ws, &owner, &target.id) else {
         return;
     };
-    let mut checked = vec![owner.clone()];
+    let mut checked = vec![remote_owner::wire_profile(&owner).to_owned()];
     for agent in project.agents.iter().flatten().map(|a| a.trim()) {
         if !agent.is_empty() && !has(&checked, agent) {
             checked.push(agent.to_owned());
         }
     }
     let share = ShareProject {
+        generation: ws.live.connection_generation,
+        remote_url: remote_owner::account(&owner).map(|c| c.url),
         name: project.name.clone(),
         agents: machine_agents(ws, &owner),
         checked,
@@ -161,6 +165,25 @@ pub(crate) fn try_confirm(ws: &mut WingsWorkspace, cx: &mut C<'_>) -> bool {
         _ => return false,
     };
     ws.cancel_rename_session(None, cx);
+    let profile = share
+        .target
+        .owner
+        .as_ref()
+        .map(|o| o.profile.as_str())
+        .unwrap_or_default();
+    if share.generation != ws.live.connection_generation
+        || (remote_owner::is_remote(profile)
+            && (share.remote_url.is_none()
+                || remote_owner::account(profile).map(|c| c.url) != share.remote_url))
+    {
+        ws.toast(
+            s::SIDEBAR_PROJECTS_SHARE_AGENTS,
+            Some(s::NOTIFICATIONS_ERRORS_GATEWAY_NOT_CONNECTED.into()),
+            wings_shell::model::ToastTone::Warning,
+            cx,
+        );
+        return true;
+    }
     sidebar_projects::share(ws, &share.target, share.checked, cx);
     true
 }
@@ -329,14 +352,20 @@ pub(crate) fn card(
                         .child(s::SIDEBAR_PROJECTS_SHARE_AGENTS_HINT),
                 ),
         )
-        .child(checklist(
-            &share.agents,
-            &share.checked,
-            None,
-            theme,
-            on_toggle,
-            cx,
-        ))
+        .child(
+            div()
+                .id("share-project-scroll")
+                .max_h(px(288.))
+                .overflow_y_scroll()
+                .child(checklist(
+                    &share.agents,
+                    &share.checked,
+                    None,
+                    theme,
+                    on_toggle,
+                    cx,
+                )),
+        )
         .child(
             div()
                 .flex()

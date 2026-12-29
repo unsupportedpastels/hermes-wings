@@ -213,11 +213,12 @@ fn unshare(ws: &mut WingsWorkspace, target: &ProjectTarget, cx: &mut C<'_>) {
     let Some(o) = resolve(ws, target) else {
         return;
     };
+    let owner = wings_protocol::remote_owner::wire_profile(&o.profile);
     let agents = local::find(ws, &o.profile, &o.id).and_then(|p| p.agents.clone());
     let left: Vec<String> = agents
         .unwrap_or_default()
         .into_iter()
-        .filter(|a| !norm_profile(a).eq_ignore_ascii_case(&o.profile))
+        .filter(|a| !norm_profile(a).eq_ignore_ascii_case(owner))
         .collect();
     if left.is_empty() {
         return;
@@ -235,7 +236,10 @@ pub(crate) fn share(
     let Some(o) = resolve(ws, target).filter(|_| !next.is_empty()) else {
         return;
     };
-    let undo = local::share(ws, &o.profile, &o.id, &next);
+    let Some(change) = local::Sharing::new(ws, &o.profile, &o.id, next.clone()) else {
+        return;
+    };
+    let undo = change.apply(&mut ws.live.cached_projects);
     reproject(ws, cx);
     let rpc = ProjectRpc {
         params: json!({ "profile": o.profile, "id": o.id, "agents": next }),
@@ -243,7 +247,11 @@ pub(crate) fn share(
         method: METHOD_SET_AGENTS,
         fail_title: s::SIDEBAR_PROJECTS_SHARE_AGENTS,
         undo,
-        done: None,
+        done: Some(Box::new(move |ws, result, cx| {
+            if result.is_ok() {
+                crate::live_client::sync::project_reads::publish_sharing(ws, &change, cx);
+            }
+        })),
     };
     send(ws, rpc, cx);
 }

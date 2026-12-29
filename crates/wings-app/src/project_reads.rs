@@ -465,3 +465,47 @@ pub(crate) fn fetch_project_sessions_shared(
     })
     .detach();
 }
+/// Apply the acknowledged membership to every view of this connection, including the snapshot
+/// a newly opened window will hydrate from. Retire earlier reads that still carry the old list.
+pub(crate) fn publish_sharing(
+    ws: &mut WingsWorkspace,
+    change: &crate::workspace_actions::session_actions::project_crud::local::Sharing,
+    cx: &mut Context<WingsWorkspace>,
+) {
+    let Some(key) = conn_key(ws, cx) else {
+        return;
+    };
+    with_shared(cx, |g| {
+        if g.matches(&key) {
+            change.apply(&mut g.projects);
+            g.project_sessions
+                .retain(|(p, id), _| !change.removed(p, id));
+            g.flights.retain(|k, _| match k {
+                SyncKey::ProjectsTree(p) => !change.affected(p),
+                SyncKey::ProjectSessions(p, id) => !change.removed(p, id),
+                _ => true,
+            });
+        }
+    });
+    change.confirm(ws);
+    crate::project_rpcs_ext::reproject(ws, cx);
+    for handle in cx.windows() {
+        let Some(win) = handle.downcast::<WingsWorkspace>() else {
+            continue;
+        };
+        if win
+            .entity(cx)
+            .ok()
+            .is_none_or(|e| e.entity_id() == cx.entity_id())
+        {
+            continue;
+        }
+        let _ = win.update(cx, |other, _, cx| {
+            if other.is_live_mode() && conn_key(other, cx).as_ref() == Some(&key) {
+                change.confirm(other);
+                crate::project_rpcs_ext::reproject(other, cx);
+                cx.notify();
+            }
+        });
+    }
+}

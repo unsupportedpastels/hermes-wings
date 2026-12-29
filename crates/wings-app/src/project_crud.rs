@@ -134,7 +134,7 @@ pub(crate) fn dispatch_action(
 /// Sends `rpc`, or undoes its local preview when the owning agent is offline.
 pub(crate) fn dispatch(ws: &mut WingsWorkspace, rpc: ProjectRpc, cx: &mut Context<WingsWorkspace>) {
     if wings_protocol::remote_owner::is_remote(&rpc.profile) {
-        return dispatch_remote(rpc, cx);
+        return dispatch_remote(ws, rpc, cx);
     }
     if ws.is_live_mode() && crate::project_rpcs_ext::is_target_online(ws, &rpc.profile, cx) {
         return dispatch_live(ws, rpc, cx);
@@ -176,7 +176,9 @@ fn apply_reply(ws: &mut WingsWorkspace, profile: &str, method: &str, params: &Va
 }
 
 /// Sends `rpc` to the other machine that owns the project.
-fn dispatch_remote(rpc: ProjectRpc, cx: &mut Context<WingsWorkspace>) {
+fn dispatch_remote(ws: &WingsWorkspace, rpc: ProjectRpc, cx: &mut Context<WingsWorkspace>) {
+    let generation = ws.live.connection_generation;
+    let url = wings_protocol::remote_owner::account(&rpc.profile).map(|c| c.url);
     let sent = rpc.params.clone();
     let rx = remote_chats::project_call(&rpc.profile, rpc.method, sent, cx);
     cx.spawn(async move |weak, cx| {
@@ -186,6 +188,11 @@ fn dispatch_remote(rpc: ProjectRpc, cx: &mut Context<WingsWorkspace>) {
             .unwrap_or_else(|_| Err(s::NOTIFICATIONS_ERRORS_GATEWAY_NOT_CONNECTED.into()));
         let _ = weak.update(cx, |ws, cx| {
             remote_chats::release(cx);
+            if generation != ws.live.connection_generation
+                || url != wings_protocol::remote_owner::account(&rpc.profile).map(|c| c.url)
+            {
+                return;
+            }
             match res {
                 Ok(val) => {
                     apply_reply(ws, &rpc.profile, rpc.method, &rpc.params, &val);
