@@ -1,9 +1,13 @@
 //! Save only bytes from the card's owning chat. Picking a path is not permission
-//! to truncate a file which could have appeared while the picker was open.
+//! to replace a file, unless the picker has asked about it.
 use super::super::{MAX_DOWNLOAD_BODY_BYTES, run_job, run_off_thread};
 use super::*;
 use gpui::{AnyWindowHandle, PromptButton, PromptLevel};
 use std::{io::Write, path::PathBuf, time::Duration};
+
+/// The Windows and macOS pickers ask before they return an existing name. A Linux portal may not,
+/// and neither does the picker of a test.
+const PICKER_ASKS: bool = cfg!(any(windows, target_os = "macos")) && !cfg!(test);
 
 pub(in super::super) fn from_panel(ws: &mut Ws, entry: &Entry, w: &mut Window, cx: &mut Cx<'_>) {
     let Some(scope) = ws.browser_pane.tools.scope().cloned() else {
@@ -76,9 +80,14 @@ fn start(
     cx.notify();
 }
 
-fn write(dest: PathBuf, bytes: std::sync::Arc<Vec<u8>>, replace: bool) -> std::io::Result<()> {
+pub(in super::super) fn write(
+    dest: PathBuf,
+    bytes: std::sync::Arc<Vec<u8>>,
+    replace: bool,
+) -> std::io::Result<()> {
     let mut file = std::fs::OpenOptions::new()
         .write(true)
+        .create(true)
         .create_new(!replace)
         .truncate(replace)
         .open(dest)?;
@@ -101,14 +110,14 @@ fn pick(
                 return Ok(false);
             };
             let bytes = std::sync::Arc::new(bytes);
-            for replace in [false, true] {
+            for replace in [PICKER_ASKS, true] {
                 if !weak
                     .update(cx, |ws, cx| target.current(ws, cx))
                     .unwrap_or(false)
                 {
                     return Ok(false);
                 }
-                if replace {
+                if replace && !PICKER_ASKS {
                     let Ok(rx) = handle.update(cx, |_, w, cx| {
                         w.prompt(
                             PromptLevel::Warning,

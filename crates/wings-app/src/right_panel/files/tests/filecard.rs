@@ -327,3 +327,16 @@ fn filecard_pending_read_does_not_follow_a_chat_switch(cx: &mut TestAppContext) 
     assert!(v.debug_bounds("file-preview-markdown").is_none());
     assert!(v.debug_bounds("filecard-open").is_some());
 }
+
+#[test]
+fn filecard_save_replaces_only_when_told_and_makes_a_missing_file() {
+    let dir = Dir::new();
+    let bytes = |text: &str| std::sync::Arc::new(text.as_bytes().to_vec());
+    let (path, write) = (dir.0.join("a.md"), super::super::card::save::write);
+    write(path.clone(), bytes("longer first"), true).expect("made");
+    let refused = write(path.clone(), bytes("other"), false).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(&path).unwrap(), b"longer first");
+    write(path.clone(), bytes("second"), true).expect("replaced");
+    assert_eq!(std::fs::read(&path).unwrap(), b"second");
+}
