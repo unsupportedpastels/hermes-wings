@@ -85,6 +85,11 @@ impl Drop for Slot {
 }
 
 impl Ws {
+    /// A remount after reconnect may have the same session and tab names.
+    pub(crate) fn front_editor_id(&self) -> Option<gpui::EntityId> {
+        let host = self.live.splits.as_ref()?.host.as_ref()?;
+        Some(host.slots.get(&self.front_chat()?)?.chat.entity_id())
+    }
     pub(crate) fn front_pane(&self, cx: &App) -> Option<Entity<Ws>> {
         let host = self.live.splits.as_ref()?.host.as_ref()?;
         if !self.shell.active_nav.is_native()

@@ -40,6 +40,7 @@ const NOT_READY_MSG: &str = "Gateway HTTP client is not ready.";
 struct VoiceTarget {
     target_session_id: Option<String>,
     target_tab_id: Option<String>,
+    editor: Option<gpui::EntityId>,
     target_profile: String,
     started_conn_gen: u64,
     room: Option<room::RoomVoiceScope>,
@@ -58,6 +59,7 @@ impl VoiceTarget {
         Self {
             target_session_id: ws.workspace.active_session_id.clone(),
             target_tab_id: active_tab_id(ws),
+            editor: ws.front_editor_id(),
             target_profile: crate::workspace_mutations::norm_profile(&ws.workspace.active_profile)
                 .to_owned(),
             started_conn_gen: ws.live.connection_generation,
@@ -78,6 +80,7 @@ impl VoiceTarget {
             crate::voice_start::Place::on_chat_page(ws)
                 && ws.workspace.active_session_id == self.target_session_id
                 && active_tab_id(ws) == self.target_tab_id
+                && ws.front_editor_id() == self.editor
         }
     }
 
@@ -339,13 +342,10 @@ fn apply_start_result(ws: &mut Ws, result: StartOut, cx: &mut Cx<'_>) {
     }
 }
 
+#[path = "voice_chat_input.rs"]
+mod chat_input;
 #[cfg(test)]
-pub(crate) fn begin_test_dictation(ws: &mut Ws, cx: &mut Cx<'_>) {
-    let target = VoiceTarget::capture(ws);
-    let _ = begin_in_flight(ws, target, true);
-    ws.voice.sync_dictation_guard(cx);
-    ws.workspace.composer.voice_active = true;
-}
+pub(crate) use chat_input::{begin_test_dictation, finish_test_dictation};
 
 #[cfg(test)]
 pub(crate) fn start_capture_failing<F: FnOnce() + Send + 'static>(
@@ -750,24 +750,11 @@ fn finish_transcription(
         }
         Some(Ok(t)) if t.trim().is_empty() && next == Next::Talk => {}
         Some(Ok(t)) if t.trim().is_empty() => warn(ws, "No speech detected", "Try again.", cx),
-        Some(Ok(t)) if ws.composer_input.read(cx).marked_range().is_some() => {
-            // New IME composition started in flight; keep both inputs until a fresh Send.
-            ws.composer_input
-                .update(cx, |i, cx| i.append_dictation_while_marked(&t, cx));
+        Some(Ok(t)) if ws.live.splits.as_ref().is_some_and(|s| s.host.is_some()) => {
+            ws.on_front(cx, |chat, cx| chat_input::deliver_words(chat, &t, next, cx));
             cx.notify();
         }
-        Some(Ok(t)) => {
-            let input = ws.composer_input.read(cx).text();
-            let cur = &ws.workspace.composer.text;
-            let draft = if cur.is_empty() { input } else { cur };
-            ws.workspace.composer.text = append_transcript(draft, &t);
-            ws.flush_live_draft(cx);
-            ws.sync_composer_input(cx);
-            if next == Next::Send {
-                ws.handle_composer_action(ComposerAction::Submit, cx);
-            }
-            cx.notify();
-        }
+        Some(Ok(t)) => chat_input::deliver_words(ws, &t, next, cx),
         Some(Err(raw)) => {
             let card = ws.active_card_token(cx);
             let clean = sanitize_error_message(&raw, &[tok, card.as_str()]);

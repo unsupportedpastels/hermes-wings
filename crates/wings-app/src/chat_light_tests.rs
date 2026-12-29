@@ -742,3 +742,44 @@ fn sidebar_keeps_a_draft_and_leaves_the_other_tile_alone(cx: &mut TestAppContext
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn speech_arriving_during_composition_preserves_the_marked_text_and_does_not_send(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{EntityInputHandler, Focusable};
+    let mut rig = connected(cx, "split-dictate");
+    let input = rig
+        .main
+        .update(cx, |root, w, cx| {
+            let input = root.front_pane(cx).unwrap().read(cx).composer_input.clone();
+            w.focus(&input.focus_handle(cx), cx);
+            input.update(cx, |i, cx| i.replace_text_in_range(None, "existing", w, cx));
+            crate::voice_ctrl::begin_test_dictation(root, cx);
+            input
+        })
+        .unwrap();
+    cx.run_until_parked();
+    rig.main
+        .update(cx, |_, w, cx| {
+            input.update(cx, |i, cx| {
+                i.replace_and_mark_text_in_range(None, "に", None, w, cx)
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    rig.main
+        .update(cx, |root, _, cx| {
+            assert_eq!(input.read(cx).text(), "existingに");
+            crate::voice_ctrl::finish_test_dictation(root, "words", cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    input.read_with(cx, |i, _| {
+        assert_eq!(i.text(), "existingに words");
+        assert!(i.marked_range().is_some());
+    });
+    while let Ok(cmd) = rig.wire.try_recv() {
+        assert!(!matches!(cmd,Command::Rpc{method,..} if method=="prompt.submit"));
+    }
+}
