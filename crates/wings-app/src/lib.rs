@@ -58,6 +58,7 @@ pub mod globals;
 mod guidance_glue;
 mod handoff_glue;
 mod hidden_agents_glue;
+mod hud;
 mod image_context_menu;
 mod inline_preview_fetch;
 mod inline_preview_glue;

@@ -17,6 +17,9 @@ pub(crate) fn sync(ws: &mut WingsWorkspace, window: &Window) {
 
 /// Adds the buttons to `root` when this window draws its own.
 pub(crate) fn attach(ws: &WingsWorkspace, root: Div, theme: &Theme, window: &Window) -> Div {
+    if crate::hud::is_hud(window) {
+        return root;
+    }
     let root = root.children(cfg!(target_os = "windows").then(keyboard_listener));
     if !ws.shell.window_controls {
         return root;
