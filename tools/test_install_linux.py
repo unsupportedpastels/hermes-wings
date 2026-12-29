@@ -204,6 +204,60 @@ echo "checked $0 $HOME" >> "$CALLS"
         self.assertNotIn("pages node=", self.calls.read_text())
         self.assertFalse(self.desktop.exists())
 
+    def mime_handler(self):
+        # Simulate a utility that can fail after saving a new default.
+        write_exec(
+            self.root / "bin/xdg-mime",
+            r"""
+set -eu
+echo "xdg-mime $*" >> "$CALLS"
+file="$HOME/.config/mimeapps.list"
+if [[ $* == 'query default x-scheme-handler/hermes' ]]; then
+    if [[ -f $file ]]; then cat "$file"; fi
+else
+    [[ $1 == default && $3 == x-scheme-handler/hermes ]]
+    echo "$2" > "$file"
+    [[ -z ${FAIL_WRITE:-} ]]
+fi
+""",
+        )
+        self.env["XDG_DATA_DIRS"] = str(self.root / "other data")
+        entry = Path(self.env["XDG_DATA_DIRS"]) / "applications/other.desktop"
+        entry.parent.mkdir(parents=True)
+        default = self.home / ".config/mimeapps.list"
+        default.parent.mkdir()
+        return default, entry
+
+    def test_keep_an_installed_handler_and_explain_how_to_switch(self):
+        default, entry = self.mime_handler()
+        entry.touch()
+        default.write_text(entry.name)
+        text = self.install("--keep-build")
+        self.assertIn(f"xdg-mime default {self.desktop.name} x-scheme-handler/hermes", text)
+        self.assertEqual(default.read_text(), entry.name)
+        self.assertNotIn("xdg-mime default", self.calls.read_text())
+        self.assertTrue(self.desktop.is_file())
+        self.install(code=1, FAIL_CMD="update-desktop-database")
+        self.assertEqual(default.read_text(), entry.name)
+
+    def test_register_an_unclaimed_or_stale_handler_and_update_wings(self):
+        default, entry = self.mime_handler()
+        for handler in ("", self.desktop.name, entry.name):
+            with self.subTest(handler=handler):
+                default.write_text(handler)
+                self.install("--keep-build")
+                self.assertEqual(default.read_text().strip(), self.desktop.name)
+        self.assertEqual(self.calls.read_text().count("xdg-mime query default"), 3)
+
+    def test_failed_registration_restores_the_previous_choice(self):
+        default, entry = self.mime_handler()
+        self.install("--keep-build", code=1, FAIL_WRITE="1")
+        self.assertFalse(default.exists())
+        default.write_text(entry.name)
+        self.install(code=1, FAIL_WRITE="1")
+        self.assertEqual(default.read_text(), entry.name)
+        self.assertFalse(self.desktop.exists())
+
     def test_rollback(self):
         args = ("--dest", str(self.app), "--keep-build")
         self.install(*args)

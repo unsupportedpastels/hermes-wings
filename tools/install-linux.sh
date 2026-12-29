@@ -147,7 +147,7 @@ refuse_running() {
 refuse_running
 say "Build folder: $BUILD"
 say "Build Hermes Agent pages at $PIN with the pinned Node.js and pnpm; build Wings with Rust $RUST."
-say "Install to $DEST and register hermes:// for this user."
+say "Install to $DEST and keep any installed handler for hermes:// links."
 if ((DRY)); then say 'Dry run: nothing changed.'; exit 0; fi
 
 mkdir -p "$ROOT/target" "$PARENT" "$DATA/applications" "${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -248,6 +248,49 @@ fi
 
 STAGE=$(mktemp -d "$DEST.new.XXXXXXXX")
 ENTRY='' SWAPPING=0 HAD_APP=0 HAD_ENTRY=0
+# xdg-mime can report an error after updating a user association. Keep
+# both the current and legacy locations until registration succeeds.
+MIME_FILES=("${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list" "$DATA/applications/mimeapps.list")
+MIME_BACKUP='' REGISTERING=0
+save_associations() {
+  local i
+  MIME_BACKUP=$(mktemp -d "$BUILD/tmp/associations.XXXXXXXX")
+  for i in "${!MIME_FILES[@]}"; do
+    if [[ -f ${MIME_FILES[i]} ]]; then cp -p -- "${MIME_FILES[i]}" "$MIME_BACKUP/$i"; fi
+  done
+  REGISTERING=1
+}
+restore_associations() {
+  local i
+  for i in "${!MIME_FILES[@]}"; do
+    if [[ -f $MIME_BACKUP/$i ]]; then
+      cp -p -- "$MIME_BACKUP/$i" "${MIME_FILES[i]}"
+    else
+      rm -f -- "${MIME_FILES[i]}"
+    fi
+  done
+}
+
+# A desktop ID can also name an entry in an applications subdirectory.
+handler_installed() {
+  python3 -I - "$1" "$DATA" "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" <<'PY'
+import sys
+from pathlib import Path
+handler, user, system = sys.argv[1:]
+for directory in [user, *system.split(":")]:
+    if not Path(directory).is_absolute():
+        continue
+    root = Path(directory) / "applications"
+    if (root / handler).is_file():
+        sys.exit(0)
+    if "-" in handler:
+        for path in root.rglob("*.desktop"):
+            if "-".join(path.relative_to(root).parts) == handler and path.is_file():
+                sys.exit(0)
+sys.exit(1)
+PY
+}
+
 finish() {
   local status=$?
   trap - EXIT
@@ -256,7 +299,9 @@ finish() {
     if [[ -d $BACKUP ]]; then mv -T -- "$BACKUP" "$DEST"; fi
     if ((HAD_ENTRY)); then cp -p "$BUILD/launcher.previous" "$DESKTOP"; else rm -f "$DESKTOP"; fi
     update-desktop-database "$DATA/applications" >/dev/null 2>&1 || :
+    if ((REGISTERING)); then restore_associations; fi
   fi
+  if [[ -n $MIME_BACKUP ]]; then rm -rf -- "$MIME_BACKUP"; fi
   rm -rf -- "$STAGE"
   if [[ -n $ENTRY ]]; then rm -f -- "$ENTRY"; fi
   exit "$status"
@@ -292,13 +337,22 @@ refuse_running
 if [[ -e $DESKTOP ]]; then cp -p "$DESKTOP" "$BUILD/launcher.previous"; HAD_ENTRY=1; fi
 if owned "$DEST"; then HAD_APP=1; fi
 if [[ -e $DEST && $HAD_APP == 0 && -n $(ls -A "$DEST") ]]; then die 'The app directory changed during the build.'; fi
+# Query before publishing the new desktop file: it might otherwise become
+# the fallback simply because it appeared in the desktop database.
+SCHEME=x-scheme-handler/hermes
+handler=$(xdg-mime query default "$SCHEME") || die 'Could not check the default for hermes:// links.'
 SWAPPING=1
 if ((HAD_APP)); then mv -T -- "$DEST" "$BACKUP"; fi
 mv -T -- "$STAGE" "$DEST"
 check "$DEST" || die 'The installed app did not pass its startup check.'
 mv -T -- "$ENTRY" "$DESKTOP"
 update-desktop-database "$DATA/applications"
-xdg-mime default "$DESKTOP_ID" x-scheme-handler/hermes || die 'Could not register hermes:// links.'
+if [[ -n $handler && $handler != "$DESKTOP_ID" ]] && handler_installed "$handler"; then
+  say "Kept $handler for hermes:// links. To switch, run: xdg-mime default $DESKTOP_ID $SCHEME"
+else
+  save_associations
+  xdg-mime default "$DESKTOP_ID" "$SCHEME" || die 'Could not register hermes:// links.'
+fi
 SWAPPING=0
 rm -rf -- "$BACKUP"
 if ((!KEEP)); then rm -rf -- "$BUILD"; fi
