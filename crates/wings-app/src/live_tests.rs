@@ -157,7 +157,6 @@ fn live_event_pump_projects_state_and_sends_prompt(cx: &mut gpui::TestAppContext
         })
         .expect("connected after Event::Connected");
 
-    // Answer bootstrap RPCs issued by `core::Client` on Event::Connected.
     let mut bootstrap = Vec::new();
     for cmd in drain_commands(&mut wire_rx) {
         if let Command::Rpc { id, method, params } = cmd {
@@ -208,12 +207,13 @@ fn live_event_pump_projects_state_and_sends_prompt(cx: &mut gpui::TestAppContext
             assert_eq!(ws.workspace.agents.len(), 2);
             assert_eq!(ws.workspace.sidebar.clusters.len(), 2);
             assert_eq!(ws.workspace.composer.model_id, "hermes-4");
-            // Open sess-1 so we can verify streaming delta projection.
+            // This wire only serves inline RPCs, never a real HTTP worker.
+            cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.one_use = true);
             ws.handle_sidebar_action(SidebarAction::SelectSession("sess-1".into()), window, cx);
+            cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.one_use = false);
         })
         .expect("check projected roster and sessions");
 
-    // Reply to session.resume / attach and emit a streaming message.delta.
     for cmd in drain_commands(&mut wire_rx) {
         if let Command::Rpc { id, method, .. } = cmd
             && (method == "session.resume" || method == "session.attach")

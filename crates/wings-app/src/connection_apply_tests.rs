@@ -70,9 +70,11 @@ fn applying_the_connection_in_use_keeps_the_open_chat(cx: &mut gpui::TestAppCont
         assert_eq!(resumed.len(), 1, "{resumed:?}");
         assert_eq!(resumed[0].1["session_id"], "sess-1");
         ws.sync_from_client(w, cx);
-        // Desktop `connection-status.ts:182,189`: Send stays disabled while `session.resume`
-        // is in flight without flashing a banner yet, then re-enables once resume replies.
-        assert!(!ws.workspace.composer.can_submit());
+        // A pending binding accepts local input, not a direct prompt.
+        assert!(ws.workspace.composer.can_submit());
+        let client = &cx.global::<Pcg>().0;
+        assert!(client.can_queue_while_opening(client) && !client.idle());
+        assert!(rx.try_recv().is_err());
         assert_eq!(ws.workspace.composer.connection_notice, None);
         let resume_id = resumed[0].0;
         cx.update_global::<Pcg, _>(|g, _| {

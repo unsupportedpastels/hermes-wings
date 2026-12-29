@@ -222,11 +222,14 @@ impl LiveRig {
         if !reconnect && !active_session.is_empty() {
             self.win
                 .update(&mut self.vcx, |ws, window, cx| {
+                    // This in-memory peer answers inline, without a REST listener.
+                    cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.one_use = true);
                     ws.handle_sidebar_action(
                         SidebarAction::SelectSession(active_session.into()),
                         window,
                         cx,
                     );
+                    cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.one_use = false);
                 })
                 .expect("select session");
             self.answer_rpcs(profiles, &sessions, active_session, "cursor-2");

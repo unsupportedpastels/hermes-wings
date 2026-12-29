@@ -272,7 +272,7 @@ fn offline_open_chat_banner_retry_redial_and_online_recovery(cx: &mut gpui::Test
         assert_eq!(ws.workspace.transcript.messages.len(), 2);
         assert_eq!(ws.workspace.composer.text, "keep this draft");
         assert_eq!(ws.workspace.composer.connection_notice, None);
-        assert!(ws.workspace.composer.send_disabled);
+        assert!(!ws.workspace.composer.send_disabled);
         assert!(matches!(rx.try_recv(), Ok(Command::Connect(_))));
 
         // Drop again, then click RetryConnection -> dials and preserves draft.
@@ -285,9 +285,10 @@ fn offline_open_chat_banner_retry_redial_and_online_recovery(cx: &mut gpui::Test
         assert!(matches!(rx.try_recv(), Ok(Command::Connect(_))));
         assert_eq!(ws.workspace.composer.text, "keep this draft");
         assert_eq!(ws.workspace.composer.connection_notice, None);
-        assert!(ws.workspace.composer.send_disabled);
+        assert!(!ws.workspace.composer.send_disabled);
+        assert!(rx.try_recv().is_err());
 
-        // Online recovery restores send_disabled=false and clears notice.
+        // Recovery still permits the local queue.
         cx.update_global::<Pcg, _>(|g, _| {
             g.0.event(Event::Connecting(String::new()));
             g.0.event(Event::Connected);
@@ -295,11 +296,12 @@ fn offline_open_chat_banner_retry_redial_and_online_recovery(cx: &mut gpui::Test
         use super::connection_notice_glue::reconnecting_tests as rt;
         let resume_id = rt::take_resume(&mut rx);
         while rx.try_recv().is_ok() {}
-        // While `session.resume` is in flight, Send stays disabled without a banner yet
-        // (Desktop `connection-status.ts:182,189`, `composer-connection.test.tsx:111-113`).
+        // During resume only local queueing is permitted; no automatic send.
         ws.sync_from_client(w, cx);
         let cp = &ws.workspace.composer;
-        assert!(cp.send_disabled && cp.connection_notice.is_none() && !cp.can_submit());
+        assert!(!cp.send_disabled && cp.connection_notice.is_none() && cp.can_submit());
+        let client = &cx.global::<Pcg>().0;
+        assert!(client.can_queue_while_opening(client) && !client.idle());
         cx.update_global::<Pcg, _>(|g, _| {
             row_key = rt::finish_sess_1_resume_and_reopen(&mut g.0, resume_id, &mut rx);
         });
