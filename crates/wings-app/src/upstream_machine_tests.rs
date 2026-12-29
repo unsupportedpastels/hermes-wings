@@ -202,7 +202,7 @@ fn a_page_beside_a_chat_of_another_machine_saves_for_its_own_agent(cx: &mut gpui
         ws.sync_secondary_context();
         let page = ws.secondary.bridge_context(None);
         let sent = scope(&page.profile, Some(&page.connection_id));
-        assert_eq!(switch_off(&ws.secondary.upstream(), &sent).unwrap(), 200);
+        assert_eq!(switch_off(ws.secondary.upstream(), &sent).unwrap(), 200);
     })
     .unwrap();
     let kept = memory.lock().unwrap();
