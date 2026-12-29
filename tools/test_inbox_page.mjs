@@ -194,6 +194,22 @@ try {
   }
   await shot('after-open')
 
+  // The agent of the page's own socket is asked without a name. Its result waits as well.
+  await scope(AGENTS[0], null)
+  await wait(2500)
+  for (const [n, ok] of [[2, false], [3, true]]) {
+    const name = `Report ${n} of ${AGENTS[0]}`, sessionId = `cron_${AGENTS[0]}_${n}`
+    from = inboxCalls().length
+    const reads = () => inboxCalls().slice(from).filter(c => c.method === 'inbox.read').map(c => [c.profile || '', c.session_id])
+    await page.locator('.inbox-body li button', { hasText: name }).first().click({ timeout: 3000 }).catch(() => {})
+    await wait(700)
+    check(`own socket: not marked as read before the chat opened (${ok})`, reads(), [])
+    await send({ type: 'host.nativeEvent', payload: { name: 'wings.chatOpened', detail: { profile: AGENTS[0], sessionId, ok } } })
+    await wait(1500)
+    check(`own socket: ${ok ? 'an opened' : 'a failed'} chat ${ok ? 'is' : 'is not'} marked as read`, reads(), ok ? [['', sessionId]] : [])
+    check(`own socket: the row says so (${ok})`, (await rows()).find(r => r.name === name)?.unread, !ok)
+  }
+
   // One agent fails: its last page stays, the others go on.
   await post('inbox', { faults: { [AGENTS[1]]: 'down' } })
   await page.getByRole('button', { name: /^Refresh/ }).first().click().catch(() => {})

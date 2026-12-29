@@ -9,7 +9,7 @@
 
 /// JavaScript spliced into the document-start script after `script_native.rs`.
 pub(super) const INBOX_JS: &str = r###"var CHAT_OPEN_WAIT_MS = 60000, CHAT_FAILED_KEEP_MS = 5000;
-var askedChats = Object.create(null);
+var askedChats = Object.create(null), askedCount = 0;
 
 function chatKey(profile, id) { return String(profile || "") + "\u0000" + String(id || ""); }
 
@@ -32,7 +32,7 @@ function askForChat(parts) {
   if (chat.sessionId && splitRoute(lastRoute || "").path === "/inbox") {
     var key = chatKey(chat.profile, chat.sessionId), old = askedChats[key];
     if (old) { clearTimeout(old.timer); }
-    askedChats[key] = { failed: false, held: old ? old.held : [], timer: setTimeout(function () {
+    askedChats[key] = { id: chat.sessionId, order: ++askedCount, failed: false, held: old ? old.held : [], timer: setTimeout(function () {
       chatOpened({ profile: chat.profile, sessionId: chat.sessionId, ok: false });
     }, CHAT_OPEN_WAIT_MS) };
   }
@@ -43,13 +43,21 @@ function refuseRead(read) {
   deliverLocally(read.socket, JSON.stringify({ jsonrpc: "2.0", id: read.id, error: { code: -32000, message: "The chat did not open" } }));
 }
 
+// The page names no agent on a socket that serves just one. It marks what was clicked last.
+function askedFor(profile, id) {
+  if (profile) { return askedChats[chatKey(profile, id)]; }
+  return Object.keys(askedChats).map(function (key) { return askedChats[key]; })
+    .filter(function (asked) { return asked.id === id; })
+    .sort(function (a, b) { return b.order - a.order; })[0];
+}
+
 // True when the request was taken over.
 function holdsRead(socket, data) {
   if (typeof data !== "string" || data.indexOf("\"inbox.read\"") === -1) { return false; }
   var msg = null;
   try { msg = JSON.parse(data); } catch (_) {}
   if (!msg || msg.method !== "inbox.read" || !msg.params || msg.params.read === false) { return false; }
-  var asked = askedChats[chatKey(msg.params.profile, msg.params.session_id)];
+  var asked = askedFor(msg.params.profile, msg.params.session_id);
   if (!asked) { return false; }
   var read = { socket: socket, data: data, id: msg.id };
   if (asked.failed) { Promise.resolve().then(function () { refuseRead(read); }); } else { asked.held.push(read); }

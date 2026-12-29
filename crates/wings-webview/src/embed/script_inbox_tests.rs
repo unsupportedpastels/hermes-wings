@@ -62,6 +62,19 @@ const CHECKS: &str = r###"
   await tick();
   assert.equal(got.pop().id, 5);
 
+  // An agent with a socket of its own is not named in the request: the last click is meant.
+  click("/run?profile=g"); click("/run?profile=h");
+  const before = ws.sent.length;
+  read(9, undefined, true); await tick();
+  assert.equal(ws.sent.length, before);
+  tell("g", true); await tick();
+  assert.equal(ws.sent.length, before);
+  tell("h", false); await tick();
+  assert.deepEqual([got.pop().id, ws.sent.length], [9, before]);
+  timers.filter(t => t.on && t.ms === 5000).forEach(t => { t.on = false; t.f(); });
+  read(10, undefined, true); await tick();
+  assert.equal(ws.sent.pop().id, 10);
+
   // Not held: an unread mark, another chat, and a chat opened from another page.
   click("/run?profile=d"); read(6, "d", false); read(7, "e", true);
   lastRoute = "/cron"; click("/run?profile=f"); read(8, "f", true); await tick();
