@@ -9,6 +9,16 @@ const server = http.createServer((req, res) => {
     const method = `${req.method} ${req.url}`
     const params = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}
     console.log(JSON.stringify({method, params}))
+    if (method.startsWith('POST /api/profiles/ops/export') && !replies[method]) {
+      // Stand in for the archive writer; put exactly the received overlay in a gzip stream.
+      const bytes = require('node:zlib').gzipSync(params.extra_files?.['desktop.json'] ?? '')
+      if (method.endsWith('/download')) {
+        res.writeHead(200, {'content-type': 'application/gzip'})
+        return res.end(bytes)
+      }
+      require('node:fs').writeFileSync(params.output, bytes)
+      return res.end(JSON.stringify({archive:params.output, ok:true}))
+    }
     res.writeHead(200, {'content-type': 'application/json'})
     res.end(JSON.stringify(replies[method] ?? {}))
   })

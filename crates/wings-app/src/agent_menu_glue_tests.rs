@@ -16,18 +16,21 @@ use crate::{RuntimeOptions, install_test_guards};
 #[test]
 fn export_writes_in_place_on_this_computer_and_downloads_elsewhere() {
     let body = |r: &ProxyRequest| serde_json::from_slice::<Value>(&r.body).unwrap();
-    let here = export_request("ops/a", Some(Path::new("/tmp/ops.tar.gz")));
+    let here = export_request("ops/a", Some(Path::new("/tmp/ops.tar.gz")), "snapshot");
     assert_eq!(
         (here.method.as_str(), here.path.as_str()),
         ("POST", "/api/profiles/ops%2Fa/export")
     );
     assert_eq!(
         body(&here),
-        json!({ "extra_files": {}, "output": "/tmp/ops.tar.gz" })
+        json!({ "extra_files": {"desktop.json":"snapshot"}, "output": "/tmp/ops.tar.gz" })
     );
-    let away = export_request("ops", None);
+    let away = export_request("ops", None, "snapshot");
     assert_eq!(away.path, "/api/profiles/ops/export/download");
-    assert_eq!(body(&away), json!({ "extra_files": {} }));
+    assert_eq!(
+        body(&away),
+        json!({ "extra_files": {"desktop.json":"snapshot"} })
+    );
 }
 
 #[gpui::test]
@@ -152,4 +155,86 @@ fn menu_entries_reach_their_feature(cx: &mut TestAppContext) {
         );
     })
     .unwrap();
+}
+#[gpui::test]
+fn export_overlay_goes_only_to_the_chosen_machine_after_save(cx: &mut TestAppContext) {
+    use super::super::session_move_fallback::wire::{Peer, Wire};
+    let mut home = Wire::open(cx, json!({}));
+    let mut lab = Peer::start(json!({}));
+    let dir = std::env::temp_dir().join(format!("wings-bundle-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pick = |remote: bool| {
+        SA::ProfileMenu(ProfileMenuAction {
+            profile: Some("ops".into()),
+            connection_id: remote.then(|| "lab".into()),
+            kind: ProfileMenuKind::ExportAgent,
+        })
+    };
+    home.win
+        .update(&mut home.cx, |ws, w, cx| {
+            ws.workspace.connection_id = "home".into();
+            let up = ws.secondary.upstream();
+            up.set_connection_store_dir(dir.clone());
+            up.with_store(|s| s.save_all(vec![fleet_machines::tests::machine("lab", &lab.url)]))
+                .unwrap();
+            for (key, value) in [
+                (
+                    "hermes.desktop.profileColors",
+                    json!({"ops":"coral", "other":"hidden"}),
+                ),
+                ("hermes-desktop-profile-modes-v1", json!({"ops":"light"})),
+                ("hermes.desktop.favorite-models", json!(["private-setting"])),
+            ] {
+                ws.secondary
+                    .shared_prefs
+                    .set_entry(key.into(), Some(value.to_string()));
+            }
+            ws.handle_sidebar_action(pick(false), w, cx);
+        })
+        .unwrap();
+    home.cx
+        .simulate_new_path_selection(|_: &Path| None::<PathBuf>);
+    home.cx.run_until_parked();
+    for remote in [false, true] {
+        let path = dir.join(if remote { "far.tar.gz" } else { "near.tar.gz" });
+        home.win
+            .update(&mut home.cx, |ws, w, cx| {
+                ws.shell.toasts.clear();
+                ws.handle_sidebar_action(pick(remote), w, cx);
+            })
+            .unwrap();
+        home.cx
+            .simulate_new_path_selection(|_: &Path| Some(path.clone()));
+        home.wait(|s| {
+            s.win
+                .read_with(&s.cx, |ws, _| !ws.shell.toasts.is_empty())
+                .unwrap()
+        });
+        let method = "POST /api/profiles/ops/export";
+        let download = format!("{method}/download");
+        let calls = if remote {
+            lab.calls(&download)
+        } else {
+            home.peer.calls(method)
+        };
+        assert_eq!(calls.len(), 1);
+        assert!(lab.calls(method).is_empty() && home.peer.calls(&download).is_empty());
+        let body = &calls[0];
+        assert_eq!(body.get("output"), (!remote).then(|| json!(path)).as_ref());
+        let raw = body["extra_files"]["desktop.json"]
+            .as_str()
+            .expect("desktop overlay");
+        let overlay: Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(overlay["version"], 1);
+        assert_eq!(overlay["mode"], "light");
+        assert_eq!(overlay["profileColor"], "coral");
+        assert!(overlay.get("layoutTree").is_some() && overlay["skin"].is_string());
+        assert!(
+            !raw.contains("synthetic")
+                && !raw.contains("hidden")
+                && !raw.contains("private-setting")
+        );
+        assert!(std::fs::read(&path).unwrap().starts_with(&[31, 139]));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

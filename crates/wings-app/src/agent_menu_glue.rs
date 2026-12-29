@@ -23,6 +23,9 @@ use crate::workspace_actions::overview_actions::screen_spec::{
 };
 use crate::workspace_mutations::norm_profile;
 
+#[path = "profile_overlay.rs"]
+mod overlay;
+
 type C<'a> = Context<'a, WingsWorkspace>;
 
 fn is_unused(tab: &Tab) -> bool {
@@ -151,18 +154,20 @@ pub(crate) fn open_screen(
 
 /// The request that writes `profile`'s archive: to `dest` on this computer, else as a download
 /// (`runExportProfileFlow`, `profile-share.ts:194-250`).
-pub(super) fn export_request(profile: &str, dest: Option<&Path>) -> ProxyRequest {
+fn export_request(profile: &str, dest: Option<&Path>, desktop: &str) -> ProxyRequest {
     let route = if dest.is_some() {
         "export"
     } else {
         "export/download"
     };
+    let extra = json!({"desktop.json":desktop});
     let body = match dest {
-        Some(path) => json!({ "extra_files": {}, "output": path.to_string_lossy() }),
-        None => json!({ "extra_files": {} }),
+        Some(path) => json!({ "extra_files": extra, "output": path.to_string_lossy() }),
+        None => json!({ "extra_files": extra }),
     };
     ProxyRequest {
         method: "POST".into(),
+        profile: Some(profile.to_owned()),
         path: format!("/api/profiles/{}/{route}", percent_encode(profile)),
         content_type: Some("application/json".into()),
         body: body.to_string().into_bytes(),
@@ -175,8 +180,9 @@ fn run_export(
     profile: &str,
     dest: &Path,
     local: bool,
-) -> Result<(), String> {
-    let request = export_request(profile, local.then_some(dest));
+    look: overlay::Appearance,
+) -> Result<String, String> {
+    let request = export_request(profile, local.then_some(dest), &look.desktop(profile)?);
     let runtime = shared_runtime().ok_or_else(|| s::ERRORS_GENERIC_FAILURE.to_owned())?;
     let reply = runtime
         .block_on(client.forward_async_with_limit(&request, MAX_DOWNLOAD_BODY_BYTES))
@@ -185,10 +191,26 @@ fn run_export(
         return Err(format!("HTTP {}", reply.status));
     }
     if local {
-        return Ok(());
+        let v: serde_json::Value =
+            serde_json::from_slice(&reply.body).map_err(|_| s::ERRORS_GENERIC_FAILURE)?;
+        return v["archive"]
+            .as_str()
+            .filter(|p| !p.trim().is_empty() && v["ok"] != false)
+            .map(str::to_owned)
+            .ok_or_else(|| s::ERRORS_GENERIC_FAILURE.into());
+    }
+    // A gateway without the download endpoint may answer with the app's HTML and HTTP 200.
+    if !reply.body.starts_with(&[31, 139])
+        || reply
+            .content_type
+            .to_ascii_lowercase()
+            .starts_with("text/html")
+    {
+        return Err(s::ERRORS_GENERIC_FAILURE.into());
     }
     crate::upstream::bridge_ops::themes::atomic_write_0600(dest, &reply.body)
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    Ok(dest.to_string_lossy().into_owned())
 }
 
 /// Reaches the gateway that has the agent.
@@ -208,6 +230,20 @@ fn reach(ws: &WingsWorkspace, machine: Option<&str>, profile: &str) -> Option<Re
 
 fn export_agent(ws: &mut WingsWorkspace, machine: Option<String>, profile: String, cx: &mut C<'_>) {
     ws.dismiss_sidebar_menus();
+    // A palette action carries the combined owner key; the card menu passes its two parts.
+    let (machine, profile) = match wings_protocol::remote_owner::decode(&profile) {
+        Some((id, name)) if machine.as_deref().is_none_or(|m| m == id) => {
+            (Some(id.to_owned()), name.to_owned())
+        }
+        None if !wings_protocol::remote_owner::is_remote(&profile) => (machine, profile),
+        _ => return ws.toast(s::PROFILES_FAILED_EXPORT, None, Tone::Warning, cx),
+    };
+    if matches!(profile.trim(), "" | "." | "..")
+        || profile.contains(['/', '\\'])
+        || profile.chars().any(char::is_control)
+    {
+        return ws.toast(s::PROFILES_FAILED_EXPORT, None, Tone::Warning, cx);
+    }
     let Some(client) = reach(ws, machine.as_deref(), &profile) else {
         let why = s::NOTIFICATIONS_ERRORS_GATEWAY_NOT_CONNECTED.to_owned();
         return ws.toast(s::PROFILES_FAILED_EXPORT, Some(why), Tone::Warning, cx);
@@ -221,11 +257,13 @@ fn export_agent(ws: &mut WingsWorkspace, machine: Option<String>, profile: Strin
         let Ok(Ok(Some(dest))) = picked.await else {
             return;
         };
-        let saved = dest.to_string_lossy().into_owned();
-        let work = async move { run_export(&client()?, &profile, &dest, local) };
+        let Ok(look) = weak.update(cx, |ws, _| overlay::Appearance::capture(ws)) else {
+            return;
+        };
+        let work = async move { run_export(&client()?, &profile, &dest, local, look) };
         let result = cx.background_executor().spawn(work).await;
         let _ = weak.update(cx, |ws, cx| match result {
-            Ok(()) => ws.toast(s::PROFILES_EXPORTED, Some(saved), Tone::Success, cx),
+            Ok(saved) => ws.toast(s::PROFILES_EXPORTED, Some(saved), Tone::Success, cx),
             Err(err) => {
                 let why = archive_undo::sanitize_live_error(ws, &err, cx);
                 ws.toast(s::PROFILES_FAILED_EXPORT, why, Tone::Warning, cx);
