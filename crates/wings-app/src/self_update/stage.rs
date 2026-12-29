@@ -80,13 +80,35 @@ fn clean(cmd: &mut Command, root: &Path) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000 | 0x00004000); // no console, below normal priority
+        cmd.creation_flags(0x08000000 | 0x00000040); // CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS
     }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn the_build_process_yields_to_interactive_work() {
+    crate::install_test_guards();
+    let mut child = Command::new("powershell.exe");
+    let dir = env::temp_dir().join(format!("idle build {}", std::process::id()));
+    fs::create_dir_all(dir.join("home")).unwrap();
+    clean(&mut child, &dir);
+    let out = child
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::Out.Write([Diagnostics.Process]::GetCurrentProcess().PriorityClass)",
+        ])
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "Idle");
 }
 
 fn git(layout: &Layout, args: &[&str]) -> Command {
