@@ -14,6 +14,31 @@ use crate::secret_prompt_modal::close_tab;
 use crate::workspace::ConnectionMode;
 use crate::{RuntimeOptions, install_test_guards};
 
+#[gpui::test]
+fn a_pin_belongs_to_its_agent_when_chat_ids_match(cx: &mut TestAppContext) {
+    let mut window = saved(&["same", "same"], 0, &[1]);
+    window.tabs[1].agent = "ops".into();
+    window.tabs[1].title = "Title twin".into();
+    let rig = launch(cx, "split-pin", vec![window], true);
+    assert_eq!(strip(cx, rig.main), ["twin", "*same"]);
+    let file = cx.update(saved_now);
+    let back = &file[GATEWAY][0];
+    assert_eq!(back.tabs[back.pinned[0]].agent, "ops");
+    assert_eq!(back.tabs[back.front.unwrap()].agent, "default");
+    let ids = vec![tab_id(cx, rig.main, "same")];
+    act(
+        cx,
+        rig.main,
+        Act::DropTabs {
+            ids,
+            to: TabDrop::Here { before: None },
+        },
+    );
+    let file = cx.update(saved_now);
+    let back = &file[GATEWAY][0];
+    assert_eq!(back.tabs[back.pinned[0]].agent, "ops");
+}
+
 const GATEWAY: &str = "https://qa.example.test";
 
 struct Rig {
@@ -85,9 +110,19 @@ fn launch_with(
     });
     let agent = json!({"name": "default", "last_session": null, "canonical_session": null,
         "worker_session": null});
+    let mut profiles = vec![agent];
+    if all[GATEWAY]
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .any(|t| t.agent == "ops")
+    {
+        let mut other = profiles[0].clone();
+        other["name"] = json!("ops");
+        profiles.push(other);
+    }
     client.event(Event::Result {
         id: roster.unwrap(),
-        result: Ok(json!({ "profiles": [agent] })),
+        result: Ok(json!({ "profiles": profiles })),
     });
     client.resume_last_session = Some(resume);
     while wire.try_recv().is_ok() {}

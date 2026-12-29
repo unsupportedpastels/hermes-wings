@@ -9,7 +9,7 @@ pub(super) fn restore(
     early: Option<&str>,
     show: bool,
     cx: &mut App,
-) -> Vec<String> {
+) -> Vec<u64> {
     cx.update_global::<Pcg, _>(|g, _| {
         let client = &mut g.0;
         if let Some(id) = early {
@@ -46,12 +46,11 @@ pub(super) fn restore(
                 client.reorder_tabs(&[first], None);
             }
         }
-        let pin = |at: &usize| {
-            let view = views.get(*at).copied().flatten()?;
-            let tab = client.tabs.iter().find(|t| t.view_id == view)?;
-            Some(crate::live_project::tab_stable_key(tab))
-        };
-        saved.pinned.iter().filter_map(pin).collect()
+        saved
+            .pinned
+            .iter()
+            .filter_map(|at| views.get(*at).copied().flatten())
+            .collect()
     })
 }
 

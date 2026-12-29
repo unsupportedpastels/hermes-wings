@@ -346,7 +346,7 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
                 ws.flush_live_draft_now(cx);
                 let pins = restore(&main, early.as_deref(), launch, cx);
                 saved_early::set_aside(stray, &main, cx);
-                ws.shell.pinned_tab_ids.extend(pins);
+                ws.live.pins_to_restore.extend(pins);
                 ws.sync_live_after(window, cx);
             }
             for other in others {
@@ -376,13 +376,10 @@ pub(crate) fn fill(ws: &mut Ws, saved: &SavedWindow, window: &mut Window, cx: &m
             Some(at) if client.resume_last_session == Some(true) => client.select(at),
             _ => client.new_tab(),
         }
-        let key = |view: u64| {
-            let tab = client.tabs.iter().find(|t| t.view_id == view);
-            tab.map(crate::live_project::tab_stable_key)
-        };
-        let pinned = saved.pinned.iter();
-        let pins: Vec<String> = pinned
-            .filter_map(|at| key(views.get(*at).copied().flatten()?))
+        let pins: Vec<u64> = saved
+            .pinned
+            .iter()
+            .filter_map(|at| views.get(*at).copied().flatten())
             .collect();
         let shown = client.tabs.get(client.selected).map(|t| t.view_id);
         (prev, views, pins, shown)
@@ -398,7 +395,7 @@ pub(crate) fn fill(ws: &mut Ws, saved: &SavedWindow, window: &mut Window, cx: &m
         // The main window still draws it.
         redraw_windows(Some(own), false, cx);
     }
-    ws.shell.pinned_tab_ids.extend(pins);
+    ws.live.pins_to_restore.extend(pins);
     show_apart(ws, prev, window, cx);
 }
 
@@ -685,7 +682,7 @@ fn move_to_window(
     after_leaving(ws, window, cx);
     cx.defer(move |cx| {
         let _ = target.update(cx, |ws, window, cx| {
-            ws.shell.pinned_tab_ids.extend(pins);
+            ws.live.pins_to_restore.extend(pins);
             show_moved(ws, moved.first().copied(), window, cx);
             window.activate_window();
         });
@@ -729,19 +726,19 @@ fn move_to_new_window(
 pub(crate) fn settle_in(
     ws: &mut Ws,
     views: &[u64],
-    pins: Vec<String>,
+    pins: Vec<u64>,
     window: &mut Window,
     cx: &mut Context<Ws>,
 ) {
     for view in views {
         claim(*view, cx);
     }
-    ws.shell.pinned_tab_ids.extend(pins);
+    ws.live.pins_to_restore.extend(pins);
     show_moved(ws, views.first().copied(), window, cx);
 }
 
-/// Takes `views` out of this window. Returns those still open, in order, and the pinned ids.
-fn leave(ws: &mut Ws, views: &[u64], cx: &mut Context<Ws>) -> (Vec<u64>, Vec<String>) {
+/// Takes `views` out of this window. Returns those still open, in order, and the pinned views.
+fn leave(ws: &mut Ws, views: &[u64], cx: &mut Context<Ws>) -> (Vec<u64>, Vec<u64>) {
     ws.flush_live_draft_now(cx);
     let ids: Vec<String> = ws
         .shell
@@ -763,6 +760,7 @@ fn leave(ws: &mut Ws, views: &[u64], cx: &mut Context<Ws>) -> (Vec<u64>, Vec<Str
     let pins = ids
         .into_iter()
         .filter(|id| ws.shell.pinned_tab_ids.remove(id))
+        .filter_map(|id| ws.live.tab_view_ids.get(&id).copied())
         .collect();
     (moved, pins)
 }

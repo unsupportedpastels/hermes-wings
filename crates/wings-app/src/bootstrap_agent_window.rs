@@ -20,7 +20,7 @@ pub(super) enum Tabs {
     /// Taken out of another window, with the ids that were pinned there.
     Moved {
         views: Vec<u64>,
-        pins: Vec<String>,
+        pins: Vec<u64>,
         at: Option<Point<Pixels>>,
     },
 }
@@ -67,12 +67,7 @@ pub(crate) fn open_saved(saved: SavedWindow, cx: &mut App) {
     open_main_window_with(NewWindowTarget::Tabs(Tabs::Saved(Box::new(saved))), cx);
 }
 
-pub(crate) fn open_moved(
-    views: Vec<u64>,
-    pins: Vec<String>,
-    at: Option<Point<Pixels>>,
-    cx: &mut App,
-) {
+pub(crate) fn open_moved(views: Vec<u64>, pins: Vec<u64>, at: Option<Point<Pixels>>, cx: &mut App) {
     open_main_window_with(NewWindowTarget::Tabs(Tabs::Moved { views, pins, at }), cx);
 }
 

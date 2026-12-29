@@ -9,6 +9,17 @@ pub(super) fn project_tabs(
     ws: &LoadedWorkspace,
     shell: &mut ShellState,
 ) {
+    // A stored chat ID can be shared by agents. Carry pins by live view across a
+    // restore, move or reorder; only this projection knows each final strip ID.
+    let mut pinned = std::mem::take(&mut live.pins_to_restore);
+    shell.pinned_tab_ids.retain(|id| {
+        if let Some(view) = live.tab_view_ids.get(id) {
+            pinned.push(*view);
+            false
+        } else {
+            true
+        }
+    });
     live.tab_view_ids.clear();
     let mut used = HashSet::new();
     let mut tabs = Vec::with_capacity(client.tabs.len());
@@ -21,10 +32,15 @@ pub(super) fn project_tabs(
         let tab_id = if used.insert(base_id.clone()) {
             base_id
         } else {
-            let fallback = format!("view-{}", tab.view_id);
-            used.insert(fallback.clone());
+            let mut fallback = format!("view-{}", tab.view_id);
+            while !used.insert(fallback.clone()) {
+                fallback.push('-');
+            }
             fallback
         };
+        if pinned.contains(&tab.view_id) {
+            shell.pinned_tab_ids.insert(tab_id.clone());
+        }
         live.tab_view_ids.insert(tab_id.clone(), tab.view_id);
         let title = resolve_tab_title(client, tab);
         let agent_label = ws
