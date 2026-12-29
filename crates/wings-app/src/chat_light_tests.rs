@@ -411,3 +411,54 @@ fn a_held_access_row_never_targets_a_new_front_or_socket(cx: &mut TestAppContext
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0]["value"], "smart");
 }
+
+#[gpui::test]
+fn attach_dialog_is_owned_by_window_and_inserts_in_the_origin_editor(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, VisualTestContext};
+    use wings_composer::{
+        attach_menu::{AttachAction, ComposerModal},
+        model::ComposerAction,
+    };
+    let rig = connected(cx, "split-dialog");
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let [left, right] = rig
+        .main
+        .read_with(cx, |root, _| {
+            let host = root.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            ["a", "b"].map(|key| host.chat(root.live.tab_view_ids[key]))
+        })
+        .unwrap();
+    let open = |v: &mut VisualTestContext, action| {
+        v.update(|w, cx| {
+            right.update(cx, |chat, cx| {
+                chat.handle_composer_action_in(ComposerAction::Attach(action), w, cx)
+            })
+        });
+        v.run_until_parked();
+        assert!(
+            v.debug_bounds("composer-dialog").is_some(),
+            "missing window dialog"
+        );
+    };
+    open(&mut v, AttachAction::OpenSnippets);
+    rig.main
+        .read_with(cx, |ws, _| {
+            assert_eq!(ws.workspace.composer.menu_ui.modal, ComposerModal::Snippets)
+        })
+        .unwrap();
+    let at = v.debug_bounds("composer-snippet-0").unwrap().center();
+    let none = Modifiers::none();
+    v.simulate_mouse_move(at, None, none);
+    v.simulate_mouse_down(at, MouseButton::Left, none);
+    v.simulate_mouse_up(at, MouseButton::Left, none);
+    v.run_until_parked();
+    right.read_with(cx, |ws, cx| {
+        assert!(!ws.composer_input.read(cx).text().is_empty())
+    });
+    left.read_with(cx, |ws, cx| {
+        assert!(ws.composer_input.read(cx).text().is_empty())
+    });
+    open(&mut v, AttachAction::OpenUrl);
+    press(cx, rig.main, "escape");
+    assert!(v.debug_bounds("composer-dialog").is_none());
+}

@@ -2,6 +2,7 @@
 //! recorded by its mount and defer window effects to the real window.
 use super::*;
 use crate::live_client::helpers::{focus_view_guard, restore_view_guard};
+use wings_composer::attach_menu::AttachAction;
 use wings_transcript::model::ApprovalUiAction;
 
 impl WingsWorkspace {
@@ -137,7 +138,9 @@ impl WingsWorkspace {
         if self.chat_owner.is_some()
             && matches!(
                 &a,
-                Ca::OpenVoiceSettings
+                Ca::Attach(
+                    AttachAction::OpenUrl | AttachAction::OpenSnippets | AttachAction::Folder
+                ) | Ca::OpenVoiceSettings
                     | Ca::OpenModelSettings
                     | Ca::OpenApprovalSettings
                     | Ca::ToggleVoice
@@ -146,6 +149,10 @@ impl WingsWorkspace {
                     | Ca::ToggleWakeWord
             )
         {
+            if matches!(&a, Ca::Attach(_)) && self.chat_current(cx) {
+                self.workspace.composer.apply_action(Ca::DismissMenu);
+                cx.notify();
+            }
             self.window_action(w, cx, move |root, w, cx| {
                 root.handle_composer_action_in(a, w, cx)
             });

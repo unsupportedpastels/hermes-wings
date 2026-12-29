@@ -171,7 +171,7 @@ impl WingsWorkspace {
             AttachAction::PasteImage => self.paste_clipboard_image(cx),
             AttachAction::OpenUrl => self.open_url_dialog(window, cx),
             AttachAction::OpenSnippets => {
-                self.workspace.composer.menu_ui.modal_scope = self.composer_modal_scope();
+                self.workspace.composer.menu_ui.modal_scope = self.composer_modal_scope(cx);
                 // Typing must not reach the draft behind the dialog.
                 self.restore_root_focus(window, cx);
             }
@@ -275,7 +275,7 @@ impl WingsWorkspace {
     }
 
     fn open_url_dialog(&mut self, window: Option<&mut Window>, cx: &mut C<'_>) {
-        self.workspace.composer.menu_ui.modal_scope = self.composer_modal_scope();
+        self.workspace.composer.menu_ui.modal_scope = self.composer_modal_scope(cx);
         self.rename_input.update(cx, |input, cx| {
             input.clear(cx);
             input.set_placeholder(strings::COMPOSER_URL_PLACEHOLDER, cx);
@@ -352,14 +352,17 @@ impl WingsWorkspace {
 
     /// Picks one folder and inserts its `@folder:` reference if the same chat is still shown.
     fn pick_folder_with(&mut self, open: impl FnOnce(&mut C<'_>) -> PickFuture, cx: &mut C<'_>) {
-        let origin = (self.live.connection_generation, self.composer_modal_scope());
+        let origin = (
+            self.live.connection_generation,
+            self.composer_modal_scope(cx),
+        );
         self.open_attachment_picker_with(
             |cx| {
                 let (picked, weak, mut cx) = (open(cx), cx.weak_entity(), cx.to_async());
                 async move {
                     let path = picked.await?.into_iter().next()?;
                     let _ = weak.update(&mut cx, |ws, cx| {
-                        if (ws.live.connection_generation, ws.composer_modal_scope()) != origin {
+                        if (ws.live.connection_generation, ws.composer_modal_scope(cx)) != origin {
                             return;
                         }
                         if let Some(text) = path.to_str().and_then(folder_reference) {
@@ -402,6 +405,14 @@ impl WingsWorkspace {
         mut window: Option<&mut Window>,
         cx: &mut C<'_>,
     ) -> bool {
+        if self.front_pane(cx).is_some() {
+            return self
+                .on_front(cx, |chat, cx| chat.insert_into_draft(text, at, window, cx))
+                .unwrap_or(false);
+        }
+        if !self.chat_current(cx) {
+            return false;
+        }
         let Some(target) = resolve_target(self) else {
             self.push_toast(
                 "Cannot insert into chat",
@@ -443,7 +454,10 @@ impl WingsWorkspace {
     }
 
     /// Identifies the displayed chat so dialogs and pickers never act on another one.
-    fn composer_modal_scope(&self) -> Option<String> {
+    fn composer_modal_scope(&self, cx: &App) -> Option<String> {
+        if let Some(pane) = self.front_pane(cx) {
+            return Some(format!("pane:{}", pane.entity_id()));
+        }
         draft_store::displayed_view_id(self)
             .map(|v| v.to_string())
             .or_else(|| self.shell.active_tab().map(|t| t.id.clone()))
@@ -510,15 +524,20 @@ impl WingsWorkspace {
         if modal == ComposerModal::None {
             return root;
         }
-        if self.workspace.composer.menu_ui.modal_scope != self.composer_modal_scope() {
+        if self.workspace.composer.menu_ui.modal_scope != self.composer_modal_scope(cx) {
             let _ = self.dismiss_composer_modal(None, cx);
             return root;
         }
         let weak = cx.weak_entity();
+        let scope = self.composer_modal_scope(cx);
         let on_action = move |action, window: &mut Window, cx: &mut App| {
             if let ComposerAction::Attach(action) = action {
                 let _ = weak.update(cx, |ws, cx| {
-                    ws.handle_attach_action(action, Some(window), cx);
+                    if ws.composer_modal_scope(cx) == scope
+                        && ws.workspace.composer.menu_ui.modal == modal
+                    {
+                        ws.handle_attach_action(action, Some(window), cx);
+                    }
                 });
             }
         };
