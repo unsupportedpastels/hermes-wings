@@ -180,6 +180,8 @@ impl Ws {
             &mut ws.transcript,
         );
         self.shell.status_bar = build_live_status_bar(c, &ws.host_label);
+        // The warning belongs to this agent, not the front window's status bar.
+        crate::interface_mode::follow_simple_mode(self, cx);
         self.sync_live_attachments(cx);
         self.sync_live_draft(cx);
         crate::prompt_suggestion_glue::sync_composer_input_suggestion(self, cx);
@@ -196,6 +198,32 @@ impl Ws {
 }
 
 impl Slot {
+    // Shared preference writes notify windows, not cached children. Copy
+    // only the settings here: mode warnings and suggestions are view-local.
+    fn sync_preferences(&self, root: &Ws, cx: &mut Context<Ws>) {
+        let chat = self.chat.read(cx);
+        let prefs = &root.workspace.transcript;
+        let target = &chat.workspace.transcript;
+        let predict = !root.live.composer_autopredict_disabled;
+        if chat.workspace.composer.status_ui.simple == crate::interface_mode::is_simple(cx)
+            && target.hide_welcome == prefs.hide_welcome
+            && target.reasoning_collapsed_by_default == prefs.reasoning_collapsed_by_default
+            && chat.live.composer_autopredict_disabled == root.live.composer_autopredict_disabled
+        {
+            return;
+        }
+        self.chat.update(cx, |chat, cx| {
+            chat.chat_action(cx, |chat, cx| {
+                let target = &mut chat.workspace.transcript;
+                target.hide_welcome = prefs.hide_welcome;
+                target.reasoning_collapsed_by_default = prefs.reasoning_collapsed_by_default;
+                crate::interface_mode::follow_simple_mode(chat, cx);
+                crate::prompt_suggestion_glue::apply_autopredict_pref(chat, Some(predict), cx);
+                cx.notify();
+            });
+        });
+    }
+
     // Audio capture and transcription belong to the window. Only the bound
     // editor displays its live strip; never start another capture on a leaf.
     fn sync_voice(&self, root: &Ws, cx: &mut Context<Ws>) {
@@ -395,6 +423,7 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
     for pane in tree.panes() {
         let view = tree.chat_of(pane.active())?.parse::<u64>().ok()?;
         let slot = host.slots.get(&view)?;
+        slot.sync_preferences(ws, cx);
         slot.sync_voice(ws, cx);
         let (bar, bounds) = groups::header(ws, tree, pane, &slot.owner, cx)?;
         let owner = slot.owner.clone();

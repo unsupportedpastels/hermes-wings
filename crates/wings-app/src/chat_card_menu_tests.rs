@@ -143,3 +143,36 @@ fn diagnostics_consent_belongs_to_the_window_not_to_an_inactive_editor(cx: &mut 
         assert!(!matches!(cmd,Command::Rpc{method,..} if method=="diagnostics.share_nous"));
     }
 }
+
+#[gpui::test]
+fn both_chat_editors_follow_live_mode_and_suggestion_preferences(cx: &mut TestAppContext) {
+    let rig = connected(cx, "split-interface");
+    for simple in [true, false] {
+        rig.main.update(cx,|ws,_,cx|{
+            let prefs=json!({"hermes.desktop.interfaceMode.v1":if simple {"simple"} else {"advanced"},"hermes.desktop.reasoning.collapsedByDefault":"false","hermes.desktop.intro-splash.v1":if simple {"false"} else {"true"}});
+            crate::interface_mode::apply_live(ws,prefs.as_object().unwrap(),cx);
+            crate::prompt_suggestion_glue::apply_autopredict_pref(ws,Some(!simple),cx);
+        }).unwrap();
+        cx.run_until_parked();
+        rig.main
+            .read_with(cx, |ws, cx| {
+                assert_eq!(ws.workspace.composer.status_ui.simple, simple);
+                let host = ws.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+                for key in ["a", "b"] {
+                    let leaf = host.chat(ws.live.tab_view_ids[key]);
+                    let editor = leaf.read(cx);
+                    assert_eq!(
+                        editor.workspace.composer.status_ui.simple, simple,
+                        "stale mode on {key}"
+                    );
+                    assert_eq!(
+                        editor.workspace.transcript.reasoning_collapsed_by_default,
+                        simple
+                    );
+                    assert_eq!(editor.workspace.transcript.hide_welcome, simple);
+                    assert_eq!(editor.live.composer_autopredict_disabled, simple);
+                }
+            })
+            .unwrap();
+    }
+}
