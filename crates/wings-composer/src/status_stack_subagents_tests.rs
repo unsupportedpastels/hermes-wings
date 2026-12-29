@@ -205,6 +205,7 @@ fn expanded_live_vs_seed_rows_and_non_clickable_seeds() {
             build_seed_row(
                 0,
                 &padded[0],
+                RowLines::of_seed(&padded[0]),
                 12_000,
                 theme.color(colors::UI_PURPLE),
                 &theme,

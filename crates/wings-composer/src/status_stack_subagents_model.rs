@@ -12,6 +12,9 @@ use wings_protocol::core::subagents::{
     SubagentTail,
 };
 
+use gpui::SharedString;
+use wings_ui::{folded, one_line};
+
 use crate::status_stack::fmt_i18n;
 
 /// Maximum trailing live stream entries shown in the expanded `LiveSubagentDetailRow`
@@ -54,9 +57,81 @@ pub struct SubagentStackState {
     pub now_ms: i64,
     /// `true` when the routed chat has a bound live runtime session owning the subagents.
     pub has_runtime: bool,
+    /// The branch each subagent works on, keyed by identifier (`session.worktrees`).
+    pub branches: HashMap<String, SharedString>,
+    /// What the rows of `live` and the seeds show, in their order. [`Self::fold_rows`] fills it.
+    pub lines: Vec<RowLines>,
+}
+
+/// The texts of one subagent row, folded to a line each.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowLines {
+    pub(crate) task: SharedString,
+    /// The task without a cut, for the tooltip.
+    pub(crate) whole_task: SharedString,
+    pub(crate) activity: SharedString,
+}
+
+impl RowLines {
+    fn new(task: &str, activity: &str) -> Self {
+        let whole_task = folded(task.to_owned());
+        Self {
+            task: one_line(whole_task.clone()),
+            whole_task,
+            activity: one_line(activity.to_owned()),
+        }
+    }
+
+    pub(crate) fn of_live(item: &SubagentProgress) -> Self {
+        let task = item.goal.trim();
+        let task = if task.is_empty() {
+            s::STATUS_STACK_SUBAGENT
+        } else {
+            task
+        };
+        Self::new(task, live_subtitle(item))
+    }
+
+    pub(crate) fn of_seed(seed: &SeedRow) -> Self {
+        let activity = if seed.queued {
+            s::AGENTS_QUEUED
+        } else {
+            s::AGENTS_WAITING_ACTIVITY
+        };
+        Self::new(&seed.goal, activity)
+    }
 }
 
 impl SubagentStackState {
+    /// Whether a time on screen reads differently at `now_ms`. The rows show whole seconds; an
+    /// open detail also shows ages, so any later moment counts for it.
+    pub fn clock_moves(&self, now_ms: i64) -> bool {
+        let moves = |start: i64| {
+            let seconds = |at: i64| at.saturating_sub(start).max(0) / 1_000;
+            seconds(self.now_ms) != seconds(now_ms)
+        };
+        if self.selected_id.is_some() {
+            self.now_ms != now_ms
+        } else if self.live_count() > 0 {
+            self.live_rows()
+                .any(|row| row.status != SubagentStatus::Queued && moves(row.started_at_ms))
+        } else {
+            self.seed_tasks.iter().any(|seed| moves(seed.started_at_ms))
+        }
+    }
+
+    /// Folds the row texts. Call it when `live` or the seeds change, so a frame only draws them.
+    pub fn fold_rows(&mut self) {
+        self.lines = if self.live_count() > 0 {
+            self.live_rows().map(RowLines::of_live).collect()
+        } else {
+            seed_rows(self.seed_count, &self.seed_tasks)
+                .iter()
+                .map(RowLines::of_seed)
+                .collect()
+        };
+    }
+
     /// Iterates over live (`Queued` or `Running`) subagent snapshots in slice order.
     pub(crate) fn live_rows(&self) -> impl Iterator<Item = &SubagentProgress> {
         self.live.iter().filter(|item| item.status.is_live())

@@ -14,9 +14,9 @@ use wings_i18n::generated::strings as s;
 use wings_icons::generated::Icon;
 use wings_protocol::core::subagents::{SubagentProgress, SubagentStatus};
 use wings_tokens::generated::{colors, font_size as fs, line_height_px as lh};
-use wings_ui::Theme;
 use wings_ui::icon::dot;
 use wings_ui::theme::FONT_MONO;
+use wings_ui::{Theme, cut_line};
 
 use self::detail::{build_live_subagent_detail_row, build_steer_button, build_stop_button};
 use crate::menus::model_picker::stop_mouse_down;
@@ -25,17 +25,20 @@ use crate::model::{ActionHandler, ComposerAction, on_click_action};
 use crate::status_stack::SCROLL_MAX_H;
 use crate::status_stack::{
     CODING_ROW_ICON_SLOT_PX, ROW_ICON_PX, ROW_MIN_H, SECTION_BODY_PB_PX, SectionSpec, block_scroll,
-    col, non_empty_or, render_section, row_flex,
+    col, render_section, row_flex,
 };
 use crate::status_stack_subagents_model::{
-    SUBAGENT_ROW_GROUP, SeedRow, SubagentAction, SubagentStackState, feedback_copy,
-    format_elapsed_ms, live_elapsed, live_subtitle, seed_rows, subagents_count_label,
+    RowLines, SUBAGENT_ROW_GROUP, SeedRow, SubagentAction, SubagentStackState, feedback_copy,
+    format_elapsed_ms, live_elapsed, seed_rows, subagents_count_label,
 };
 #[cfg(test)]
 pub(crate) use crate::steer_input::build_steer_input_box;
 
-/// Maximum height of the scrollable subagent row list when no detail panel is open
-/// (`max-h-[25vh]` at an `800px` viewport).
+/// The row list's share of the tray while no detail panel is open: `max-h-[25vh]` inside
+/// `max-h-[40vh]`.
+const SUBAGENT_LIST_TRAY_SHARE: f32 = 25.0 / 40.0;
+/// The same height at an `800px` viewport.
+#[cfg(test)]
 pub(crate) const SUBAGENT_SCROLL_MAX_H_PX: f32 = 200.0;
 /// Desired scroll budget for `LiveSubagentDetailRow` + `SubagentTranscript` when a
 /// viewport-sized (`max-h-[40vh]`) tray grants extra vertical room.
@@ -73,6 +76,12 @@ pub(crate) const SUBAGENT_DETAIL_PL_PX: f32 = 50.0;
 /// Size of the inline purple header spinner rendered beside the section label.
 pub(crate) const SUBAGENT_HEADER_SPINNER_PX: f32 = 12.0;
 const QUEUED_DOT_PX: f32 = 8.0;
+/// Widest a branch gets beside the time (`max-w-32`).
+const SUBAGENT_BRANCH_MAX_W_PX: f32 = 128.0;
+/// `text-[0.65rem]`.
+const BRANCH_SIZE_PX: f32 = 10.4;
+/// Gap between the branch and the time (`gap-0.5`).
+const BRANCH_GAP_PX: f32 = 2.0;
 /// Disabled control opacity matching Portal `--portal-opacity-disabled: 0.4`.
 pub(crate) const DISABLED_CONTROL_OPACITY: f32 = 0.40;
 pub(crate) const STEER_INPUT_ELEMENT_ID: &str = "composer-subagent-steer-input";
@@ -105,7 +114,7 @@ pub(crate) fn subagent_controls_height(sub: &SubagentStackState, detail_id: &str
 }
 
 /// Desired total height (including bottom padding) of the expanded subagents body.
-pub(crate) fn subagent_body_want(sub: &SubagentStackState) -> f32 {
+pub(crate) fn subagent_body_want(sub: &SubagentStackState, tray_max_h: f32) -> f32 {
     let count = sub.count();
     if count == 0 {
         return 0.0;
@@ -116,7 +125,7 @@ pub(crate) fn subagent_body_want(sub: &SubagentStackState) -> f32 {
         let detail_h = subagent_controls_height(sub, &detail.id) + SUBAGENT_DETAIL_SCROLL_WANT_PX;
         SECTION_BODY_PB_PX + list + detail_h
     } else {
-        SECTION_BODY_PB_PX + natural_list.min(SUBAGENT_SCROLL_MAX_H_PX)
+        SECTION_BODY_PB_PX + natural_list.min(tray_max_h * SUBAGENT_LIST_TRAY_SHARE)
     }
 }
 
@@ -147,7 +156,7 @@ pub(crate) fn subagent_body_layout(
     let content_max_h = (body_max_h - SECTION_BODY_PB_PX).max(0.0);
     let Some(detail) = active_detail(sub) else {
         return SubagentBodyLayout {
-            list_max_h: content_max_h.min(SUBAGENT_SCROLL_MAX_H_PX),
+            list_max_h: content_max_h,
             transcript_max_h: 0.0,
             detail_max_h: 0.0,
         };
@@ -178,10 +187,10 @@ pub(crate) fn tabular_nums() -> FontFeatures {
     FontFeatures(Arc::clone(&FEATURES))
 }
 
-struct RowModel<'a> {
+struct RowModel {
     id: SharedString,
-    goal: String,
-    line: &'a str,
+    lines: RowLines,
+    branch: Option<SharedString>,
     elapsed: Option<String>,
     /// Waits to start, so nothing turns or counts up.
     queued: bool,
@@ -194,7 +203,7 @@ pub(crate) fn row_group_name() -> SharedString {
 }
 
 fn build_subagent_row(
-    model: RowModel<'_>,
+    model: RowModel,
     purple: Hsla,
     theme: &Theme,
     handler: &ActionHandler,
@@ -221,23 +230,37 @@ fn build_subagent_row(
             ))
         });
 
-    let title = div()
-        .min_w_0()
-        .truncate()
+    let RowLines {
+        task,
+        whole_task,
+        activity,
+    } = model.lines;
+    let title = cut_line((model.id.clone(), 0_usize), task, whole_task, theme)
         .text_size(px(fs::PORTAL_TYPE_CAPTION_SIZE))
         .line_height(px(lh::PORTAL_BREADCRUMB_LINE))
         .text_color(theme.text_primary())
-        .child(model.goal);
+        .debug_selector(|| "composer-subagent-task".to_owned());
     let subtitle = div()
         .min_w_0()
         .truncate()
         .text_size(px(fs::PORTAL_TYPE_KEYCAP_SIZE))
         .line_height(px(lh::PORTAL_BREADCRUMB_LINE))
         .text_color(theme.text_tertiary())
-        .child(model.line.to_owned());
+        .child(activity);
     let text = col().flex_1().child(title).child(subtitle);
 
-    let trailing = model.elapsed.map(|elapsed| {
+    let branch = model.branch.map(|branch| {
+        div()
+            .min_w_0()
+            .max_w(px(SUBAGENT_BRANCH_MAX_W_PX))
+            .truncate()
+            .text_size(px(BRANCH_SIZE_PX))
+            .line_height(px(lh::PORTAL_BREADCRUMB_LINE))
+            .text_color(theme.text_tertiary())
+            .debug_selector(|| "composer-subagent-branch".to_owned())
+            .child(branch)
+    });
+    let elapsed = model.elapsed.map(|elapsed| {
         div()
             .flex_none()
             .whitespace_nowrap()
@@ -245,7 +268,16 @@ fn build_subagent_row(
             .text_size(px(fs::PORTAL_TYPE_KEYCAP_SIZE))
             .line_height(px(lh::PORTAL_BREADCRUMB_LINE))
             .text_color(theme.text_tertiary())
+            .debug_selector(|| "composer-subagent-elapsed".to_owned())
             .child(elapsed)
+    });
+    let trailing = (branch.is_some() || elapsed.is_some()).then(|| {
+        div()
+            .flex()
+            .flex_none()
+            .gap(px(BRANCH_GAP_PX))
+            .children(branch)
+            .children(elapsed)
     });
 
     let interactive = model.on_select.is_some();
@@ -293,8 +325,8 @@ fn build_live_row(
     let queued = item.status == SubagentStatus::Queued;
     let model = RowModel {
         id: SharedString::from(format!("composer-subagent-live-{idx}-{}", item.id)),
-        goal: non_empty_or(&item.goal, s::STATUS_STACK_SUBAGENT),
-        line: live_subtitle(item),
+        lines: (sub.lines.get(idx).cloned()).unwrap_or_else(|| RowLines::of_live(item)),
+        branch: sub.branches.get(&item.id).cloned(),
         elapsed: live_elapsed(item, sub.now_ms),
         queued,
         on_select: Some(ComposerAction::Subagent(SubagentAction::Select(next))),
@@ -305,22 +337,18 @@ fn build_live_row(
 fn build_seed_row(
     idx: usize,
     seed: &SeedRow,
+    lines: RowLines,
     now_ms: i64,
     purple: Hsla,
     theme: &Theme,
     handler: &ActionHandler,
 ) -> Stateful<Div> {
-    let line = if seed.queued {
-        s::AGENTS_QUEUED
-    } else {
-        s::AGENTS_WAITING_ACTIVITY
-    };
     let started = !seed.queued && seed.started_at_ms > 0;
     let elapsed = started.then(|| format_elapsed_ms(now_ms, seed.started_at_ms));
     let model = RowModel {
         id: SharedString::from(format!("composer-subagent-seed-{idx}")),
-        goal: seed.goal.clone(),
-        line,
+        lines,
+        branch: None,
         elapsed,
         queued: seed.queued,
         on_select: None,
@@ -347,7 +375,11 @@ pub(crate) fn build_subagent_list(
         seed_rows(sub.seed_count, &sub.seed_tasks)
             .iter()
             .enumerate()
-            .map(|(idx, seed)| build_seed_row(idx, seed, sub.now_ms, purple, theme, handler))
+            .map(|(idx, seed)| {
+                let lines = sub.lines.get(idx).cloned();
+                let lines = lines.unwrap_or_else(|| RowLines::of_seed(seed));
+                build_seed_row(idx, seed, lines, sub.now_ms, purple, theme, handler)
+            })
             .collect()
     };
 
@@ -600,6 +632,9 @@ pub(crate) use detail::{BrailleSpinnerKind, braille_spinner};
 #[cfg(test)]
 #[path = "status_stack_subagents_detail_tests.rs"]
 mod detail_tests;
+#[cfg(test)]
+#[path = "status_stack_subagents_rows_tests.rs"]
+mod rows_tests;
 #[cfg(test)]
 #[path = "status_stack_subagents_tests.rs"]
 mod tests;

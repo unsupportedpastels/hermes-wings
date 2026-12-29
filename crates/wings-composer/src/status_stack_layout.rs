@@ -65,6 +65,9 @@ pub(crate) fn render_section_body(
     }
 }
 
+/// Top border and bottom padding of the tray card.
+const TRAY_FRAME_PX: f32 = 2.0;
+
 /// Visible row/section counts used to partition [`SCROLL_MAX_H`].
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct TraySlots {
@@ -280,7 +283,7 @@ pub(crate) fn render_tray_card(
     if is_single_tray_row(state) {
         el = el.h(px(STATUS_TRAY_HEIGHT_PX));
     }
-    let scroll_max = (max_h - 2.0).max(ROW_MIN_H);
+    let scroll_max = (max_h - TRAY_FRAME_PX).max(ROW_MIN_H);
     el.pb(px(1.0))
         .rounded_t(px(wings_tokens::generated::radius::PORTAL_RADIUS_COMPOSER))
         .rounded_b(px(0.0))
@@ -474,7 +477,7 @@ pub(crate) fn tray_budgets_for_state_with_max(
     let has_sub = super::tasks::has_subagents(state);
     let (sub_want, sub_min) = if has_sub && state.subagents.expanded {
         (
-            subagent_body_want(&state.subagents),
+            subagent_body_want(&state.subagents, scroll_max_h + TRAY_FRAME_PX),
             subagent_body_min(&state.subagents),
         )
     } else {
