@@ -30,11 +30,30 @@ pub fn move_update(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 pub fn update_recovery(helper: &Path, arm: bool) -> io::Result<()> {
-    let path = helper
-        .to_str()
-        .filter(|p| helper.is_absolute() && helper.ends_with("wings-swap.exe") && !p.contains('"'))
-        .ok_or_else(|| io::Error::other("Invalid recovery path"))?;
-    let command = format!("\"{path}\" --wings-recover\0");
+    // Use the OS launcher, not a path into the cache, as the RunOnce target:
+    // deleting the cache during a failed cleanup must not produce a missing-file
+    // dialog on next sign-in. No filename, repo or other input is shell text.
+    if !helper.is_absolute() || !helper.ends_with(r"hermes-wings-update\wings-swap.exe") {
+        return Err(io::Error::other("Invalid recovery path"));
+    }
+    let mut buf = [0; 260];
+    // SAFETY: GetSystemDirectoryW receives the size of the supplied UTF-16 slice.
+    let n =
+        unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buf)) }
+            as usize;
+    if n == 0 || n >= buf.len() {
+        return Err(io::Error::other("Cannot find the Windows system directory"));
+    }
+    let system = String::from_utf16(&buf[..n]).map_err(io::Error::other)?;
+    let command = format!(
+        concat!(
+            r#""{}\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -Command ""#,
+            r#"$p=$env:LOCALAPPDATA+'\hermes-wings-update\wings-swap.exe';"#,
+            r#"if([IO.File]::Exists($p)){{& $p --wings-recover}}""#,
+            "\0"
+        ),
+        system
+    );
     if arm && command.encode_utf16().count() > 260 {
         return Err(io::Error::other(
             "The path to the recovery helper is too long.",

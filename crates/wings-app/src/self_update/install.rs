@@ -1,5 +1,8 @@
 //! The helper is a copy of this executable, outside both bundles. It accepts no
 //! URL, command or destination argument. Only a locally staged build can run.
+#[cfg(test)]
+#[path = "cleanup_tests.rs"]
+mod cleanup_tests;
 #[path = "handoff.rs"]
 mod handoff;
 #[path = "journal.rs"]

@@ -140,11 +140,17 @@ pub fn recover_at_start() -> io::Result<bool> {
     if lock.try_lock().is_err() {
         return Ok(false);
     }
-    let (layout, _) = Layout::from_record(&root)?;
+    let (layout, receipt) = Layout::from_record(&root)?;
     if layout.app.join(EXE) != env::current_exe()? {
         return Ok(false);
     }
     ordinary_user()?;
+    if !layout.needs_restore(&receipt)? {
+        // A manual install invalidates a stale receipt on first launch, even
+        // if the person removed the cached helper in the meantime.
+        let _ = layout.recover(&receipt);
+        return Ok(false);
+    }
     let helper = root.join(HELPER);
     Command::new(helper)
         .arg("--wings-recover")

@@ -36,6 +36,10 @@ fn rename(a: &Path, b: &Path) -> io::Result<()> {
     sync(b.parent().ok_or_else(|| Error::other(MOVED))?)
 }
 fn login(root: &Path, arm: bool) -> io::Result<()> {
+    #[cfg(test)]
+    if !arm && root.join("fail-disarm").exists() {
+        return Err(Error::other("cannot remove startup entry"));
+    }
     #[cfg(all(windows, not(test)))]
     return wings_platform::update_windows::update_recovery(&root.join(HELPER), arm);
     #[cfg(any(not(windows), test))]
@@ -55,12 +59,12 @@ fn checkpoint(phase: &str) {
     let _ = phase;
 }
 impl Layout {
-    fn record(&self, old: &str, seal: &str, phase: &str) -> io::Result<()> {
+    fn record(&self, old: &str, seal: &str, phase: &str, candidate: &Value) -> io::Result<()> {
         let temp = self.root.join("transaction.next");
         let mut f = File::create(&temp)?;
         serde_json::to_writer(
             &mut f,
-            &json!({"app":self.app,"backup":self.previous(),"stage":self.staged(),"old":old,"seal":seal,"phase":phase}),
+            &json!({"app":self.app,"backup":self.previous(),"stage":self.staged(),"old":old,"seal":seal,"phase":phase,"candidate":candidate}),
         )?;
         f.sync_all()?;
         drop(f);
@@ -68,11 +72,12 @@ impl Layout {
         checkpoint(phase);
         Ok(())
     }
-    fn finish(&self) -> io::Result<()> {
+    pub(super) fn finish(&self) -> io::Result<()> {
         let _ = fs::remove_file(self.root.join("ready.json"));
+        // If the registry is busy, leave the receipt for a later cleanup.
+        login(&self.root, false)?;
         retry(|| fs::remove_file(self.root.join(JOURNAL)))?;
-        sync(&self.root)?;
-        login(&self.root, false)
+        sync(&self.root)
     }
     pub(super) fn pending(&self) -> bool {
         self.root.join(JOURNAL).exists()
@@ -95,7 +100,11 @@ impl Layout {
         if backup.try_exists()? {
             retry(|| fs::remove_dir_all(&backup))?;
         }
-        self.record(&old, seal, "prepared")?;
+        // All three manual installers replace the directory, rather than
+        // mutating the installed tree in place. Its identity survives a rename.
+        let id = wings_platform::file_identity(&stage).ok_or_else(|| Error::other(CHANGED))?;
+        let candidate = json!([id.volume, id.index]);
+        self.record(&old, seal, "prepared", &candidate)?;
         let update = (|| {
             login(&self.root, true)?;
             if bundle_digest(&stage)? != seal {
@@ -112,11 +121,11 @@ impl Layout {
             {
                 rename(&self.app, &backup)?;
                 checkpoint("renamed");
-                self.record(&old, seal, "backed-up")?;
+                self.record(&old, seal, "backed-up", &candidate)?;
                 rename(&stage, &self.app)?;
             }
             checkpoint("installed");
-            self.record(&old, seal, "checking")?;
+            self.record(&old, seal, "checking", &candidate)?;
             check()
         })();
         if let Err(e) = update {
@@ -126,8 +135,11 @@ impl Layout {
         }
         // After a successful launch, leave the new app running even if cleanup
         // fails. The next startup will resolve a surviving receipt.
-        self.record(&old, seal, "committed")?;
-        self.finish()
+        // An Err here tells the caller to launch a second copy. Once the
+        // child has passed its grace period, even a full disk must not do so.
+        let _ = self.record(&old, seal, "committed", &candidate);
+        let _ = self.finish();
+        Ok(())
     }
     fn restore(&self, old: &str) -> io::Result<()> {
         let matches = |dir: &Path| bundle_digest(dir).is_ok_and(|d| d == old);
@@ -170,11 +182,33 @@ impl Layout {
         layout.check_destination()?;
         Ok((layout, v))
     }
+    pub(super) fn needs_restore(&self, v: &Value) -> io::Result<bool> {
+        if !self.app.try_exists()? {
+            return Ok(true);
+        }
+        // A committed app may have written logs, or been replaced manually.
+        // In either case a cleanup receipt no longer authorizes a rollback.
+        if v["phase"] == "committed" {
+            return Ok(false);
+        }
+        if !v["candidate"].is_null() {
+            let current =
+                wings_platform::file_identity(&self.app).ok_or_else(|| Error::other(MOVED))?;
+            return Ok(v["candidate"] == json!([current.volume, current.index]));
+        }
+        // Older receipts lack a directory ID. Never overwrite an unknown tree.
+        Ok(v["seal"] == json!(bundle_digest(&self.app)?))
+    }
     pub(super) fn recover(&self, v: &Value) -> io::Result<()> {
-        if v["phase"] != "committed" || v["seal"] != json!(bundle_digest(&self.app)?) {
+        let restore = self.needs_restore(v)?;
+        if restore {
             self.restore(v["old"].as_str().ok_or_else(|| Error::other(MOVED))?)?;
+        }
+        if restore || (v["phase"] == "prepared" && v["old"] == json!(bundle_digest(&self.app)?)) {
             self.report("The update was interrupted. Restored your previous Hermes Wings.");
         }
-        self.finish()
+        // A transient cleanup failure must not prevent reopening the app.
+        let _ = self.finish();
+        Ok(())
     }
 }
