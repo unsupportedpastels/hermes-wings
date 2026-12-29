@@ -271,7 +271,7 @@ impl FocusReturnStack {
     }
 }
 
-fn open_workspace_mask(ws: &Ws) -> u128 {
+pub(crate) fn open_workspace_mask(ws: &Ws) -> u128 {
     let mut mask = 0u128;
     for (idx, entry) in WORKSPACE_SURFACES.iter().enumerate() {
         if entry.roles & BLOCKING != 0 && (entry.is_open)(ws) {
@@ -286,6 +286,11 @@ fn open_workspace_mask(ws: &Ws) -> u128 {
 pub(crate) fn open_blocking_mask(ws: &Ws, window: &Window, cx: &App) -> u128 {
     debug_assert!(WORKSPACE_SURFACES.len() + WINDOW_SURFACES.len() <= 128);
     let mut mask = open_workspace_mask(ws);
+    // The window owns one opener stack, even for menus painted inside a
+    // cached editor. Outside clicks and keyboard dismissals share this path.
+    if let Some(chat) = ws.front_pane(cx) {
+        mask |= open_workspace_mask(chat.read(cx));
+    }
     let base = WORKSPACE_SURFACES.len();
     for (idx, entry) in WINDOW_SURFACES.iter().enumerate() {
         if entry.roles & BLOCKING != 0 && (entry.is_open)(ws, window, cx) {

@@ -535,7 +535,9 @@ impl WingsWorkspace {
         } else if self.shell.tab_menu_open {
             self.shell.tab_menu_open = false;
             self.shell.tab_list = None;
-        } else if crate::menu_gate::dismiss_extra_menus(self) {
+        } else if crate::menu_gate::dismiss_extra_menus(self)
+            || crate::menu_gate::dismiss_chat_popup(self, cx)
+        {
         } else if self.workspace.sidebar.search_focused
             && (self.shell.sidebar_open || self.shell.shows(Side::Left))
         {

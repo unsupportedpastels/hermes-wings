@@ -674,6 +674,19 @@ pub(crate) fn dismiss_extra_menus(ws: &mut Ws) -> bool {
     false
 }
 
+/// A menu in the front editor is above sidebar search. Do not fall
+/// through to clearing the search or stopping a turn under the menu.
+pub(crate) fn dismiss_chat_popup(ws: &Ws, cx: &mut Context<Ws>) -> bool {
+    let Some(pane) = ws.front_pane(cx) else {
+        return false;
+    };
+    if !any_workspace_popup_open(pane.read(cx)) {
+        return false;
+    }
+    ws.on_front(cx, |chat, cx| chat.dismiss_transient_overlays(cx))
+        .unwrap_or(false)
+}
+
 /// Dismisses window-scoped leaf-crate pickers (reaction picker and New chat agent picker).
 pub(crate) fn dismiss_window_menus(window: &mut Window, cx: &mut App) -> bool {
     wings_ui::field_menu::dismiss(window, cx)

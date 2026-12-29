@@ -140,3 +140,42 @@ fn a_waiting_row_keeps_its_chat_when_the_front_changes_during_the_click(cx: &mut
         .collect::<Vec<_>>();
     assert_eq!(sent, [(json!("rt:a"), json!("abc"))]);
 }
+
+#[gpui::test]
+fn a_pane_popup_returns_to_its_editor_after_an_outside_click(cx: &mut TestAppContext) {
+    use wings_composer::model::{ComposerMenu, EffortLevel};
+    let rig = connected(cx, "chat-effort-return");
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    for tab in ["a", "b"] {
+        act(cx, rig.main, Act::SelectTab(tab.into()));
+        let pane = rig
+            .main
+            .update(cx, |ws, w, cx| {
+                w.activate_window();
+                ws.focus_composer(w, cx);
+                ws.front_pane(cx).unwrap()
+            })
+            .unwrap();
+        v.run_until_parked();
+        pane.update(cx, |chat, cx| {
+            chat.workspace.composer.effort_levels = vec![EffortLevel::Low, EffortLevel::High];
+            chat.workspace.composer.open_menu = ComposerMenu::Effort;
+            cx.notify();
+        });
+        v.run_until_parked();
+        let p = gpui::point(gpui::px(6.), gpui::px(6.));
+        v.simulate_mouse_move(p, None, Modifiers::none());
+        v.simulate_mouse_down(p, MouseButton::Left, Modifiers::none());
+        v.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+        v.run_until_parked();
+        v.update(|w, cx| {
+            let chat = pane.read(cx);
+            assert_eq!(chat.workspace.composer.open_menu, ComposerMenu::None);
+            assert!(chat.composer_input.focus_handle(cx).is_focused(w));
+        });
+        press(cx, rig.main, "x");
+        pane.read_with(cx, |chat, cx| {
+            assert_eq!(chat.composer_input.read(cx).text(), "x")
+        });
+    }
+}

@@ -263,18 +263,14 @@ impl Slot {
 
     fn new(root: &Ws, owner: Owner, cx: &mut Context<Ws>) -> Self {
         let chat = cx.new(|cx| Ws::new_pane(root, owner.clone(), cx));
-        let mut confirming = false;
+        let mut overlays = 0;
         let _toasts = cx.observe(&chat, move |root, chat, cx| {
-            let open = chat
-                .read(cx)
-                .workspace
-                .transcript
-                .approval_ui
-                .confirm
-                .is_some();
-            if open != confirming {
-                confirming = open;
-                cx.notify();
+            let open = crate::focus_return::open_workspace_mask(chat.read(cx));
+            if open != overlays {
+                overlays = open;
+                if root.front_editor_id() == Some(chat.entity_id()) {
+                    cx.notify();
+                }
             }
             if chat.read(cx).shell.toasts.is_empty() {
                 return;
