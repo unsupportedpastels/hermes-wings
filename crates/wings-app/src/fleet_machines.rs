@@ -23,6 +23,7 @@ use wings_sidebar::model::{
 
 use super::{prepare_fleet_connection, select_fleet_agent};
 use crate::globals::ProtocolClientGlobal as Pcg;
+use crate::live_project::live_sidebar_hydrate::row_work::hydrate_arrived;
 use crate::live_rest::{
     SessionMutationError, patch_session_field, set_session_archived, toggle_pin_session,
 };
@@ -385,6 +386,7 @@ pub(crate) fn load_chats(ws: &mut WingsWorkspace, key: &str, force: bool, cx: &m
                 Ok(rows) => {
                     fleet.loaded_at.insert(key.clone(), Instant::now());
                     fleet.chats.insert(key.clone(), RemoteChats::Loaded(rows));
+                    hydrate_arrived(&mut ws.workspace, cx);
                     if decode_fleet_agent_target(&key)
                         .and_then(|(machine, _)| group(ws, machine))
                         .is_some_and(|g| g.agents.len() > 1)

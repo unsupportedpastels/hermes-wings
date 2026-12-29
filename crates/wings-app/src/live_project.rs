@@ -366,7 +366,6 @@ fn project_sidebar(
             );
             tabs::prune_agent_menu(client, live, &mut ws.sidebar);
             live_sidebar_hydrate::hydrate_live_sidebar(client, ws);
-            subagent_sidebar_sync::hydrate_agent_project_clusters(client, ws);
             ws.overview.avatar_override =
                 live_project_glue::overview_avatar_for_profile(ws, live, &active_profile);
             ws.overview.active_connection_id = Some(ws.connection_id.clone());

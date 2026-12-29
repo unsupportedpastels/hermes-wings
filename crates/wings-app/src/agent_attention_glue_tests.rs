@@ -302,7 +302,8 @@ fn the_chat_list_and_a_tab_show_it_also_while_subagents_work(cx: &mut TestAppCon
                     subagents: 20,
                     ..Default::default()
                 };
-                c.live_work_roster.insert("p1".into(), entry);
+                let roster = c.profile_rosters.entry("default".into()).or_default();
+                roster.entries.insert("p1".into(), entry);
                 let dots = build_dot_map(c);
                 let mut tab = Tab::new(9);
                 tab.chat.stored = "p1".into();

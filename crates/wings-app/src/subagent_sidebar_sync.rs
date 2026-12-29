@@ -1,6 +1,5 @@
 //! Owner-scoped REST session metadata hydration, project branch clustering,
 //! and hover-grace-delayed sidebar subagent popover wiring (`QA-12` Part 3).
-use super::live_sidebar_hydrate::{hydrate_row_status_label, subagent_count_map};
 use super::pinned::trim_opt;
 use crate::fixture_loader::LoadedWorkspace;
 use crate::fixture_parse::{format_relative_time, row_from_session};
@@ -320,26 +319,6 @@ pub(crate) fn visit_project_rows_mut(projects: &mut [Pr], mut f: impl FnMut(&mut
         }
     }
 }
-/// Hydrates delegating `status_label` on `ws.agents[*].projects[*].clusters`.
-pub(crate) fn hydrate_agent_project_clusters(client: &Client, ws: &mut LoadedWorkspace) {
-    if !ws
-        .agents
-        .iter()
-        .flat_map(|a| &a.projects)
-        .any(|p| !p.clusters.is_empty())
-    {
-        return;
-    }
-    let counts = subagent_count_map(client);
-    for a in &mut ws.agents {
-        for c in a.projects.iter_mut().flat_map(|p| &mut p.clusters) {
-            hydrate_row_status_label(&mut c.parent, &counts);
-            c.children
-                .iter_mut()
-                .for_each(|r| hydrate_row_status_label(r, &counts));
-        }
-    }
-}
 /// Looks up the display title for `sid` inside `projects[*].clusters`.
 pub(crate) fn find_project_cluster_title<'a>(projects: &'a [Pr], sid: &str) -> Option<&'a str> {
     let all = projects.iter().flat_map(|p| &p.clusters);
@@ -548,8 +527,11 @@ pub(crate) fn build_popover_state(
             .iter()
             .for_each(|a| push_unique(&mut aliases, a));
     }
+    let work = client.chat_subagents(profile, sid, "", &aliases);
+    // The map holds the active agent's chats only; another one can have a chat with the same id.
     let dot_state = aliases
         .iter()
+        .filter(|_| same_prof)
         .filter_map(|a| ws.session_dots.get(a).copied())
         .chain(row.map(Cr::effective_dot_state))
         .find(|d| is_popover_dot_state(*d))?;
@@ -564,15 +546,21 @@ pub(crate) fn build_popover_state(
         })
         .filter_map(|t| tasks_from_progress(&t.chat.subagents))
         .max_by_key(|(n, _)| *n);
-    let (active_count, tasks) =
-        from_tab.or_else(|| roster_or_extras(client, profile, same_prof, &aliases))?;
+    // The names come from the source the row's number comes from.
+    let from_roster = || roster_or_extras(client, profile, same_prof, &aliases);
+    let (_, tasks) = if work.from_tab {
+        from_tab.or_else(from_roster)
+    } else {
+        from_roster().or(from_tab)
+    }?;
     let anchor_y = sanitize_popover_px(hover.anchor_y);
     let state = SubagentPopoverState {
         session_id: sid.to_owned(),
         anchor_y,
         dot_state,
-        active_count,
+        active_count: work.count,
         tasks,
+        simple: ws.sidebar.fleet.simple,
     };
     should_show_subagent_popover(&state, true).then_some(state)
 }

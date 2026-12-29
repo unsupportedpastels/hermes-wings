@@ -343,7 +343,7 @@ fn start(
     if ws.live.chat_searches.answers_profiles == profiles
         && let Some(answer) = ws.live.chat_searches.recall(&query)
     {
-        return show(ws, place, &query, answer);
+        return show(ws, place, &query, answer, cx);
     }
     let Some(http) = http else {
         return;
@@ -360,10 +360,10 @@ fn start(
     let pending_order = run::dispatch_order(&profiles, &slots, &ws.workspace.active_profile);
     if pending_order.is_empty() {
         let answer = run::assemble(&slots, true);
-        return show(ws, place, &query, answer);
+        return show(ws, place, &query, answer, cx);
     }
     let initial = run::assemble(&slots, false);
-    show_with_pending(ws, place, &query, initial, true);
+    show_with_pending(ws, place, &query, initial, true, cx);
 
     let job = run::SearchJob {
         place,
@@ -381,8 +381,8 @@ fn start(
     search_box(ws, place).task = Some(task);
 }
 
-fn show(ws: &mut WingsWorkspace, place: Place, query: &str, answer: Answer) {
-    show_with_pending(ws, place, query, answer, false);
+fn show(ws: &mut WingsWorkspace, place: Place, query: &str, answer: Answer, cx: &App) {
+    show_with_pending(ws, place, query, answer, false, cx);
 }
 
 fn show_with_pending(
@@ -391,6 +391,7 @@ fn show_with_pending(
     query: &str,
     answer: Answer,
     pending: bool,
+    cx: &App,
 ) {
     search_box(ws, place).last_rows = (query.to_owned(), answer.rows.clone());
     match place {
@@ -409,6 +410,10 @@ fn show_with_pending(
             }
             let search = &mut ws.workspace.sidebar.chat_list.search;
             (search.pending, search.failed, search.rows) = (pending, answer.failed, rows);
+            crate::live_project::live_sidebar_hydrate::row_work::hydrate_arrived(
+                &mut ws.workspace,
+                cx,
+            );
         }
         Place::Palette => show_palette_chats(ws, query, Some(&answer)),
     }

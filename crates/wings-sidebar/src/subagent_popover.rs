@@ -85,7 +85,7 @@ pub struct SubagentPopoverTask {
 /// Pure-data state describing an open sidebar subagent details popover.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SubagentPopoverState {
-    /// Stored or live identifier of the anchored parent sidebar session row.
+    /// Chat of the anchored row.
     pub session_id: String,
     /// Vertical window coordinate used to align the popover beside the hovered row.
     pub anchor_y: Pixels,
@@ -95,6 +95,7 @@ pub struct SubagentPopoverState {
     pub active_count: usize,
     /// Ordered subagent tasks in the active delegation batch.
     pub tasks: Vec<SubagentPopoverTask>,
+    pub simple: bool,
 }
 
 /// Returns `true` when `dot_state` can host a subagent popover (`Working` or `Delegating`).
@@ -337,7 +338,6 @@ pub fn popover_anchor_point(anchor_y: Pixels, sidebar_right_px: f32) -> Point<Pi
 }
 
 /// Formats the localized popover header for `dot_state`, `active_count`, and `advanced` mode.
-///
 /// Mirrors `6ecdb1f5` `portal-subagent-popover.tsx:333-340`.
 pub fn format_popover_header(
     dot_state: SessionDotState,
@@ -665,7 +665,7 @@ pub fn build_subagent_popover_surface(
 ) -> Stateful<Div> {
     let waiting = popover.tasks.iter().any(|t| t.queued);
     let count = popover.active_count;
-    let working = || format_popover_header(popover.dot_state, count, true);
+    let working = || format_popover_header(popover.dot_state, count, !popover.simple);
     let heading = waiting.then(|| format_plural("statusStack.subagents", count));
     let heading = heading.flatten().unwrap_or_else(working);
     let header_glyph =

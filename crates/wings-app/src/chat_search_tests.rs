@@ -202,7 +202,7 @@ fn quartz_late_answer_does_not_steal_the_pin_cursor(cx: &mut gpui::TestAppContex
     with_agents(cx, |ws, w, cx| {
         pin_and_branch(ws);
         press(ws, "down", w, cx);
-        show(ws, Place::Sidebar, "quartz", answer(&["alpha", "beta"]));
+        show(ws, Place::Sidebar, "quartz", answer(&["alpha", "beta"]), cx);
         assert_eq!(
             ws.workspace.sidebar.search_results(),
             ["tip", "root", "tip"]
@@ -219,7 +219,7 @@ fn quartz_branch_opens_on_its_agent_even_when_the_pin_answer_is_first(
 ) {
     with_agents(cx, |ws, w, cx| {
         pin_and_branch(ws);
-        show(ws, Place::Sidebar, "quartz", answer(&["beta", "alpha"]));
+        show(ws, Place::Sidebar, "quartz", answer(&["beta", "alpha"]), cx);
         for key in ["down", "down", "down", "enter"] {
             press(ws, key, w, cx);
         }
@@ -231,7 +231,7 @@ fn quartz_branch_opens_on_its_agent_even_when_the_pin_answer_is_first(
 fn quartz_search_only_hits_mark_and_open_distinct_owners(cx: &mut gpui::TestAppContext) {
     with_agents(cx, |ws, w, cx| {
         ws.workspace.active_session_id = Some("tip".into());
-        show(ws, Place::Sidebar, "quartz", answer(&["alpha", "beta"]));
+        show(ws, Place::Sidebar, "quartz", answer(&["alpha", "beta"]), cx);
         let rows = &ws.workspace.sidebar.chat_list.search.rows;
         assert_eq!(
             rows.iter().map(|r| r.selected).collect::<Vec<_>>(),
@@ -251,7 +251,7 @@ fn quartz_cache_and_pending_replies_do_not_cross_connections(cx: &mut gpui::Test
         ws.live
             .chat_searches
             .remember("quartz".into(), &answer(&["beta"]));
-        show(ws, Place::Sidebar, "quartz", answer(&["beta"]));
+        show(ws, Place::Sidebar, "quartz", answer(&["beta"]), cx);
         assert!(ws.workspace.sidebar.move_search_cursor(true));
         let first = Arc::clone(&ws.live.chat_searches.sidebar.cancel);
         ws.workspace.connection_id = "away".into();
@@ -325,7 +325,7 @@ fn exercise(cx: &mut gpui::TestAppContext, profiles: &[&str], gesture: Gesture) 
             ws.workspace.sidebar.pinned[0].profile = Some("alpha".into());
         }
         if !profiles.is_empty() {
-            show(ws, Place::Sidebar, "quartz", answer(profiles));
+            show(ws, Place::Sidebar, "quartz", answer(profiles), cx);
         }
         if matches!(gesture, Gesture::Keys) {
             ws.workspace.sidebar.apply(SidebarAction::FocusSearch);

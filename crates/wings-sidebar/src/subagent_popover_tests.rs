@@ -58,6 +58,7 @@ fn sample_popover(dot_state: SessionDotState, active_count: usize) -> SubagentPo
             task("t-2", Some("child-2"), false, true),
             task("t-3", None, false, false),
         ],
+        simple: false,
     }
 }
 

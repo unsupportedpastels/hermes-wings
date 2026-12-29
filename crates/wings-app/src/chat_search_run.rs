@@ -383,7 +383,7 @@ pub(crate) fn spawn_search(job: SearchJob, cx: &mut Context<WingsWorkspace>) -> 
                             .chat_searches
                             .remember_for(query.clone(), &profiles, &answer);
                     }
-                    show_with_pending(ws, place, &query, answer, !done);
+                    show_with_pending(ws, place, &query, answer, !done, cx);
                     notify_place(ws, place, cx);
                     true
                 })
@@ -403,7 +403,7 @@ pub(crate) fn spawn_search(job: SearchJob, cx: &mut Context<WingsWorkspace>) -> 
                     }
                 }
                 let answer = assemble(&slots, true);
-                show_with_pending(ws, place, &query, answer, false);
+                show_with_pending(ws, place, &query, answer, false, cx);
                 notify_place(ws, place, cx);
             });
         }

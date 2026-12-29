@@ -10,9 +10,11 @@ use wings_protocol::sidebar_model::{PortalProject, SessionDotState};
 use wings_shell::model::ShellState;
 use wings_sidebar::model::{ChatRowModel, SidebarState, encode_fleet_agent_target};
 
+use super::live_sidebar_hydrate::row_work::{
+    STATUS_DELEGATING_ADVANCED_KEY, format_delegating_label, running_label,
+};
 use super::live_sidebar_hydrate::{
-    STATUS_DELEGATING_ADVANCED_KEY, build_dot_map, format_delegating_label, hydrate_hidden_agents,
-    hydrate_pinned_agent_labels, hydrate_row_status_labels, subagent_count_map,
+    build_dot_map, hydrate_hidden_agents, hydrate_pinned_agent_labels,
 };
 use super::project_client;
 use crate::fixture_loader::LoadedWorkspace;
@@ -33,88 +35,38 @@ fn make_session(id: &str, title: &str, busy: bool) -> Session {
 #[test]
 fn format_delegating_label_uses_i18n_key_and_pluralizes() {
     assert!(function_signature(STATUS_DELEGATING_ADVANCED_KEY).is_some());
-    assert_eq!(format_delegating_label(1), "1 subagent");
-    assert_eq!(format_delegating_label(3), "3 subagents");
-    assert_eq!(format_delegating_label(12), "12 subagents");
+    assert_eq!(format_delegating_label(1, false), "1 subagent");
+    assert_eq!(format_delegating_label(3, false), "3 subagents");
+    assert_eq!(format_delegating_label(12, false), "12 subagents");
+    assert_eq!(format_delegating_label(1, true), "1 running");
+    assert_eq!(format_delegating_label(12, true), "12 running");
 }
 
 #[test]
-fn hydrate_row_status_labels_handles_all_states_and_lineage() {
-    let mut counts = HashMap::new();
-    counts.insert("s-one".into(), 1);
-    counts.insert("s-three".into(), 3);
-    counts.insert("root-lin".into(), 4);
-    counts.insert("s-work".into(), 2);
-
-    let mut rows = vec![
-        ChatRowModel {
-            id: "s-one".into(),
-            dot_state: SessionDotState::Delegating,
+fn live_subagents_speak_over_every_running_state_and_no_other() {
+    use SessionDotState as Dot;
+    let says = |dot_state, count, simple| {
+        let mut row = ChatRowModel {
+            dot_state,
+            is_background_job: dot_state == Dot::Background,
             ..ChatRowModel::default()
-        },
-        ChatRowModel {
-            id: "s-three".into(),
-            dot_state: SessionDotState::Delegating,
-            ..ChatRowModel::default()
-        },
-        ChatRowModel {
-            id: "s-zero".into(),
-            dot_state: SessionDotState::Delegating,
-            ..ChatRowModel::default()
-        },
-        ChatRowModel {
-            id: "s-child".into(),
-            dot_state: SessionDotState::Delegating,
-            lineage_root_id: Some("root-lin".into()),
-            ..ChatRowModel::default()
-        },
-        ChatRowModel {
-            id: "s-work".into(),
-            dot_state: SessionDotState::Working,
-            status_label: Some("stale".into()),
-            ..ChatRowModel::default()
-        },
-        ChatRowModel {
-            id: "s-bg".into(),
-            dot_state: SessionDotState::Background,
-            is_background_job: true,
-            ..ChatRowModel::default()
-        },
-        ChatRowModel {
-            id: "s-need".into(),
-            dot_state: SessionDotState::NeedsInput,
-            ..ChatRowModel::default()
-        },
-        ChatRowModel {
-            id: "s-idle".into(),
-            dot_state: SessionDotState::Idle,
-            status_label: Some("stale".into()),
-            ..ChatRowModel::default()
-        },
-    ];
-    hydrate_row_status_labels(&mut rows, &counts);
-    assert_eq!(rows[0].effective_status_label(), Some("1 subagent"));
-    assert_eq!(rows[1].effective_status_label(), Some("3 subagents"));
-    assert_eq!(
-        rows[2].effective_status_label(),
-        Some(strings::SIDEBAR_ROW_STATUS_WORKING)
-    );
-    assert_eq!(rows[3].effective_status_label(), Some("4 subagents"));
-    assert_eq!(rows[4].status_label, None);
-    assert_eq!(
-        rows[4].effective_status_label(),
-        Some(strings::SIDEBAR_ROW_STATUS_WORKING)
-    );
-    assert_eq!(
-        rows[5].effective_status_label(),
-        Some(strings::SIDEBAR_ROW_STATUS_WORKING)
-    );
-    assert_eq!(
-        rows[6].effective_status_label(),
-        Some(strings::SIDEBAR_ROW_STATUS_NEEDS_INPUT)
-    );
-    assert_eq!(rows[7].status_label, None);
-    assert_eq!(rows[7].effective_status_label(), None);
+        };
+        row.status_label = running_label(row.effective_dot_state(), count, simple);
+        row.effective_status_label().map(str::to_owned)
+    };
+    let some = |text: &str| Some(text.to_owned());
+    for state in [Dot::Working, Dot::Stalled, Dot::Delegating, Dot::Background] {
+        assert_eq!(says(state, 8, false), some("8 subagents"), "{state:?}");
+        assert_eq!(says(state, 1, false), some("1 subagent"), "{state:?}");
+        assert_eq!(says(state, 8, true), some("8 running"), "{state:?}");
+        let working = some(strings::SIDEBAR_ROW_STATUS_WORKING);
+        assert_eq!(says(state, 0, false), working, "{state:?}");
+    }
+    let asks = some(strings::SIDEBAR_ROW_STATUS_NEEDS_INPUT);
+    assert_eq!(says(Dot::NeedsInput, 8, false), asks);
+    for state in [Dot::Idle, Dot::Unread, Dot::Draft] {
+        assert_eq!(says(state, 8, false), None, "{state:?}");
+    }
 }
 
 #[test]
@@ -229,9 +181,9 @@ fn project_client_hydrates_pinned_labels_subagent_counts_and_unread() {
         }],
     );
 
-    let counts = subagent_count_map(&client);
-    assert_eq!(counts.get("chat-deleg"), Some(&3));
-    assert_eq!(counts.get("proj-deleg"), Some(&1));
+    let count = |id| client.chat_subagents("default", id, "", &[]).count;
+    assert_eq!(count("chat-deleg"), 3);
+    assert_eq!(count("proj-deleg"), 1);
     let dots = build_dot_map(&client);
     assert_eq!(dots.get("chat-need"), Some(&SessionDotState::NeedsInput));
     assert_eq!(dots.get("chat-tab-unread"), Some(&SessionDotState::Unread));

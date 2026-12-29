@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use wings_i18n::generated::{format_plural, strings};
 use wings_protocol::core::Client;
 use wings_protocol::core::status_stack::BackgroundState;
 use wings_protocol::core::unread_owner::{
@@ -19,9 +18,10 @@ use wings_sidebar::model::{ChatRowModel, SidebarState};
 use crate::fixture_loader::LoadedWorkspace;
 use crate::prefs;
 
-/// `wings-i18n` function key mirroring `6ecdb1f5:apps/desktop/src/i18n/en.ts:3527`
-/// (`statusDelegatingAdvanced: count => "${count} ${count === 1 ? 'subagent' : 'subagents'}"`).
-pub(crate) const STATUS_DELEGATING_ADVANCED_KEY: &str = "sidebar.row.statusDelegatingAdvanced";
+#[path = "row_work.rs"]
+pub(crate) mod row_work;
+use row_work::RowWork;
+
 const DEFAULT_AGENT_LABEL: &str = "Hermes";
 
 #[cfg(unix)]
@@ -69,6 +69,26 @@ fn busy_dot(client: &Client, id: &str) -> SessionDotState {
     }
 }
 
+/// The listed chat of the active agent that `id` is a part of, or `id` itself.
+fn listed_id<'a>(client: &'a Client, id: &'a str) -> &'a str {
+    if client.session_extras.contains_key(id) {
+        return id;
+    }
+    let mut all = client.session_extras.iter();
+    all.find(|(_, e)| e.durable_id == id || e.lineage_ids.iter().any(|l| l == id))
+        .map_or(id, |(row, _)| row)
+}
+
+/// Live subagents of chat `id` of the active agent.
+fn live_count(client: &Client, id: &str) -> usize {
+    let extras = client.session_extras.get(id);
+    let (root, lineage) = extras.map_or(("", &[][..]), |e| {
+        (e.durable_id.as_str(), e.lineage_ids.as_slice())
+    });
+    let profile = normalize_profile(client.profile());
+    client.chat_subagents(profile, id, root, lineage).count
+}
+
 /// Builds the live `session_id -> SessionDotState` map scoped to the active profile.
 pub(crate) fn build_dot_map(client: &Client) -> HashMap<String, SessionDotState> {
     let active_prof = normalize_profile(client.profile());
@@ -78,7 +98,7 @@ pub(crate) fn build_dot_map(client: &Client) -> HashMap<String, SessionDotState>
         if session.busy || client.waits_elsewhere(&session.id) {
             dots.insert(session.id.clone(), busy_dot(client, &session.id));
         } else if let Some(extras) = client.session_extras.get(&session.id) {
-            if extras.delegating > 0 {
+            if extras.delegating > 0 && live_count(client, &session.id) > 0 {
                 dots.insert(session.id.clone(), SessionDotState::Delegating);
             } else if extras.background {
                 dots.insert(session.id.clone(), SessionDotState::Background);
@@ -92,9 +112,13 @@ pub(crate) fn build_dot_map(client: &Client) -> HashMap<String, SessionDotState>
             .into_iter()
             .flat_map(|r| &r.entries),
     ) {
-        if entry.subagents > 0 {
-            dots.entry(id.clone())
-                .or_insert(SessionDotState::Delegating);
+        // Work is filed under the segment that started it, the row under the newest one.
+        let row = listed_id(client, id);
+        if entry.subagents > 0 && live_count(client, row) > 0 {
+            for id in [id.as_str(), row] {
+                dots.entry(id.to_owned())
+                    .or_insert(SessionDotState::Delegating);
+            }
         } else if entry.background > 0 {
             dots.entry(id.clone())
                 .or_insert(SessionDotState::Background);
@@ -109,6 +133,10 @@ pub(crate) fn build_dot_map(client: &Client) -> HashMap<String, SessionDotState>
                 dots.insert(id.to_owned(), SessionDotState::NeedsInput);
             } else if tab.chat.busy {
                 dots.insert(id.to_owned(), SessionDotState::Working);
+            } else if matches!(dots.get(id), None | Some(SessionDotState::Background))
+                && client.tab_subagents(tab).count > 0
+            {
+                dots.insert(id.to_owned(), SessionDotState::Delegating);
             } else if tab.unread && !is_selected_tab_owner(client, &tab.profile, id) {
                 dots.entry(id.to_owned()).or_insert(SessionDotState::Unread);
             }
@@ -320,87 +348,6 @@ pub(super) fn build_unread_guards(
     client.owner_unread_guards(connection_id, now_ms)
 }
 
-/// Collects the maximum live subagent count per stored session ID across `session_extras`,
-/// `live_work_roster`, and `profile_rosters`.
-pub(crate) fn subagent_count_map(client: &Client) -> HashMap<String, usize> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for (id, extras) in &client.session_extras {
-        let live = extras
-            .delegating
-            .max(extras.subagents.iter().filter(|s| s.running).count());
-        if live > 0 {
-            let slot = counts.entry(id.clone()).or_default();
-            *slot = (*slot).max(live);
-        }
-    }
-    for (id, entry) in client
-        .live_work_roster
-        .iter()
-        .chain(client.profile_rosters.values().flat_map(|r| &r.entries))
-    {
-        let live = entry
-            .subagents
-            .max(entry.tasks.iter().filter(|t| t.status.is_live()).count());
-        if live > 0 {
-            let slot = counts.entry(id.clone()).or_default();
-            *slot = (*slot).max(live);
-        }
-    }
-    counts
-}
-
-/// Formats the delegating row status label for `count` active subagents.
-///
-/// Uses `wings_i18n::generated::format_plural` for [`STATUS_DELEGATING_ADVANCED_KEY`],
-/// falling back to `strings::PROMPT_NOTICES_DESKTOP_COMMANDS_SUBAGENT_FALLBACK` if absent.
-pub(crate) fn format_delegating_label(count: usize) -> String {
-    format_plural(STATUS_DELEGATING_ADVANCED_KEY, count).unwrap_or_else(|| {
-        let singular = strings::PROMPT_NOTICES_DESKTOP_COMMANDS_SUBAGENT_FALLBACK;
-        if count == 1 {
-            format!("{count} {singular}")
-        } else {
-            format!("{count} {singular}s")
-        }
-    })
-}
-
-fn row_subagent_count(row: &ChatRowModel, counts: &HashMap<String, usize>) -> usize {
-    let mut best = counts.get(&row.id).copied().unwrap_or(0);
-    if let Some(root) = row.lineage_root_id.as_deref() {
-        best = best.max(counts.get(root).copied().unwrap_or(0));
-    }
-    for alias in &row.lineage_ids {
-        best = best.max(counts.get(alias).copied().unwrap_or(0));
-    }
-    best
-}
-
-/// Updates `row.status_label` for delegating rows (or clears stale labels on other states).
-pub(crate) fn hydrate_row_status_label(row: &mut ChatRowModel, counts: &HashMap<String, usize>) {
-    let effective = row.effective_dot_state();
-    row.status_label = if matches!(effective, SessionDotState::Delegating) && !row.is_background_job
-    {
-        let count = row_subagent_count(row, counts);
-        if count > 0 {
-            Some(format_delegating_label(count))
-        } else {
-            Some(strings::SIDEBAR_ROW_STATUS_WORKING.to_owned())
-        }
-    } else {
-        None
-    };
-}
-
-/// Populates `row.status_label` across a slice of sidebar rows.
-pub(crate) fn hydrate_row_status_labels(
-    rows: &mut [ChatRowModel],
-    counts: &HashMap<String, usize>,
-) {
-    for row in rows {
-        hydrate_row_status_label(row, counts);
-    }
-}
-
 /// Populates `row.agent_label` on pinned rows from `display_names` keyed by profile slug,
 /// falling back to `fallback_profile` (mapping `"default"` to `"Hermes"`).
 pub(crate) fn hydrate_pinned_agent_labels(
@@ -488,27 +435,31 @@ pub(crate) fn load_hidden_agents_cached_at(path: PathBuf) -> Option<Vec<String>>
     value
 }
 
-/// Hydrates pinned `agent_label`, delegating subagent `status_label`, and persisted
+/// Hydrates pinned `agent_label`, each row's `status_label`, and persisted
 /// `hidden_agents` on `ws` from `client` and `wings-prefs.json`.
 pub(crate) fn hydrate_live_sidebar(client: &Client, ws: &mut LoadedWorkspace) {
-    let counts = subagent_count_map(client);
+    let simple = ws.sidebar.fleet.simple;
+    let work = RowWork::new(client, &ws.connection_id, &ws.active_profile, simple);
     let labels: HashMap<String, String> = ws
         .agents
         .iter()
         .map(|a| (a.card.profile.clone(), a.card.display_name.clone()))
         .collect();
     hydrate_pinned_agent_labels(&mut ws.sidebar.pinned, &labels, &ws.active_profile);
-    ws.sidebar
-        .visit_all_rows_mut(|row| hydrate_row_status_label(row, &counts));
+    ws.sidebar.visit_all_rows_mut(|row| work.hydrate(row));
+    work.hydrate_kept(&mut ws.sidebar);
     for agent in &mut ws.agents {
         hydrate_pinned_agent_labels(&mut agent.pinned, &labels, &agent.card.profile);
-        hydrate_row_status_labels(&mut agent.pinned, &counts);
+        agent.pinned.iter_mut().for_each(|row| work.hydrate(row));
         for project in &mut agent.projects {
-            hydrate_row_status_labels(&mut project.sessions, &counts);
+            project.each_chat(|row| work.hydrate(row));
         }
         for cluster in &mut agent.clusters {
-            hydrate_row_status_label(&mut cluster.parent, &counts);
-            hydrate_row_status_labels(&mut cluster.children, &counts);
+            work.hydrate(&mut cluster.parent);
+            cluster
+                .children
+                .iter_mut()
+                .for_each(|row| work.hydrate(row));
         }
     }
     hydrate_hidden_agents(&mut ws.sidebar, load_hidden_agents_cached());

@@ -381,7 +381,7 @@ pub(crate) fn sidebar_key(input: &SidebarKeyInput<'_>) -> Digest {
         hash_live_work(eh, e);
     });
     h.unordered(&c.profile_rosters, |eh, (p, pr)| {
-        eh.feed(p);
+        feed!(eh; p, pr.answered());
         eh.unordered(&pr.entries, |ih, (id, e)| {
             ih.feed(id);
             hash_live_work(ih, e);
@@ -416,6 +416,7 @@ pub(crate) fn sidebar_key(input: &SidebarKeyInput<'_>) -> Digest {
     h.feed(&c.tabs.len());
     for (i, t) in c.tabs.iter().enumerate() {
         hash_tab(&mut h, t, i == c.selected);
+        h.feed(&c.tab_subagents(t));
     }
     c.signals().iter().for_each(|(p, s)| feed!(h; p, s));
     h.unordered(c.machines(), |eh, (id, said)| feed!(eh; id, said));
