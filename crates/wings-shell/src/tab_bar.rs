@@ -454,6 +454,56 @@ pub(crate) fn render_tab_bar_beside(
     theme: &Theme,
     on_action: &ShellActionHandler,
 ) -> Div {
+    render_chat_group(state, right_pane_open, theme, on_action, None)
+}
+
+/// The first and last zones carry the window controls; every zone has an
+/// independent close button that stacks its tabs, not a tab-close action.
+pub type CloseGroup = Rc<dyn Fn(&mut Window, &mut App)>;
+
+pub struct GroupChrome {
+    pub leading: bool,
+    pub trailing: bool,
+    pub close: CloseGroup,
+}
+
+pub fn render_chat_group(
+    state: &ShellState,
+    right_pane_open: bool,
+    theme: &Theme,
+    on_action: &ShellActionHandler,
+    group: Option<GroupChrome>,
+) -> Div {
+    let leading = group.as_ref().is_none_or(|g| g.leading);
+    let trailing = group.as_ref().is_none_or(|g| g.trailing);
+    let close = group.map(|group| {
+        let background = theme.chrome_hover();
+        let fg = theme.text_secondary();
+        let label = strings::ZONES_CLOSE_PANE;
+        let button = div()
+            .id("close-chat-group")
+            .debug_selector(move || {
+                if leading {
+                    "close-leading-chat-group".to_owned()
+                } else {
+                    "close-chat-group".to_owned()
+                }
+            })
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .size(px(CHROME_TOGGLE_SIZE))
+            .rounded(px(radius::PORTAL_RADIUS_CONTROL))
+            .hover(move |s| s.bg(background))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                (group.close)(window, cx);
+            })
+            .child(icon(Icon::Close, 14., fg));
+        crate::status_chip::reachable(button, label, Some(label.into()), theme)
+    });
     use {ChromeToggleState as CS, Icon as I, ShellAction as SA};
     let (sb_ic, sb_st) = if state.shows(Side::Left) {
         (I::SidebarLeft, CS::Expanded)
@@ -508,8 +558,14 @@ pub(crate) fn render_tab_bar_beside(
         on_action,
     );
     let menu = crate::narrow::compact_menu_button(state, theme, on_action);
-    let t_sb = menu.is_none().then_some(t_sb);
-    let tools = tools.children(t_sb).child(t_ov).child(t_mo);
+    let t_sb = (trailing && menu.is_none()).then_some(t_sb);
+    let menu = menu.filter(|_| leading);
+    let p_tools = p_tools.filter(|_| trailing);
+    let tools = tools
+        .children(close)
+        .children(t_sb)
+        .children(trailing.then_some(t_ov))
+        .children(trailing.then_some(t_mo));
     let hidden = state.tabs.len().saturating_sub(state.max_visible_tabs);
     let list_open = state.tab_menu_open && state.tab_list.is_some();
     let ov = (hidden > 0).then(|| {
@@ -526,7 +582,7 @@ pub(crate) fn render_tab_bar_beside(
     let mut bar = div().debug_selector(|| "portal-tab-bar".to_string());
     bar = bar.relative().flex_none().w_full();
     bar = bar.h(px(TAB_BAR_HEIGHT)).px(px(TAB_BAR_PADDING_X));
-    if state.window_controls && !right_pane_open {
+    if trailing && state.window_controls && !right_pane_open {
         bar = bar.pr(px(TAB_BAR_PADDING_X + WINDOW_CONTROLS_WIDTH));
     }
     bar = bar.flex().items_center().gap(px(4.0));

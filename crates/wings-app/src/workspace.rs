@@ -714,7 +714,16 @@ impl Render for WingsWorkspace {
                 if self.shell.status_bar_shown() {
                     sf = sf.status_bar(cached_panes::status_bar(self, window, cx));
                 }
-                sf.build(&self.shell, center, &theme, &sh)
+                if self.live.splits.as_ref().is_some_and(|l| l.host.is_some())
+                    && !gc::has_active_room(self)
+                    && !self.show_connect()
+                {
+                    let mut shell = self.shell.clone();
+                    shell.show_tab_bar = false;
+                    sf.build(&shell, center, &theme, &sh)
+                } else {
+                    sf.build(&self.shell, center, &theme, &sh)
+                }
             } else {
                 let dest = self.shell.active_nav;
                 let secondary = self

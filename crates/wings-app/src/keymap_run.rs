@@ -596,6 +596,14 @@ fn select_tab(
     if let Some(found) = panel_keys::select_nth(ws, number, window, cx) {
         return if found { Ran } else { Declined };
     }
+    use crate::workspace::chat_host::groups;
+    if let Some(target) = groups::target(ws, groups::Key::Number(number), window) {
+        let Some(id) = target else {
+            return Declined;
+        };
+        ws.handle_shell_action(ShellAction::SelectTab(id), window, cx);
+        return Ran;
+    }
     let tabs = ws.shell.visual_tabs();
     if tabs.len() < 2 {
         return Declined;
@@ -618,6 +626,17 @@ fn step_tab(ws: &mut WingsWorkspace, step: isize, window: &mut Window, cx: &mut 
         switcher::step(ws, step, window, cx);
     } else if panel_keys::step(ws, step, window, cx) {
         // The panel under the pointer moved to another of its tabs.
+    } else if let Some(target) = crate::workspace::chat_host::groups::target(
+        ws,
+        crate::workspace::chat_host::groups::Key::Cycle(step > 0),
+        window,
+    ) {
+        if let Some(id) = target {
+            ws.handle_shell_action(ShellAction::SelectTab(id), window, cx);
+        } else {
+            switcher::step(ws, step, window, cx);
+            return ws.switcher.is_active();
+        }
     } else if ws.shell.visual_tabs().len() < 2 {
         switcher::step(ws, step, window, cx);
         return ws.switcher.is_active();
@@ -629,6 +648,15 @@ fn step_tab(ws: &mut WingsWorkspace, step: isize, window: &mut Window, cx: &mut 
 
 fn close_tab(ws: &mut WingsWorkspace, window: &mut Window, cx: &mut Cx<'_>) {
     if ws.shell.active_nav.is_native() && panel_keys::close_front(ws, window, cx) {
+        return;
+    }
+    use crate::workspace::chat_host::groups;
+    if ws.shell.active_nav.is_native()
+        && let Some(target) = groups::target(ws, groups::Key::Close, window)
+    {
+        if let Some(id) = target {
+            ws.handle_shell_action(ShellAction::CloseTab(id), window, cx);
+        }
         return;
     }
     if ws.shell.active_nav.is_native()

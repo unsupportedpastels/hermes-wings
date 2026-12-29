@@ -1,4 +1,42 @@
 use super::*;
+
+#[gpui::test]
+fn group_cycle_and_close_keep_the_other_chats(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, VisualTestContext};
+    let first = divided(saved(&["a", "b", "c"], 2, &[]), Edge::Right);
+    let mut rig = launch(cx, "split-groups", vec![first], true);
+    assert_eq!(asked(&mut rig), ["c"]);
+    rig.main
+        .update(cx, |ws, w, cx| {
+            ws.live.splits.as_mut().unwrap().host = Some(Default::default());
+            w.focus(&ws.focus, cx);
+            cx.notify();
+        })
+        .unwrap();
+    sync(cx, rig.main);
+    assert_eq!(asked(&mut rig), ["a"]);
+    press(cx, rig.main, "ctrl-tab");
+    assert_eq!(strip(cx, rig.main), ["a", "*b", "c"]);
+    assert_eq!(asked(&mut rig), ["b"]);
+    let mut vcx = VisualTestContext::from_window(rig.main.into(), cx);
+    let at = vcx
+        .debug_bounds("close-chat-group")
+        .expect("close the right pane")
+        .center();
+    vcx.simulate_mouse_move(at, None, Modifiers::none());
+    vcx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(strip(cx, rig.main), ["*a", "b", "c"]);
+    assert!(vcx.debug_bounds("close-chat-group").is_none());
+    let file = cx.update(saved_now);
+    let saved = &file[GATEWAY][0];
+    assert!(saved.splits.is_none());
+    assert_eq!(saved.tabs.len(), 3);
+    assert_eq!(saved.front, Some(0));
+    assert!(asked(&mut rig).is_empty());
+}
+
 use crate::tabs_file::split_id;
 use wings_shell::split_layout::{Edge, Place, SplitLayout};
 #[gpui::test]

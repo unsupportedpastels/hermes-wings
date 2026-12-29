@@ -1,0 +1,164 @@
+//! The header of one stack. A pane close keeps every chat, unlike a tab close.
+use super::{Owner, Ws};
+use crate::window_tabs;
+use gpui::{App, Context, Div, Window};
+use std::rc::Rc;
+use wings_shell::model::{ShellAction, ShellActionHandler};
+use wings_shell::split_layout::{Pane, PaneId, SplitLayout};
+use wings_shell::tab_bar::{GroupChrome, render_chat_group};
+
+fn current(ws: &Ws, epoch: u64, pane: PaneId, owner: &Owner, cx: &App) -> bool {
+    if !ws.shell.active_nav.is_native() || !owner.current(ws.live.connection_generation, cx) {
+        return false;
+    }
+    let Some(layout) = &ws.live.splits else {
+        return false;
+    };
+    let tree = &layout.tree;
+    let active = tree.pane(pane).and_then(|p| tree.chat_of(p.active()));
+    layout.host.is_some()
+        && tree.epoch() == epoch
+        && active.and_then(|id| id.parse().ok()) == Some(owner.view)
+}
+
+fn close(ws: &mut Ws, pane: PaneId, window: &mut Window, cx: &mut Context<Ws>) {
+    let Some(layout) = &mut ws.live.splits else {
+        return;
+    };
+    let mut next = layout.tree.clone();
+    if !next.close_pane(pane) {
+        return;
+    }
+    let view = next
+        .chat_of(next.focused_tab())
+        .and_then(|id| id.parse::<u64>().ok());
+    let Some((id, _)) = ws.live.tab_view_ids.iter().find(|(_, v)| Some(**v) == view) else {
+        return;
+    };
+    let id = id.clone();
+    layout.tree = next;
+    ws.handle_shell_action(ShellAction::SelectTab(id), window, cx);
+    if ws.live.splits.as_ref().is_some_and(|l| !l.tree.is_split()) {
+        ws.live.splits = None;
+    }
+    window_tabs::keep(ws, window, cx);
+    cx.notify();
+}
+
+pub(super) fn header(
+    ws: &Ws,
+    tree: &SplitLayout,
+    pane: &Pane,
+    owner: &Owner,
+    cx: &Context<Ws>,
+) -> Option<Div> {
+    let (leading, trailing) = tree.corners();
+    let id = pane.id();
+    let epoch = tree.epoch();
+    let mut state = ws.shell.clone();
+    state.tabs = pane
+        .tabs()
+        .iter()
+        .map(|tab| {
+            let view = tree.chat_of(tab)?.parse::<u64>().ok()?;
+            let mut item = ws
+                .shell
+                .tabs
+                .iter()
+                .find(|t| ws.live.tab_view_ids.get(&t.id) == Some(&view))?
+                .clone();
+            item.active = pane.active() == tab;
+            Some(item)
+        })
+        .collect::<Option<_>>()?;
+    let weak = cx.weak_entity();
+    let old = owner.clone();
+    let close = Rc::new(move |window: &mut Window, cx: &mut App| {
+        let _ = weak.update(cx, |ws, cx| {
+            if current(ws, epoch, id, &old, cx) {
+                close(ws, id, window, cx);
+            }
+        });
+    });
+    let info = GroupChrome {
+        leading: id == leading,
+        trailing: id == trailing,
+        close,
+    };
+    let weak = cx.weak_entity();
+    let old = owner.clone();
+    let expected: Vec<_> = state
+        .tabs
+        .iter()
+        .map(|t| (t.id.clone(), ws.live.tab_view_ids[&t.id]))
+        .collect();
+    let on_action: ShellActionHandler = Rc::new(move |action, window, cx| {
+        let _ = weak.update(cx, |ws, cx| {
+            if current(ws, epoch, id, &old, cx)
+                && expected
+                    .iter()
+                    .all(|(key, v)| ws.live.tab_view_ids.get(key) == Some(v))
+            {
+                ws.handle_shell_action(action, window, cx);
+            }
+        });
+    });
+    let right = ws.shell.shows(wings_shell::narrow::Side::Right);
+    Some(render_chat_group(
+        &state,
+        right,
+        &ws.theme,
+        &on_action,
+        Some(info),
+    ))
+}
+
+/// A key first tries the strip under the pointer, then the selected one and
+/// finally the strip holding the main tab. One-tab strips cannot cycle.
+pub(crate) enum Key {
+    Number(usize),
+    Cycle(bool),
+    Close,
+}
+
+pub(crate) fn target(ws: &Ws, key: Key, window: &Window) -> Option<Option<String>> {
+    use wings_shell::split_layout::Area;
+    use wings_ui::scale::design;
+    let layout = ws.live.splits.as_ref()?;
+    let host = layout.host.as_ref()?;
+    let mut tree = layout.tree.clone();
+    let at = window.mouse_position();
+    let hover = host.area.get().filter(|b| b.contains(&at)).and_then(|b| {
+        let area = Area::new(
+            0.,
+            0.,
+            design(b.size.width).into(),
+            design(b.size.height).into(),
+        );
+        let x = f64::from(design(at.x - b.left()));
+        let y = f64::from(design(at.y - b.top()));
+        tree.arrange(area, design(window.viewport_size().width).into())
+            .panes
+            .into_iter()
+            .find(|(_, r)| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+            .map(|(p, _)| p)
+    });
+    let target = match key {
+        Key::Number(n) => tree.select_nth(hover, n),
+        Key::Cycle(forward) => tree.cycle(hover, forward),
+        Key::Close => tree
+            .pane(hover.unwrap_or_else(|| tree.focused_pane()))
+            .map(|p| p.active().clone()),
+    };
+    let view = target
+        .as_ref()
+        .and_then(|t| tree.chat_of(t))
+        .and_then(|s| s.parse::<u64>().ok());
+    Some(
+        ws.live
+            .tab_view_ids
+            .iter()
+            .find(|(_, v)| Some(**v) == view)
+            .map(|(id, _)| id.clone()),
+    )
+}

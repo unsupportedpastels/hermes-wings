@@ -11,6 +11,8 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, StyleRefinement, Styled, Window, div,
 };
 use std::collections::HashMap;
+#[path = "chat_groups.rs"]
+pub(crate) mod groups;
 use std::rc::Rc;
 use wings_protocol::core::{Client, Phase, Tab};
 use wings_shell::model::{ShellAction, action_handler};
@@ -55,7 +57,7 @@ impl Owner {
 pub(crate) struct Host {
     area: SplitArea,
     slots: HashMap<u64, Slot>,
-    focus: Option<FocusHandle>,
+    focus: std::cell::OnceCell<FocusHandle>,
 }
 struct Slot {
     chat: Entity<Ws>,
@@ -201,10 +203,10 @@ pub(crate) fn sync(ws: &mut Ws, cx: &mut Context<Ws>) {
 }
 
 pub(super) fn render(ws: &mut Ws, cx: &mut Context<Ws>) -> Option<AnyElement> {
-    let layout = ws.live.splits.as_mut()?;
-    let host = layout.host.as_mut()?;
+    let layout = ws.live.splits.as_ref()?;
+    let host = layout.host.as_ref()?;
     let tree = &layout.tree;
-    let scope = host.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+    let scope = host.focus.get_or_init(|| cx.focus_handle()).clone();
     let weak = cx.weak_entity();
     let resize: SeamHandler = Rc::new(move |drag, w, cx| {
         let _ = weak.update(cx, |ws, cx| {
@@ -220,6 +222,7 @@ pub(super) fn render(ws: &mut Ws, cx: &mut Context<Ws>) -> Option<AnyElement> {
     for pane in tree.panes() {
         let view = tree.chat_of(pane.active())?.parse::<u64>().ok()?;
         let slot = host.slots.get(&view)?;
+        let bar = groups::header(ws, tree, pane, &slot.owner, cx)?;
         let owner = slot.owner.clone();
         let child = slot
             .chat
@@ -240,7 +243,15 @@ pub(super) fn render(ws: &mut Ws, cx: &mut Context<Ws>) -> Option<AnyElement> {
                 }
             }))
             .child(child);
-        bodies.insert(pane.id(), body.into_any_element());
+        let group = div().size_full().flex().flex_col().child(bar).child(
+            div()
+                .w_full()
+                .min_h_0()
+                .flex_1()
+                .overflow_hidden()
+                .child(body),
+        );
+        bodies.insert(pane.id(), group.into_any_element());
     }
     let root = ws.focus.clone();
     let focus = SplitFocus::new(&scope, move |w, cx| w.focus(&root, cx));
