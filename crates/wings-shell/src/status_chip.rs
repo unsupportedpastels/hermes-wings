@@ -71,7 +71,9 @@ pub(crate) fn opens_menu(
             || event.position(),
             |b| match kind {
                 ChipMenuKind::Workspace => b.origin,
-                ChipMenuKind::Approval | ChipMenuKind::Resources => b.top_right(),
+                ChipMenuKind::Approval | ChipMenuKind::Resources | ChipMenuKind::PromptCache => {
+                    b.top_right()
+                }
             },
         );
         let at = (design(at.x), design(at.y));
@@ -127,8 +129,7 @@ pub(crate) fn slot_tip(slot: StatusItemSlot, model: &StatusBarModel) -> Option<S
     Some(text)
 }
 
-/// What a cold cache costs, then the chat's last miss. The route's own "open for the last miss"
-/// title is left out: this chip opens nothing.
+/// What a cold cache costs, then the chat's last miss. The panel adds the full breakdown.
 fn prompt_cache_tip(model: &StatusBarModel) -> Option<String> {
     let miss = model.cache_miss.as_deref();
     let cold = !model.cache_live && (miss.is_none() || prompt_cache_glyph(model).is_some());
@@ -143,29 +144,15 @@ fn prompt_cache_tip(model: &StatusBarModel) -> Option<String> {
 /// The last miss with its probable cause, and how many there were
 /// (`prompt-cache-statusbar.tsx` `PromptCacheMissPanel`).
 fn miss_lines(miss: &CacheMiss) -> Vec<String> {
-    let named = |group: &str, word: &str| {
-        let known = get(&format!("shell.statusbar.promptCache.{group}.{word}"));
-        known.unwrap_or(word).to_owned()
-    };
     let unreported = miss.observed == "unreported";
     let counted = miss.expected > 0 || miss.surprises > 0;
     let mut lines = Vec::with_capacity(3);
     if unreported {
-        let some = counted || miss.last.is_some();
-        lines.push(if some {
-            s::SHELL_STATUSBAR_PROMPT_CACHE_MISS_REPLY_UNREPORTED.to_owned()
-        } else {
-            s::SHELL_STATUSBAR_PROMPT_CACHE_MISS_UNREPORTED.to_owned()
-        });
+        lines.push(miss_unreported(miss).to_owned());
     }
     if let Some(last) = &miss.last {
-        let why = [
-            named("missCause", &last.cause),
-            named("missConfidence", &last.confidence),
-        ];
-        let why: Vec<_> = why.into_iter().filter(|w| !w.is_empty()).collect();
         let heading = s::SHELL_STATUSBAR_PROMPT_CACHE_MISS_HEADING;
-        lines.push(format!("{heading}: {}", why.join(" \u{b7} ")));
+        lines.push(format!("{heading}: {}", miss_reason(last)));
     } else if !unreported {
         lines.push(s::SHELL_STATUSBAR_PROMPT_CACHE_MISS_NONE.to_owned());
     }
@@ -175,6 +162,29 @@ fn miss_lines(miss: &CacheMiss) -> Vec<String> {
         lines.push(text("shell.statusbar.promptCache.missCounts", &counts));
     }
     lines
+}
+
+pub(crate) fn miss_unreported(miss: &CacheMiss) -> &'static str {
+    if miss.expected > 0 || miss.surprises > 0 || miss.last.is_some() {
+        s::SHELL_STATUSBAR_PROMPT_CACHE_MISS_REPLY_UNREPORTED
+    } else {
+        s::SHELL_STATUSBAR_PROMPT_CACHE_MISS_UNREPORTED
+    }
+}
+
+pub(crate) fn miss_reason(last: &wings_protocol::core::status::CacheMissReport) -> String {
+    let named = |group: &str, word: &str| {
+        let known = get(&format!("shell.statusbar.promptCache.{group}.{word}"));
+        known.unwrap_or(word).to_owned()
+    };
+    [
+        named("missCause", &last.cause),
+        named("missConfidence", &last.confidence),
+    ]
+    .into_iter()
+    .filter(|w| !w.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 /// A folder as people read it: forward slashes, and the home folder as `~`.

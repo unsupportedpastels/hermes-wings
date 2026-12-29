@@ -206,6 +206,33 @@ fn build(ws: &Ws, kind: ChipMenuKind, cx: &Context<Ws>) -> ChipMenu {
     match kind {
         ChipMenuKind::Workspace => workspace_menu(ws, cx),
         ChipMenuKind::Approval => approval_menu(ws, cx),
+        ChipMenuKind::PromptCache => {
+            let bar = &ws.shell.status_bar;
+            let clock = |seconds: f64| {
+                let ms = (seconds * 1000.) as i64;
+                let (short, full) = wings_platform::local_time::clocks(ms)?;
+                Some(if wings_platform::local_time::prefers_24_hour_clock() {
+                    full
+                } else {
+                    short
+                })
+            };
+            let until = cx
+                .try_global::<Pcg>()
+                .filter(|_| bar.cache_live)
+                .and_then(|g| {
+                    let view = shown_tab(ws, &g.0)?.view_id;
+                    g.0.status_metrics_for(view).cache_warm_until
+                });
+            ChipMenu {
+                cache_at: bar
+                    .cache_miss
+                    .as_ref()
+                    .and_then(|m| clock(m.last.as_ref()?.at)),
+                cache_until: until.and_then(clock),
+                ..ChipMenu::new(kind)
+            }
+        }
         ChipMenuKind::Resources => ChipMenu {
             hardware: cx
                 .try_global::<Pcg>()
@@ -222,6 +249,9 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut Context<Ws>,
 ) {
+    if kind == ChipMenuKind::PromptCache && ws.shell.status_bar.cache_miss.is_none() {
+        return;
+    }
     let menu = build(ws, kind, cx);
     crate::menu_gate::remember_dialog_opener(ws, Some(window), cx);
     ws.shell.show_chip_menu(menu, anchor);
@@ -243,6 +273,10 @@ pub(crate) fn sync(ws: &mut Ws, cx: &Context<Ws>) {
         ws.shell.chip_menu = None;
         return;
     };
+    if kind == ChipMenuKind::PromptCache && ws.shell.status_bar.cache_miss.is_none() {
+        ws.shell.close_chip_menu();
+        return;
+    }
     let next = build(ws, kind, cx);
     if let Some(menu) = &mut ws.shell.chip_menu {
         menu.refresh(next);

@@ -1,4 +1,4 @@
-//! The menus of the folder and approval chips on the status bar
+//! The menus of the chips on the status bar
 //! (`workspace-statusbar-item.tsx`, `approval-mode-menu.tsx`).
 //!
 //! The app fills in the rows. An open menu shares [`ShellState::status_bar_menu`] with the bar's
@@ -26,6 +26,8 @@ use crate::model::{ShellAction, ShellActionHandler, ShellState};
 use crate::overlays::transparent_dismiss_backdrop;
 use crate::resources_panel::{RESOURCES_WIDTH, render_resources};
 
+mod prompt_cache;
+
 /// `w-72`, the approval menu's width.
 const APPROVAL_WIDTH: f32 = 288.0;
 /// `sideOffset={8}` between a chip and its menu.
@@ -37,6 +39,7 @@ pub enum ChipMenuKind {
     Workspace,
     Approval,
     Resources,
+    PromptCache,
 }
 
 /// One entry of a chip's menu.
@@ -65,6 +68,9 @@ pub struct ChipMenu {
     pub rows: Vec<ChipMenuRow>,
     /// What the resources panel shows instead of rows.
     pub hardware: Option<LocalHardware>,
+    /// Local clock labels for the last miss and the end of the warm window.
+    pub cache_at: Option<String>,
+    pub cache_until: Option<String>,
     pub cursor: Option<usize>,
     /// The highlighted entry of the opened submenu.
     pub sub_cursor: Option<usize>,
@@ -78,6 +84,8 @@ impl ChipMenu {
             note: None,
             rows: Vec::new(),
             hardware: None,
+            cache_at: None,
+            cache_until: None,
             cursor: None,
             sub_cursor: None,
         }
@@ -297,11 +305,18 @@ fn render_submenu(
     z_order::deferred_layer(menu, z_order::POPOVER + 2).into_any_element()
 }
 
-fn render_surface(menu: &ChipMenu, theme: &Theme, on_action: &ShellActionHandler) -> Div {
+fn render_surface(
+    menu: &ChipMenu,
+    state: &ShellState,
+    height: f32,
+    theme: &Theme,
+    on_action: &ShellActionHandler,
+) -> Div {
     let width = match menu.kind {
         ChipMenuKind::Workspace => MENU_MIN_WIDTH,
         ChipMenuKind::Approval => APPROVAL_WIDTH,
         ChipMenuKind::Resources => RESOURCES_WIDTH,
+        ChipMenuKind::PromptCache => 320., // w-80
     };
     let mut surface = menu_surface(theme)
         .debug_selector(|| "chip-menu".to_owned())
@@ -316,6 +331,17 @@ fn render_surface(menu: &ChipMenu, theme: &Theme, on_action: &ShellActionHandler
         .when(menu.title.is_some() && !menu.rows.is_empty(), |el| {
             el.child(menu_separator(theme))
         });
+    if menu.kind == ChipMenuKind::PromptCache
+        && let Some(miss) = &state.status_bar.cache_miss
+    {
+        return surface.child(prompt_cache::render(
+            &state.status_bar,
+            miss,
+            menu,
+            height,
+            theme,
+        ));
+    }
     for (i, row) in menu.rows.iter().enumerate() {
         if i > 0 && row.separator_before {
             surface = surface.child(menu_separator(theme));
@@ -356,13 +382,21 @@ pub(crate) fn render_chip_menu(
     );
     let anchor = match menu.kind {
         ChipMenuKind::Workspace => Anchor::BottomLeft,
-        ChipMenuKind::Approval | ChipMenuKind::Resources => Anchor::BottomRight,
+        ChipMenuKind::Approval | ChipMenuKind::Resources | ChipMenuKind::PromptCache => {
+            Anchor::BottomRight
+        }
     };
     let menu = deferred_anchored_menu(
         anchor,
         point(px(x), px(y - MENU_GAP)),
         None,
-        render_surface(menu, theme, on_action),
+        render_surface(
+            menu,
+            state,
+            (y - MENU_GAP - MENU_VIEWPORT_MARGIN - 12.).max(32.),
+            theme,
+            on_action,
+        ),
         z_order::POPOVER + 1,
     );
     vec![backdrop, menu]

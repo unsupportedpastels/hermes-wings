@@ -440,8 +440,16 @@ fn build_status_bar_surface_with_fit(
                         slot_w,
                         spread,
                     );
-                    reachable(chip, slot_name(slot), slot_tip(slot, model), theme)
-                        .into_any_element()
+                    let chip = reachable(chip, slot_name(slot), slot_tip(slot, model), theme);
+                    if model.cache_miss.is_some() {
+                        // Keep the pre-click focus as the return target. Keyboard activation
+                        // still returns to the chip itself.
+                        let chip =
+                            chip.on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default());
+                        opens_menu(chip, ChipMenuKind::PromptCache, on_action).into_any_element()
+                    } else {
+                        chip.into_any_element()
+                    }
                 }),
                 StatusItemSlot::TokensPerSecond => model
                     .tokens_per_sec

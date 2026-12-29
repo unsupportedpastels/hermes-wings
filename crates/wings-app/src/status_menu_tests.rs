@@ -292,3 +292,173 @@ fn modified_keys_do_not_move_activate_or_close_status_menu(cx: &mut TestAppConte
             .unwrap()
     );
 }
+
+#[gpui::test]
+fn panels_cache_chip_opens_only_for_a_report(cx: &mut TestAppContext) {
+    let (win, mut v, _rx) = setup(cx);
+    let show = |v: &mut VisualTestContext, reported: bool| {
+        win.update(v, |ws, _, cx| {
+            ws.shell.hidden_items.clear();
+            ws.shell.status_bar.prompt_cache_label = Some("Cache cold".into());
+            ws.shell.status_bar.cache_miss = reported.then(Default::default);
+            cx.notify();
+        })
+        .unwrap();
+        v.run_until_parked();
+        let pt = v
+            .debug_bounds("portal-status-bar-prompt-cache")
+            .expect("cache chip")
+            .center();
+        v.simulate_click(pt, gpui::Modifiers::none());
+        v.run_until_parked();
+    };
+    show(&mut v, false);
+    assert!(v.debug_bounds("chip-menu").is_none());
+    win.update(&mut v, |ws, w, cx| ws.focus_composer(w, cx))
+        .unwrap();
+    let before = v.update(|w, cx| w.focused(cx));
+    show(&mut v, true);
+    let panel = v.debug_bounds("chip-menu").expect("details");
+    assert_eq!(panel.size.width, wings_ui::scale::px(320.));
+    assert!(v.debug_bounds("prompt-cache-miss-scope").is_some());
+    v.simulate_click(
+        gpui::point(gpui::px(8.), gpui::px(60.)),
+        gpui::Modifiers::none(),
+    );
+    v.run_until_parked();
+    assert!(v.debug_bounds("chip-menu").is_none());
+    assert_eq!(v.update(|w, cx| w.focused(cx)), before);
+    v.simulate_accessibility_activation();
+    let chip_focused = |v: &mut VisualTestContext| {
+        let tree = v.update(|w, _| w.debug_a11y_tree_json()).unwrap();
+        let tree: Value = serde_json::from_str(&tree).unwrap();
+        tree["nodes"][tree["gpui_focus"].as_str().unwrap_or_default()]["element_id"]
+            .as_str()
+            .is_some_and(|id| id.contains("portal-status-bar-prompt-cache"))
+    };
+    for _ in 0..120 {
+        if chip_focused(&mut v) {
+            break;
+        }
+        v.simulate_keystrokes("tab");
+    }
+    assert!(chip_focused(&mut v));
+    for key in ["enter", "space"] {
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        v.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        v.simulate_event(gpui::KeyUpEvent { keystroke });
+        v.run_until_parked();
+        assert!(v.debug_bounds("prompt-cache-miss-scope").is_some(), "{key}");
+        v.simulate_keystrokes("escape");
+        assert!(v.debug_bounds("chip-menu").is_none());
+        assert!(chip_focused(&mut v));
+    }
+}
+
+#[gpui::test]
+fn panels_cache_reports_follow_the_displayed_chat_over_the_socket(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    install_test_guards();
+    let (seen, reads) = std::sync::mpsc::channel();
+    let url = wings_protocol::remote_rpc::stub::serve(Box::new(move |method, p| {
+        if method != "session.resume" {
+            return json!({});
+        }
+        let id = p["session_id"].as_str().unwrap();
+        let _ = seen.send((p["profile"].clone(), id.to_owned()));
+        let n = if id == "alpha" { 4512 } else { 7081 };
+        json!({"session_id":format!("run-{id}"),"stored_session_id":id,
+           "subscription_id":format!("sub-{id}"),"revision":1,"messages":[],
+           "info":{"usage":{"calls":3,"cache_miss":{"observed":"miss","scope":"main",
+               "expected":2,"surprises":1,"recached_tokens":73,"written_tokens":42,
+               "children":{"expected":4,"surprises":7},
+               "last":{"at":1700000000.5,"cause":"tools_changed","confidence":"likely",
+               "read_tokens":n,"write_tokens":42}}}}})
+    }));
+    let (tx, news) = wings_protocol::transport::start(|| {});
+    let mut client = Client::new(tx);
+    client.connect(Connection {
+        url,
+        token: "synthetic".into(),
+        profile: "default".into(),
+        ..Default::default()
+    });
+    let pump = |c: &mut Client| c.event(news.recv_timeout(Duration::from_secs(5)).expect("socket"));
+    while client.phase != Phase::Online {
+        pump(&mut client);
+    }
+    let mut views = vec![];
+    for id in ["alpha", "beta"] {
+        client.open_session(id);
+        while client.status_metrics().cache_miss.is_none() {
+            pump(&mut client);
+        }
+        views.push(client.tabs[client.selected].view_id);
+    }
+    assert_eq!(
+        reads.try_iter().collect::<Vec<_>>(),
+        [
+            (json!("default"), "alpha".into()),
+            (json!("default"), "beta".into())
+        ]
+    );
+    cx.update(|cx| {
+        register_globals(cx, RuntimeOptions::default(), None);
+        cx.set_global(Pcg(client));
+    });
+    let mut windows = vec![];
+    for (index, view) in views.into_iter().enumerate() {
+        let win = cx.add_window(|_, cx| {
+            let mut ws = Ws::from_loaded(
+                LoadedWorkspace::empty(None),
+                ConnectionMode::Connected,
+                RuntimeOptions::default(),
+                cx,
+            );
+            // The first window follows selection; the second keeps its own tab.
+            if index == 1 {
+                ws.live_draft = Some((ws.live.connection_generation, view, String::new()));
+                ws.live.multi_window_pinned = true;
+            }
+            ws
+        });
+        windows.push((win, VisualTestContext::from_window(win.into(), cx)));
+    }
+    for selected in [0, 1, 0] {
+        cx.update(|cx| cx.global_mut::<Pcg>().0.select(selected));
+        for ((win, v), n) in windows.iter_mut().zip([[4512, 7081][selected], 7081]) {
+            win.update(v, |ws, w, cx| {
+                crate::live_client::live_pump::sync_for_window(ws, w, cx, false)
+            })
+            .unwrap();
+            v.run_until_parked();
+            let report = win
+                .read_with(v, |ws, _| ws.shell.status_bar.cache_miss.clone())
+                .unwrap()
+                .expect("report");
+            let last = report.last.as_ref().unwrap();
+            assert_eq!(
+                (last.read_tokens, last.write_tokens, last.at),
+                (n, Some(42), 1700000000.5)
+            );
+            assert_eq!(
+                (&*last.cause, &*last.confidence, &*report.scope),
+                ("tools_changed", "likely", "main")
+            );
+            assert_eq!(report.children.as_ref().unwrap().surprises, 7);
+            assert_eq!((report.written_tokens, report.recached_tokens), (42, 73));
+            let at = v
+                .debug_bounds("portal-status-bar-prompt-cache")
+                .expect("chip")
+                .center();
+            v.simulate_click(at, gpui::Modifiers::none());
+            v.run_until_parked();
+            assert!(v.debug_bounds("prompt-cache-miss-children").is_some());
+            v.simulate_keystrokes("escape");
+        }
+    }
+}
