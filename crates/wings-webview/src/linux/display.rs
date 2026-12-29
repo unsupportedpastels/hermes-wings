@@ -57,6 +57,16 @@ pub fn prefer_xwayland() -> bool {
     })
 }
 
+pub(crate) fn unavailable_message() -> &'static str {
+    if !super::webkit_present() {
+        "Install WebKitGTK 4.1 (libwebkit2gtk-4.1.so.0), then restart Wings."
+    } else if native_requested() {
+        "This page needs XWayland. Restart Wings without WINGS_NATIVE_WAYLAND=1."
+    } else {
+        "Wings can't connect to XWayland. Install or enable it, then restart Wings."
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

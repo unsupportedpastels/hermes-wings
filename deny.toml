@@ -28,6 +28,12 @@ allow = [
     "Zlib",
 ]
 
+# Build-only dependency of the Linux input method macros.
+[[licenses.exceptions]]
+name = "tiny-keccak"
+version = "=2.0.2"
+allow = ["CC0-1.0"]
+
 [licenses.private]
 # Workspace member crates declare `license.workspace = true` (`MIT`).
 ignore = false

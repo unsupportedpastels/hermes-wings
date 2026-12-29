@@ -68,6 +68,14 @@ pub fn backend_available() -> bool {
     }
 }
 
+pub(crate) fn unsupported_message() -> &'static str {
+    #[cfg(target_os = "linux")]
+    if !real_web_view_denied() {
+        return crate::linux::unavailable_message();
+    }
+    "this platform has no in-app webview yet"
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;

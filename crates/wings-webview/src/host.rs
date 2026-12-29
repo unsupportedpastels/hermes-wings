@@ -123,7 +123,7 @@ pub enum WebViewError {
 impl fmt::Display for WebViewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedPlatform => f.write_str("this platform has no in-app webview yet"),
+            Self::UnsupportedPlatform => f.write_str(crate::guards::unsupported_message()),
             Self::RuntimeMissing => f.write_str("Microsoft Edge WebView2 Runtime is missing."),
             Self::CreateFailed(msg) => write!(f, "failed to create webview: {msg}"),
             Self::NotMounted => f.write_str("no secondary webview surface is mounted"),

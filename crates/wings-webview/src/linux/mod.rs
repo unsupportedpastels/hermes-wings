@@ -37,6 +37,7 @@ use scripts::EvalDone;
 
 pub use dialogs::run_save_panel;
 pub use display::prefer_xwayland;
+pub(crate) use display::unavailable_message;
 pub use env::{backend_available, webkit_present};
 pub use ffi::{Error, probe_library};
 
