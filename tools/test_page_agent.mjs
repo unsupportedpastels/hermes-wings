@@ -4,7 +4,7 @@
 // `mock_gateway.mjs`. The app's messages are sent in the order the app sends them.
 //
 //   node tools/test_page_agent.mjs --webapp <dist-webapp> --emit-bin <emit_embed_script>
-//        [--shots <dir>] [--theme dark|light] [--playwright <path>] [--only <case,case>]
+//        [--shots <dir>] [--theme dark|light] [--playwright <path>] [--only <case,case>] [--pause-ms <ms>]
 //
 // Prints one JSON report; exits 1 when a check failed.
 import { execFileSync } from 'node:child_process'
@@ -36,7 +36,7 @@ const check = (name, actual, expected) => {
   const ok = JSON.stringify(actual) === JSON.stringify(expected)
   checks.push(ok ? { name, ok } : { name, ok, actual, expected })
 }
-const runOf = (agent, i) => `cron_${agent}_${i}`
+const runOf = (agent, i) => opts.pauseMs && agent !== HOME && i === 1 ? 'cron_twin' : `cron_${agent}_${i}`
 const now = Math.floor(Date.now() / 1000)
 
 /** One gateway with the results of three agents, and any number of windows on it. */
@@ -103,9 +103,10 @@ async function openWindow(browser, gateway, agent, route = '/inbox') {
   })
   await context.addInitScript({ content: script })
   // A socket is served for the agent its ticket was made for (`wsTickets.dialed`).
-  let socketCount = 0
+  let socketCount = 0, closed = 0
   page.on('websocket', ws => {
     const nr = socketCount++
+    ws.on('close', () => { closed++ })
     ws.on('framesent', frame => {
       let msg = null
       try { msg = JSON.parse(String(frame.payload)) } catch { return }
@@ -120,7 +121,7 @@ async function openWindow(browser, gateway, agent, route = '/inbox') {
     payload: { connectionId: 'local', profile: front, activeSessionId: sid, activeCwd: null, gatewayDisplayUrl: server.origin, authGeneration: 0 }
   })
   /** As the app does it: `sync_scope`, the first connection of an agent, `chatOpened`, the chat in front. */
-  const chat = async (owner, sid, { ok = true, fromPage = false } = {}) => {
+  const switchTo = async (owner, sid) => {
     front = owner
     bridge.follow(owner)
     await scope(sid)
@@ -129,15 +130,19 @@ async function openWindow(browser, gateway, agent, route = '/inbox') {
       await send({ type: 'host.authRotated', payload: { connectionId: 'local', authGeneration: opened.size } })
       await send({ type: 'host.connectionsChanged', payload: { connectionId: 'local', reason: 'updated' } })
     }
+  }
+  const confirm = (owner, sid, ok = true) => send({ type: 'host.nativeEvent', payload: { name: 'wings.chatOpened', detail: { profile: owner, sessionId: sid, ok } } })
+  const chat = async (owner, sid, { ok = true, fromPage = false } = {}) => {
+    await switchTo(owner, sid)
     await wait(150)
-    if (fromPage) await send({ type: 'host.nativeEvent', payload: { name: 'wings.chatOpened', detail: { profile: owner, sessionId: sid, ok } } })
+    if (fromPage) await confirm(owner, sid, ok)
     if (ok) await visible(false)
     await wait(600)
   }
-  const show = async to => {
+  const show = async (to, settle = 2000) => {
     await visible(true)
     await send({ type: 'host.navigate', payload: { to } })
-    await wait(2000)
+    await wait(settle)
   }
   const rows = () => page.evaluate(() => [...document.querySelectorAll('.inbox-body li')].map(li => {
     const [name, owner] = li.querySelectorAll('button > span:last-child > span:first-child > span')
@@ -147,7 +152,7 @@ async function openWindow(browser, gateway, agent, route = '/inbox') {
   await wait(4000)
   return {
     server, state, page, calls, dialed: wsTickets.dialed, wait, visible, chat, show, rows, scope,
-    front: () => front,
+    front: () => front, closed: () => closed, switchTo, confirm,
     opened: () => state.events.filter(e => e.type === 'guest.navigateToChatSession').map(e => [e.payload.profile, e.payload.sessionId]),
     click: async (owner, i) => {
       await page.locator('.inbox-body li button', { hasText: `Report ${i} of ${owner}` }).first().click({ timeout: 3000 }).catch(() => {})
@@ -177,6 +182,57 @@ function faults(list, read) {
 }
 
 const cases = {
+  async 'a refused read is reported and never retried'({ open, post }) {
+    const win = await open(HOME)
+    await post('inbox', { faults: { [OPS]: 'reject-read' } })
+    await win.click(OPS, 0)
+    await win.chat(OPS, runOf(OPS, 0), { fromPage: true })
+    await win.show('/inbox', 100)
+    check('the error stays visible', await win.page.getByText(/Could not mark the result as read/i).first().isVisible(), true)
+    await win.wait(2000)
+    check('the result stays unread', faults(await win.rows(), []), [])
+    check('no replay on another socket', win.calls.filter(c => c.method === 'inbox.read').map(c => [c.named || win.dialed[c.socket], c.session_id]), [[OPS, runOf(OPS, 0)]])
+  },
+
+  async 'the Inbox loses its socket while opening a result'({ open, post }) {
+    const win = await open(LAB)
+    const read = []
+    for (const [i, step] of ['before click', 'after click', 'after scope', 'while hidden', 'after reply'].entries()) {
+      const owner = [LAB, OPS, HOME, OPS, LAB][i]
+      const sid = runOf(owner, i)
+      const from = win.calls.length
+      const writes = () => win.calls.slice(from).filter(c => c.method === 'inbox.read')
+        .map(c => [c.named || win.dialed[c.socket], c.session_id, c.read])
+      const drop = async at => {
+        if (at !== step) return
+        const closed = win.closed()
+        await post('drop')
+        for (let n = 0; n < 50 && closed === win.closed(); n++) await win.wait(40)
+        check(`${step}: the gateway closed the page socket`, win.closed() > closed, true)
+      }
+      await drop('before click')
+      const prior = win.opened().length
+      await win.click(owner, i)
+      check(`${step}: the right chat opens`, win.opened().slice(prior), [[owner, sid]])
+      await drop('after click')
+      await win.switchTo(owner, sid)
+      await drop('after scope')
+      await win.visible(false)
+      await drop('while hidden')
+      check(`${step}: no write before success`, writes(), [])
+      await win.confirm(owner, sid)
+      for (let n = 0; n < 80 && !writes().length; n++) await win.wait(100)
+      check(`${step}: the hidden page sends the read`, writes(), [[owner, sid, true]])
+      await win.wait(300)
+      await drop('after reply')
+      await win.show('/inbox')
+      read.push([owner, i])
+      check(`${step}: exactly one write`, writes(), [[owner, sid, true]])
+      check(`${step}: results after reconnect`, faults(await win.rows(), read), [])
+    }
+    check('no page error', win.state.pageErrors, [])
+  },
+
   async 'results of several agents one after the other'({ open }) {
     const win = await open(HOME), read = []
     check('the list at the start', faults(await win.rows(), read), [])
@@ -302,6 +358,39 @@ const cases = {
       check(`and a change is saved for ${NAMES[owner]}`,
         win.calls.slice(from).filter(c => /^(PUT|POST|PATCH|DELETE) |\.set$/.test(c.method)).map(c => [c.method, c.named]), [['PUT /api/config', owner]])
     }
+    check('no page error', win.state.pageErrors, [])
+  }
+}
+
+// Optional real-time check. Each repetition starts a new app page, gateway and three agents.
+if (opts.pauseMs !== undefined) {
+  const pause = Number(opts.pauseMs)
+  if (!Number.isFinite(pause) || pause < 0) throw new Error('--pause-ms must be a nonnegative number')
+  cases['five results with pauses'] = async ({ open }) => {
+    const win = await open(LAB)
+    const read = []
+    const expected = []
+    const sent = () => win.calls.filter(c => c.method === 'inbox.read')
+      .map(c => [c.named || win.dialed[c.socket], c.session_id, c.read])
+    for (const [owner, i] of [[LAB, 0], [OPS, 1], [LAB, 1], [HOME, 0], [OPS, 0]]) {
+      if (read.length) {
+        await win.wait(pause)
+        await win.show('/inbox', 0)
+      }
+      const sid = runOf(owner, i)
+      const prior = win.opened().length
+      await win.click(owner, i)
+      check(`${owner} ${i}: chat`, win.opened().slice(prior), [[owner, sid]])
+      check(`${owner} ${i}: no early write`, sent(), expected.slice())
+      await win.chat(owner, sid, { fromPage: true })
+      expected.push([owner, sid, true])
+      for (let n = 0; n < 80 && sent().length < expected.length; n++) await win.wait(100)
+      check(`${owner} ${i}: read once while away`, sent(), expected.slice())
+      read.push([owner, i])
+    }
+    await win.show('/inbox')
+    check('all writes after returning', sent(), expected)
+    check('all five read', faults(await win.rows(), read), [])
     check('no page error', win.state.pageErrors, [])
   }
 }

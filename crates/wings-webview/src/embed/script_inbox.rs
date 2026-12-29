@@ -3,7 +3,7 @@
 //! Main's chat routes name the owner of the chat (`/<id>?profile=`, or `?connection=&profile=` for
 //! another machine), so the app never has to guess it from the chat it has in front.
 //!
-//! The page marks a result as read in the same moment it asks for its chat. That write waits here
+//! The page asks to mark a result as read when it asks for its chat. That action waits here
 //! until the app says whether the chat opened (`wings.chatOpened`); after a failure the page is told
 //! the write failed, and shows the result as unread again.
 
@@ -37,13 +37,43 @@ function askForChat(parts) {
   var chat = chatOfRoute(parts);
   if (chat.sessionId && splitRoute(lastRoute || "").path === "/inbox") {
     var key = chatKey(chat.profile, chat.sessionId), old = askedChats[key];
-    if (old) { clearTimeout(old.timer); }
-    askedChats[key] = { id: chat.sessionId, order: ++askedCount, failed: false, held: old ? old.held : [], timer: setTimeout(function () {
+    if (old && old.connection === chat.connectionId && !old.failed) {
+      sendEvt("guest.navigateToChatSession", chat);
+      return;
+    }
+    if (old) {
+      clearTimeout(old.timer);
+      if (old.release) { old.release(false); }
+      old.held.forEach(refuseRead);
+    }
+    askedChats[key] = { id: chat.sessionId, connection: chat.connectionId, order: ++askedCount, failed: false, held: [], timer: setTimeout(function () {
       chatOpened({ profile: chat.profile, sessionId: chat.sessionId, ok: false });
     }, CHAT_OPEN_WAIT_MS) };
   }
   sendEvt("guest.navigateToChatSession", chat);
 }
+
+// The page owns the RPC and its optimistic update. Hold the action, not an RPC id on a socket
+// that an agent change or reconnect can retire. Keep the page on its current agent until reply.
+Object.defineProperty(window, "__wingsAfterInboxOpen", { configurable: true, value: function (connection, profile, id, send) {
+  var asked = askedChats[chatKey(profile, id)];
+  if (!asked || asked.failed || (connection && connection !== asked.connection)) {
+    return Promise.reject(new Error("The chat did not open"));
+  }
+  if (!asked.write) {
+    asked.write = new Promise(function (resolve, reject) {
+      asked.release = function (ok) {
+        if (!ok || state.connectionId !== asked.connection) { reject(new Error("The chat did not open")); return; }
+        readsOut += 1;
+        Promise.resolve().then(send).then(resolve, reject).finally(function () {
+          readsOut -= 1;
+          if (!chatIsOpening()) { openingEnded(); }
+        });
+      };
+    });
+  }
+  return asked.write;
+} });
 
 function refuseRead(read) {
   deliverLocally(read.socket, JSON.stringify({ jsonrpc: "2.0", id: read.id, error: { code: -32000, message: "The chat did not open" } }));
@@ -57,14 +87,14 @@ function askedFor(profile, id) {
     .sort(function (a, b) { return b.order - a.order; })[0];
 }
 
-// True when the request was taken over.
+// Older bundles already issued the RPC when the chat opens. Keep their wire gate.
 function holdsRead(socket, data) {
   if (typeof data !== "string" || data.indexOf("\"inbox.read\"") === -1) { return false; }
   var msg = null;
   try { msg = JSON.parse(data); } catch (_) {}
   if (!msg || msg.method !== "inbox.read" || !msg.params || msg.params.read === false) { return false; }
   var asked = askedFor(msg.params.profile, msg.params.session_id);
-  if (!asked) { return false; }
+  if (!asked || asked.write) { return false; }
   var read = { socket: socket, data: data, id: msg.id };
   if (asked.failed) { Promise.resolve().then(function () { refuseRead(read); }); } else { asked.held.push(read); }
   return true;
@@ -80,6 +110,7 @@ function chatOpened(chat) {
     asked.failed = true;
     asked.timer = setTimeout(function () { delete askedChats[key]; }, CHAT_FAILED_KEEP_MS);
   }
+  if (asked.release) { asked.release(chat.ok); asked.release = null; }
   held.forEach(function (read) { if (chat.ok) { sendRead(read); } else { refuseRead(read); } });
   if (!chatIsOpening()) { openingEnded(); }
 }

@@ -3520,12 +3520,14 @@ function handleRpcMethod(store, method, params, ctx) {
       if (store.inboxFaults?.[store.resolveProfile(p.profile || boundProfile)] === 'old') {
         throw { code: -32601, message: `Method not found: ${method}` }
       }
-      if (store.inboxFaults?.[store.resolveProfile(p.profile || boundProfile)]) throw rpcRefusal('storage_unavailable')
+      const fault = store.inboxFaults?.[store.resolveProfile(p.profile || boundProfile)]
+      if (fault && fault !== 'reject-read') throw rpcRefusal('storage_unavailable')
       return store.readChat(method, params, boundProfile)
 
     // gateway/session_inbox.py mark_read: only the named agent's own result.
     case 'inbox.read': {
       const owner = store.resolveProfile(p.profile || boundProfile)
+      if (store.inboxFaults?.[owner] === 'reject-read') throw rpcRefusal('storage_unavailable')
       if (typeof p.session_id !== 'string' || !['undefined', 'boolean'].includes(typeof p.read)) {
         throw rpcRefusal('invalid_params')
       }

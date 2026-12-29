@@ -83,6 +83,28 @@ const CHECKS: &str = r###"
   click("/run?profile=d"); read(6, "d", false); read(7, "e", true);
   lastRoute = "/cron"; click("/run?profile=f"); read(8, "f", true); await tick();
   assert.deepEqual(ws.sent.slice(-3).map(m => m.id), [6, 7, 8]);
+  // The current page holds the intent, not the old socket. A duplicate acknowledgement is inert.
+  lastRoute = "/inbox";
+  click("/run?connection=local&profile=ops");
+  let writes = 0;
+  const request = () => { writes++; return Promise.resolve("marked"); };
+  const arm = (machine, profile) => window.__wingsAfterInboxOpen(machine, profile, "run", request);
+  await assert.rejects(arm("elsewhere", "ops"));
+  await assert.rejects(arm("local", "other"));
+  const intent = arm("local", "ops");
+  assert.equal(intent, arm("local", "ops"));
+  ws.dispatchEvent(new Event("close"));
+  assert.equal(writes, 0);
+  tell("ops", true); tell("ops", true);
+  assert.equal(await intent, "marked"); assert.equal(writes, 1);
+  click("/run?profile=other");
+  const moved = arm("local", "other");
+  state.connectionId = "elsewhere"; tell("other", true);
+  await assert.rejects(moved); assert.equal(writes, 1);
+  state.connectionId = "local";
+  click("/run?profile=ops");
+  const failed = window.__wingsAfterInboxOpen("local", "ops", "run", () => Promise.reject(new Error("not allowed")));
+  tell("ops", true); await assert.rejects(failed, /not allowed/);
   console.log("inbox ok");
 })().catch(err => { console.error(err); process.exit(1); });
 "###;
