@@ -668,11 +668,29 @@ impl WingsWorkspace {
         // If a second agent reconnects first, its profile reads use a temporary key. When
         // the main socket returns the shared cache changes keys, but the front agent stays
         // Online. Rejoin the new cache once rather than waiting for a tab switch.
-        let main = cx.global::<Pcg>().0.main_sidebar_epoch();
-        if main.is_some() && self.live.main_sidebar_epoch != main {
-            self.live.fetched_profiles.clear();
+        if phase == Phase::Online {
+            let client = &cx.global::<Pcg>().0;
+            let main = client.main_sidebar_epoch();
+            let epoch = main.unwrap_or(*client.sidebar_epoch.as_bytes());
+            // A window's first projection may already have valid reads from its siblings.
+            let previous = self.live.main_sidebar_epoch.replace(epoch);
+            if main.is_some()
+                && previous.is_some_and(|old| old != epoch)
+                && self.live.fetched_profiles.contains(&active_profile)
+            {
+                crate::shell_links::refresh_inbox(self, &active_profile, false, window, cx);
+                // A sibling may be synchronizing us. Project reads snapshot its edit
+                // counters, so wait until that window is off the update stack.
+                let profile = active_profile.clone();
+                cx.defer_in(window, move |ws, w, cx| {
+                    if cx.global::<Pcg>().0.main_sidebar_epoch() == Some(epoch)
+                        && crate::remote_tabs::home_profile(ws) == profile
+                    {
+                        sync::refresh_projects_tree(ws, &profile, false, w, cx);
+                    }
+                });
+            }
         }
-        self.live.main_sidebar_epoch = main;
         sync::inbox::read_missing(self, window, cx);
         crate::shell_links::sync_badges(self, cx);
         crate::rail_glue::sync(self, window, cx);
