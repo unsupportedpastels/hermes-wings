@@ -17,6 +17,7 @@ pub mod icon;
 pub mod image_memory;
 pub mod menu;
 pub mod menu_nav;
+pub mod one_line;
 pub mod plugin_marks;
 pub mod raster_guard;
 pub mod reveal;
@@ -34,6 +35,7 @@ pub mod z_order;
 
 pub use assets::WingsAssets;
 pub use backdrop::{Backdrop, Frost, Glass, GlassScope, WindowLook};
+pub use one_line::{cut_line, folded, one_line};
 pub use theme::{PortalAccent, Theme, ThemeMode, ThemeSkin};
 pub use theme_seeds::CustomSkin;
 pub use tracked_text::TrackedDisplayText;
