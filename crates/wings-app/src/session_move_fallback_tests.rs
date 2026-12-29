@@ -520,16 +520,19 @@ fn menu_actions_profile_routes_hide_agent_toggle_tab_bar_and_view_cmds(
             ws.browser_pane.tools.front(),
             Some(crate::right_panel::Tool::Terminal)
         );
-        for (cmd, want_title) in [
-            (CMD_VIEW_LAYOUT_EDITOR, s::TITLEBAR_LAYOUT_EDITOR),
-            (CMD_VIEW_HUD, s::TITLEBAR_ENTER_HUD),
-        ] {
-            ws.shell.tab_menu_open = true;
-            ws.shell.toasts.clear();
-            ws.dispatch_shell_command(cmd, w, cx);
-            assert!(!ws.shell.tab_menu_open);
-            assert_eq!(ws.shell.toasts.last().unwrap().title, want_title);
-        }
+        ws.shell.tab_menu_open = true;
+        ws.shell.toasts.clear();
+        ws.dispatch_shell_command(CMD_VIEW_LAYOUT_EDITOR, w, cx);
+        assert!(!ws.shell.tab_menu_open);
+        assert_eq!(
+            ws.shell.toasts.last().unwrap().title,
+            s::TITLEBAR_LAYOUT_EDITOR
+        );
+        ws.shell.tab_menu_open = true;
+        ws.shell.toasts.clear();
+        ws.dispatch_shell_command(CMD_VIEW_HUD, w, cx);
+        assert!(!ws.shell.tab_menu_open);
+        assert!(ws.shell.toasts.is_empty());
         // M-19 ProfileMenu navigates to Settings and dismisses menus.
         ws.handle_sidebar_action(
             SA::OpenAgentMenu("scout".into(), point(px(5.0), px(9.0))),

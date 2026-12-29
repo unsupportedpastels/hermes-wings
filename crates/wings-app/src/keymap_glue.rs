@@ -25,6 +25,7 @@ const CHAT_PANEL_SHORTCUTS: &[&str] = &[
     "view.reopenTab",
     "view.toggleStatusbar",
     "view.toggleTabStrip",
+    "view.toggleHud",
     "view.toggleReview",
     "view.showFiles",
     "view.showBrowser",
@@ -72,7 +73,9 @@ pub(crate) fn hook(id: &str, cx: &App) -> Option<Hook> {
     if let Some(hook) = state(cx).and_then(|s| s.test_hooks.get(id)) {
         return Some(*hook);
     }
-    let _ = cx;
+    if id == "view.toggleHud" && crate::hud::available(cx) {
+        return Some(crate::hud::toggle);
+    }
     HOOKS
         .iter()
         .find(|(known, _)| *known == id)

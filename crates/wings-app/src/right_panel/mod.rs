@@ -733,7 +733,7 @@ mod owner_tests;
 #[cfg(test)]
 mod test_gateway;
 #[cfg(test)]
-mod test_host;
+pub(crate) mod test_host;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

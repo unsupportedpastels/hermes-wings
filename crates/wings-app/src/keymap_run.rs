@@ -363,6 +363,14 @@ fn run(
     window: &mut Window,
     cx: &mut Cx<'_>,
 ) -> Outcome {
+    // Never execute a tab-close or navigation command against the hidden shell.
+    if crate::hud::is_hud(window)
+        && !id.starts_with("composer.")
+        && !id.starts_with("conversation.")
+        && id != "view.toggleHud"
+    {
+        return Declined;
+    }
     if let Some(hook) = hook(id, cx) {
         return if hook(ws, window, cx) { Ran } else { Declined };
     }

@@ -216,6 +216,43 @@ fn an_action_without_its_feature_leaves_the_keys_alone_until_hooked(cx: &mut gpu
 }
 
 #[gpui::test]
+fn hud_chord_opens_one_window_and_escape_does_not_close_it(cx: &mut gpui::TestAppContext) {
+    setup(cx);
+    let (win, mut vcx) = open(cx);
+    cx.update(|cx| register_test_hook("view.toggleHud", crate::hud::toggle, cx));
+    send(&win, &mut vcx, "secondary-shift-h");
+    let panel = cx.update(|cx| {
+        assert_eq!(cx.windows().len(), 2);
+        assert_eq!(crate::window_tabs::handles(cx).len(), 1);
+        cx.windows()
+            .into_iter()
+            .find(|h| h.window_id() != win.window_id())
+            .unwrap()
+    });
+    let mut floating = Vcx::from_window(panel, cx);
+    floating.update(|w, _| w.activate_window());
+    floating.run_until_parked();
+    assert!(floating.debug_bounds("hud-exit").is_some());
+    floating.simulate_keystrokes("escape");
+    floating.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2);
+    let os = floating.update(|_, cx| cx.platform_info().os);
+    floating.dispatch_keystroke(
+        panel,
+        Keystroke::parse_with_os("secondary-shift-h", os).unwrap(),
+    );
+    floating.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    act(&win, &mut vcx, |ws, w, cx| {
+        ws.handle_shell_action(ShellAction::ToggleTabMenu, w, cx)
+    });
+    let p = vcx.debug_bounds("portal-view-hud").unwrap().center();
+    vcx.simulate_click(p, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 2);
+}
+
+#[gpui::test]
 fn right_sidebar_shortcut_hides_and_restores_the_front_tool(cx: &mut gpui::TestAppContext) {
     setup(cx);
     let (win, mut vcx) = open(cx);

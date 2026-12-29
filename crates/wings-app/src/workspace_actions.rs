@@ -102,11 +102,9 @@ impl WingsWorkspace {
         find_glue::sync_scope(self, Some(w), cx);
     }
     fn run_shell_action(&mut self, action: ShellAction, window: &mut Window, cx: &mut C<'_>) {
-        if self.is_live_mode()
-            && matches!(action, ShellAction::ToggleTabMenu)
-            && !self.shell.tab_menu_open
-        {
+        if matches!(action, ShellAction::ToggleTabMenu) && !self.shell.tab_menu_open {
             self.sync_view_menu_commands();
+            crate::hud::offer(self, cx);
         }
         match action {
             ShellAction::SelectNav(NavDestination::Notifications) => {

@@ -59,7 +59,7 @@ impl Host {
     }
 }
 
-fn header<'a>(head: &'a str, name: &str) -> &'a str {
+pub(crate) fn header<'a>(head: &'a str, name: &str) -> &'a str {
     let mut lines = head.lines().filter_map(|l| l.split_once(':'));
     let found = lines.rfind(|(k, _)| k.eq_ignore_ascii_case(name));
     found.map_or("", |(_, v)| v.trim())
@@ -178,7 +178,7 @@ pub(crate) fn serve(stream: &mut (impl Read + Write), req: &Seen, host: &Host) {
     }
 }
 
-fn send(stream: &mut impl Write, kind: u8, data: &[u8]) {
+pub(crate) fn send(stream: &mut impl Write, kind: u8, data: &[u8]) {
     let mut frame = vec![0x80 | kind];
     match u8::try_from(data.len()) {
         Ok(n) if n < 126 => frame.push(n),
@@ -216,7 +216,7 @@ fn fill(stream: &mut impl Read, buf: &mut [u8]) -> Option<()> {
     Some(())
 }
 
-fn receive(stream: &mut impl Read) -> Option<(u8, Vec<u8>)> {
+pub(crate) fn receive(stream: &mut impl Read) -> Option<(u8, Vec<u8>)> {
     let mut head = [0; 2];
     fill(stream, &mut head)?;
     let mut size = u64::from(head[1] & 0x7f);
@@ -240,7 +240,7 @@ fn receive(stream: &mut impl Read) -> Option<(u8, Vec<u8>)> {
 }
 
 /// The handshake's proof: SHA-1 of the key and a fixed suffix, in base 64.
-fn accept_key(key: &str) -> String {
+pub(crate) fn accept_key(key: &str) -> String {
     let mut data = format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").into_bytes();
     let bits = data.len() as u64 * 8;
     data.push(0x80);

@@ -679,7 +679,7 @@ pub(super) fn handle_view_menu_command(
         }
         CMD_VIEW_HUD => {
             ws.shell.tab_menu_open = false;
-            ws.toast(s::TITLEBAR_ENTER_HUD, None, Tone::Neutral, cx);
+            crate::keymap_run::run_menu(ws, "view.toggleHud", w, cx);
             true
         }
         _ => false,
