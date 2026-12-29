@@ -648,7 +648,13 @@ mod imp {
             if self.shared.is_inline_preview && !crate::events::is_inline_preview_blank_url(&url) {
                 return Err(LoadRefused::UnsupportedScheme);
             }
-            let next_origin = if self.shared.is_portal && url != "about:blank" {
+            let pinned = self.shared.is_portal
+                || self
+                    .shared
+                    .bridge_handlers
+                    .iter()
+                    .any(|h| h == crate::embed::PLUGIN_HOST_HANDLER);
+            let next_origin = if pinned && url != "about:blank" {
                 Some(
                     handlers::canonical_portal_origin(&url)
                         .ok_or(LoadRefused::UnsupportedScheme)?,

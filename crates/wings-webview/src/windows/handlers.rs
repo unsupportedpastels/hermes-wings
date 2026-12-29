@@ -1,7 +1,7 @@
 //! WebView2 policy, IPC bridge, navigation, and accelerator event handlers.
 
 use crate::bridge::PORTAL_BRIDGE_HANDLER;
-use crate::embed::PORTAL_EMBED_BRIDGE_HANDLER;
+use crate::embed::{PLUGIN_HOST_HANDLER, PORTAL_EMBED_BRIDGE_HANDLER};
 use crate::events::{
     MAX_INLINE_BRIDGE_BYTES, is_inline_preview_blank_url, is_inline_preview_handler,
 };
@@ -13,7 +13,10 @@ const VK_OEM_COMMA: u32 = 0xBC;
 
 /// Returns `true` for the embedded Portal bridge handler names.
 pub(super) fn is_portal_bridge_handler(name: &str) -> bool {
-    name == PORTAL_BRIDGE_HANDLER || name == PORTAL_EMBED_BRIDGE_HANDLER
+    matches!(
+        name,
+        PORTAL_BRIDGE_HANDLER | PORTAL_EMBED_BRIDGE_HANDLER | PLUGIN_HOST_HANDLER
+    )
 }
 
 /// Returns `true` when `url` starts with an `http:` or `https:` scheme.
@@ -112,15 +115,12 @@ pub(crate) fn route_web_message(
 
     let handler = if let Some(name) = explicit_handler {
         bridge_handlers.iter().find(|h| h.as_str() == name)
+    } else if parsed.get("type").and_then(|v| v.as_str()) == Some("guest.pluginHost") {
+        // WebView2 posts the envelope itself, without a named WebKit handler.
+        bridge_handlers.iter().find(|h| *h == PLUGIN_HOST_HANDLER)
     } else {
-        bridge_handlers
-            .iter()
-            .find(|h| h.as_str() == PORTAL_BRIDGE_HANDLER)
-            .or_else(|| {
-                bridge_handlers
-                    .iter()
-                    .find(|h| h.as_str() == PORTAL_EMBED_BRIDGE_HANDLER)
-            })
+        let find = |name| bridge_handlers.iter().find(|h| h.as_str() == name);
+        find(PORTAL_BRIDGE_HANDLER).or_else(|| find(PORTAL_EMBED_BRIDGE_HANDLER))
     };
     let Some(handler) = handler else {
         return WebMessageRoute::Ignore;

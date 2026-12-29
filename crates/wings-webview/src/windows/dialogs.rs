@@ -451,6 +451,39 @@ mod tests {
     }
 
     #[test]
+    fn plugin_host_receives_its_own_unnamed_webview2_messages() {
+        use crate::embed::{PLUGIN_HOST_HANDLER, PLUGIN_HOST_PATH, plugin_host_options};
+        let options = plugin_host_options(String::new());
+        let pinned = "http://127.0.0.1:41234";
+        let url = format!("{pinned}{PLUGIN_HOST_PATH}");
+        for raw in [
+            r#"{"type":"guest.pluginHost","payload":{"method":"desktopPluginsRoot","id":"ph-1","op":"bridge","args":[]}}"#,
+            r#"{"type":"guest.pluginHost","payload":{"op":"ready"}}"#,
+        ] {
+            let route = |source, origin| {
+                route_web_message(raw, source, false, origin, &options.bridge_handlers)
+            };
+            assert_eq!(
+                route(&url, Some(pinned)),
+                WebMessageRoute::Bridge {
+                    handler: PLUGIN_HOST_HANDLER.into(),
+                    payload: raw.into(),
+                }
+            );
+            assert_eq!(route(&url, None), WebMessageRoute::Ignore);
+            assert_eq!(
+                route(&url, Some("http://127.0.0.1:41235")),
+                WebMessageRoute::Ignore
+            );
+            assert_eq!(route("about:blank", Some(pinned)), WebMessageRoute::Ignore);
+            assert_eq!(
+                route_web_message(raw, &url, false, Some(pinned), &[]),
+                WebMessageRoute::Ignore
+            );
+        }
+    }
+
+    #[test]
     fn route_web_message_rejects_external_and_handles_portal_bridge_objects() {
         let handlers = vec![
             PORTAL_BRIDGE_HANDLER.to_owned(),
