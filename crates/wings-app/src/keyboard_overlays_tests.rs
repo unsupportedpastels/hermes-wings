@@ -25,14 +25,7 @@ fn clear_http_client(rig: &mut FrRig) {
     // HTTP client so Enter/Space (delete_modal, rename_modal, folder_picker,
     // sidebar/right-panel/status-card actions, etc.) cannot spawn a real REST
     // worker thread that wakes GPUI's single-thread test scheduler.
-    rig.with(|ws, _, _| {
-        ws.secondary
-            .upstream()
-            .shared_client()
-            .write()
-            .unwrap()
-            .take();
-    });
+    rig.go_offline();
 }
 
 fn open_offline(cx: &mut TestAppContext, with_approval: bool) -> FrRig {

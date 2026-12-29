@@ -151,6 +151,15 @@ impl FrRig {
         rig
     }
 
+    /// Every dialog stays live but reads nothing: a thread that answers a request may wake
+    /// GPUI's test clock at any moment, and the test then fails by chance.
+    pub(super) fn go_offline(&mut self) {
+        self.with(|ws, _, _| {
+            let client = ws.secondary.upstream().shared_client();
+            client.write().unwrap().take();
+        });
+    }
+
     pub(super) fn with<R>(
         &mut self,
         f: impl FnOnce(&mut Ws, &mut Window, &mut Context<Ws>) -> R,

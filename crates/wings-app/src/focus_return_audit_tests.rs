@@ -148,6 +148,7 @@ pub(in super::super) fn run_full_audit(cx: &mut TestAppContext, range: std::ops:
             for mode in ["escape", "outside", "button", "action"] {
                 let mut rig = FrRig::open(cx, needs_approval);
                 seed_for_surface(&mut rig, name);
+                rig.go_offline();
                 rig.set_origin(origin);
                 if !open_surface(&mut rig, name, origin) {
                     rig.close();
