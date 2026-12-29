@@ -144,7 +144,24 @@ pub(crate) fn serialize(gateways: &Gateways) -> String {
         .filter(|(_, windows)| windows.iter().any(|w| !w.tabs.is_empty()))
         .map(|(url, windows)| (url.clone(), windows.iter().map(write_window).collect()))
         .collect();
-    json!({"version": VERSION, "gateways": all}).to_string()
+    let mut root = json!({"version": VERSION, "gateways": all});
+    let text = root.to_string();
+    if text.len() as u64 <= MAX_BYTES {
+        return text;
+    }
+    // Optional layout data must never make a readable flat list too large
+    // for this version or an older version to load.
+    for windows in root["gateways"]
+        .as_object_mut()
+        .into_iter()
+        .flatten()
+        .map(|(_, v)| v)
+    {
+        for window in windows.as_array_mut().into_iter().flatten() {
+            window["splits"] = Value::Null;
+        }
+    }
+    root.to_string()
 }
 
 pub(crate) fn load(path: &Path) -> Gateways {

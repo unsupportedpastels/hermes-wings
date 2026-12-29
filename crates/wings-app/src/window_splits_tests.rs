@@ -1,5 +1,35 @@
 use super::*;
 
+#[test]
+fn optional_layout_cannot_make_a_flat_file_unreadable() {
+    let mut window = saved(&["a", "b"], 1, &[0]);
+    window.splits = Some("x".repeat(1 << 20));
+    let all = Gateways::from([(GATEWAY.to_owned(), vec![window.clone()])]);
+    let output = tabs_file::serialize(&all);
+    assert!(output.len() <= 1 << 20, "oversized: {}", output.len());
+    window.splits = None;
+    assert_eq!(tabs_file::parse(output.as_bytes())[GATEWAY], [window]);
+}
+
+#[test]
+fn rebinding_drops_closed_hints_and_rejects_ambiguous_owners() {
+    let window = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
+    let tree = arrangement(&window);
+    let epoch = tree.epoch();
+    assert!(tree.clone().map_open(|_| Some("shared".into())).is_none());
+    let mut tree = tree
+        .map_open(|name| match name {
+            "default/a" => Some("first".to_owned()),
+            "default/c" => Some("third".to_owned()),
+            _ => None,
+        })
+        .unwrap();
+    assert_ne!(tree.epoch(), epoch);
+    assert_eq!(tree.on_screen(), ["first", "third"]);
+    assert!(!tree.save().contains("default"));
+    assert!(tree.reopen().is_none());
+}
+
 use crate::tabs_file::split_id;
 use wings_shell::split_layout::{Edge, Place, SplitLayout};
 
