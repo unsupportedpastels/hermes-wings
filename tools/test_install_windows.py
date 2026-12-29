@@ -359,6 +359,16 @@ class InstallWindowsTests(unittest.TestCase):
         self.assert_app("new")
         self.assertNotIn("curl", self.called())
 
+    def test_an_update_after_a_failure_does_not_use_the_old_downloads(self) -> None:
+        self.assertEqual(self.install(PAGES_FAIL="1").returncode, 1)
+        with zipfile.ZipFile(self.archives / "node.zip", "a") as node:
+            node.writestr("node-v1/README.md", "a newer version")
+        self.sums["node.zip"] = hashlib.sha256((self.archives / "node.zip").read_bytes()).hexdigest()
+        self.pin_hermes(self.sums)
+        res = self.install()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assert_app("new")
+
     def test_page_patches_are_applied_in_order(self) -> None:
         patches = self.clone / "tools" / "webapp-patches"
         patches.mkdir()

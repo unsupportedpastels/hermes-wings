@@ -324,11 +324,13 @@ function Build-Pages([string]$Pages, [string[]]$Patches) {
     # No sign-in, no question, none of the user's hooks, and files with the line ends of the commit.
     $quiet = @('-c', 'credential.helper=', '-c', "core.hooksPath=$Build\no-hooks", '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.longpaths=true')
     $in = $quiet + @('-C', $repo)
-    if (-not (Test-Path -LiteralPath "$Build\download.done")) {
-        Remove-Tree $repo
+    # What an earlier run left counts only if it belongs to this commit: an update can come in between.
+    $done = "$Build\download.done"
+    if (-not (Test-Path -LiteralPath $done) -or [IO.File]::ReadAllText($done) -ne $Pin) {
+        foreach ($name in 'download.done', 'hermes-agent.git', 'node.zip', 'pnpm-exe.tgz', 'pnpm.tgz') { Remove-Tree "$Build\$name" }
         & $Git init --quiet --bare --template= $repo
         Invoke-Logged 'download' $Git ($in + @('fetch', '--depth', '1', '--no-tags', $HermesRepo, $Pin))
-        [IO.File]::WriteAllText("$Build\download.done", $Pin)
+        [IO.File]::WriteAllText($done, $Pin)
     }
     $web = "$Build\web"
     Remove-Tree $web
@@ -365,7 +367,7 @@ function Build-Pages([string]$Pages, [string[]]$Patches) {
     Get-ChildItem -LiteralPath $Build -Filter pages-* | ForEach-Object { Remove-Tree $_.FullName }
     Move-Folder "$work\apps\desktop\dist-webapp" $Pages
     # Only the finished pages are needed from here on.
-    foreach ($name in 'web', 'hermes-agent.git', 'tools', 'pnpm-store', 'patches', 'download.done', 'source.tar', 'node.zip', 'pnpm-exe.tgz', 'pnpm.tgz') {
+    foreach ($name in 'download.done', 'web', 'hermes-agent.git', 'tools', 'pnpm-store', 'patches', 'source.tar', 'node.zip', 'pnpm-exe.tgz', 'pnpm.tgz') {
         Remove-Tree "$Build\$name"
     }
 }
