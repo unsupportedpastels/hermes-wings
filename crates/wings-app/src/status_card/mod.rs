@@ -65,7 +65,7 @@ fn shown<'a>(ws: &Ws, cx: &'a Cx<'_>) -> Option<&'a Tab> {
     if !ws.is_live_mode() {
         return None;
     }
-    displayed_tab(&cx.try_global::<Pcg>()?.0, displayed_view_id(ws))
+    displayed_tab(&cx.try_global::<Pcg>()?.0, ws.front_chat())
 }
 
 /// Brings the status stack in line with the client. Runs after each projection.

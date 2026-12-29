@@ -367,3 +367,80 @@ fn switching_back_to_opened_chat_reuses_git_status_until_reconnect_or_tool_finis
         .unwrap();
     assert_eq!(rig.seen(), [STATUS]);
 }
+
+/// A mouse-up (or an old input's Submit) may arrive after switching chats.
+/// Neither a second dialog nor the new chat's draft belongs to that event.
+#[gpui::test]
+fn an_old_worktree_submit_cannot_use_the_front_dialog(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    let open = |rig: &mut Rig, name: &str| {
+        rig.act(StatusAction::NewWorktree { base: None });
+        rig.wait();
+        rig.win
+            .update(&mut rig.vcx, |ws, _, cx| {
+                let view = displayed_view_id(ws).unwrap();
+                let input = ws.status_card.dialogs[&view].input.clone().unwrap();
+                input.update(cx, |i, cx| i.set_text(name, cx));
+                view
+            })
+            .unwrap()
+    };
+    let first = open(&mut rig, "alpha");
+    rig.project(|c| {
+        c.new_tab();
+        c.chat.cwd = Some("/srv/other".into());
+        c.chat.id = "another".into();
+    });
+    rig.project(|_| {});
+    let second = open(&mut rig, "beta");
+    assert_ne!(first, second);
+    rig.seen();
+    rig.win
+        .update(&mut rig.vcx, |ws, w, cx| {
+            dialogs::accept(ws, first, Some(w), cx);
+        })
+        .unwrap();
+    let seen = rig.seen();
+    assert!(!seen.iter().any(|s| s.contains("worktree/add")), "{seen:?}");
+    rig.win
+        .read_with(&rig.vcx, |ws, _| {
+            assert_eq!(displayed_view_id(ws), Some(second))
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_worktree_reply_cannot_take_the_next_chats_draft(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    rig.act(StatusAction::NewWorktree { base: None });
+    rig.wait();
+    let second = rig
+        .win
+        .update(&mut rig.vcx, |ws, w, cx| {
+            let view = displayed_view_id(ws).unwrap();
+            let input = ws.status_card.dialogs[&view].input.clone().unwrap();
+            input.update(cx, |i, cx| i.set_text("alpha", cx));
+            dialogs::accept(ws, view, Some(w), cx);
+            // Deliver the switch before the worker can apply its reply.
+            cx.update_global::<Pcg, _>(|g, _| {
+                g.0.new_tab();
+                g.0.chat.id = "second".into();
+                g.0.chat.cwd = Some("/srv/other".into());
+            });
+            ws.project_client_now(cx);
+            put_draft(ws, "second draft".into(), cx);
+            displayed_view_id(ws).unwrap()
+        })
+        .unwrap();
+    let seen = rig.seen();
+    assert_eq!(
+        seen.iter().filter(|s| s.contains("worktree/add")).count(),
+        1
+    );
+    rig.win
+        .read_with(&rig.vcx, |ws, cx| {
+            assert_eq!(displayed_view_id(ws), Some(second));
+            assert_eq!(ws.composer_input.read(cx).text(), "second draft");
+        })
+        .unwrap();
+}

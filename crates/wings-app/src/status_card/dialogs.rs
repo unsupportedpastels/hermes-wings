@@ -280,6 +280,9 @@ pub(crate) fn blocker(ws: &Ws, view: u64, cx: &Cx<'_>) -> Option<&'static str> {
 
 /// `true` when the main button would do something.
 pub(crate) fn can_accept(ws: &Ws, view: u64, cx: &Cx<'_>) -> bool {
+    if ws.front_chat() != Some(view) || displayed_view_id(ws) != Some(view) {
+        return false;
+    }
     let Some(dialog) = ws.status_card.dialogs.get(&view).filter(|d| !d.busy) else {
         return false;
     };
@@ -370,7 +373,10 @@ pub(crate) fn pick_branch(
     window: &mut Window,
     cx: &mut Cx<'_>,
 ) {
-    if ws.status_card.dialogs.get(&view).is_none_or(|d| d.busy) {
+    if ws.front_chat() != Some(view)
+        || displayed_view_id(ws) != Some(view)
+        || ws.status_card.dialogs.get(&view).is_none_or(|d| d.busy)
+    {
         return;
     }
     if let Some(path) = branch.path {

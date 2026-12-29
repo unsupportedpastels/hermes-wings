@@ -453,6 +453,8 @@ pub(super) fn start_work(
     place.low_disk = None;
     let draft = dialog.draft;
     (dialog.busy, dialog.error) = (true, None);
+    let editor = ws.front_editor_id();
+    let origin = target.clone();
     cx.notify();
     let mut body = body;
     body["path"] = json!(folder.path);
@@ -475,6 +477,13 @@ pub(super) fn start_work(
         };
         cx.update(|cx| read(after, folder, Want { worktrees: true }, cx));
         let finish = |ws: &mut Ws, window: Option<&mut Window>, cx: &mut Cx<'_>| {
+            // Completion belongs to the exact editor that confirmed. The
+            // server may have made a checkout while the user was typing in
+            // another chat. Never transfer that chat's draft or steal focus.
+            let active = ws.front_chat() == Some(view)
+                && displayed_view_id(ws) == Some(view)
+                && ws.front_editor_id() == editor
+                && !origin.is_stale(ws);
             let dialog = ws.status_card.dialogs.get_mut(&view);
             let Some(dialog) = dialog.filter(|d| d.draft == draft) else {
                 return;
@@ -486,7 +495,7 @@ pub(super) fn start_work(
                     if let (Some(low), Some(place)) = (low, &mut dialog.place) {
                         place.low_disk = Some(low);
                         let cancel = dialog.focus.clone();
-                        if let Some(window) = window {
+                        if active && let Some(window) = window {
                             window.focus(&cancel, cx);
                         }
                         cx.notify();
@@ -500,7 +509,9 @@ pub(super) fn start_work(
                 }
                 Ok(path) => {
                     ws.status_card.dialogs.remove(&view);
-                    open_chat_in(ws, path, window, cx);
+                    if active {
+                        open_chat_in(ws, path, window, cx);
+                    }
                 }
             }
         };
