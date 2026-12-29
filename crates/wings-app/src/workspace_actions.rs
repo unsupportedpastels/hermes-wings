@@ -3,6 +3,8 @@
 #[path = "overview_actions.rs"]
 pub(crate) mod overview_actions;
 pub(crate) use overview_actions::browser_pane;
+#[path = "chat_dispatch.rs"]
+mod chat_dispatch;
 #[path = "secondary_closed.rs"]
 pub(crate) mod closed_page;
 #[path = "picker_select_glue.rs"]
@@ -65,6 +67,12 @@ impl WingsWorkspace {
     /// Applies a [`ShellAction`] emitted by the nav rail, tab bar, status bar,
     /// command palette, or toast stack.
     pub fn handle_shell_action(&mut self, action: ShellAction, w: &mut Window, cx: &mut C<'_>) {
+        if self.chat_owner.is_some() {
+            self.window_action(w, cx, move |ws, w, cx| {
+                ws.handle_shell_action(action, w, cx)
+            });
+            return;
+        }
         if let ShellAction::PointAtNav(page) = action {
             return crate::secondary::ahead::point_at(self, page, w, cx);
         }
@@ -513,31 +521,6 @@ impl WingsWorkspace {
             }
             other => self.sidebar_extra(other, window, cx),
         }
-    }
-    /// Applies a [`TranscriptAction`] emitted by the transcript view or hover cards.
-    pub fn handle_transcript_action(&mut self, action: TranscriptAction, cx: &mut Context<Self>) {
-        if !crate::workspace::workspace_scroll::timeline_glue::actions::intercept(
-            self, &action, None, cx,
-        ) {
-            self.apply_transcript_action(action, None, cx);
-        }
-    }
-    pub(crate) fn handle_transcript_action_in(&mut self, a: Ta, w: &mut Window, cx: &mut C<'_>) {
-        if !crate::workspace::workspace_scroll::timeline_glue::actions::intercept(
-            self,
-            &a,
-            Some(w),
-            cx,
-        ) {
-            self.apply_transcript_action(a, Some(w), cx);
-        }
-    }
-    /// Applies a [`ComposerAction`] emitted by the docked composer card.
-    pub fn handle_composer_action(&mut self, action: ComposerAction, cx: &mut Context<Self>) {
-        self.apply_composer_action(action, None, cx);
-    }
-    pub(crate) fn handle_composer_action_in(&mut self, a: Ca, w: &mut Window, cx: &mut C<'_>) {
-        self.apply_composer_action(a, Some(w), cx);
     }
     fn maybe_load_models_on_open(&self, cx: &mut Context<Self>) {
         if self.connection_mode != ConnectionMode::Connected {

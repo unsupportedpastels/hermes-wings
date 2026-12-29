@@ -544,6 +544,12 @@ impl WingsWorkspace {
         if !self.is_live_mode() || !cx.has_global::<Pcg>() {
             return;
         }
+        if self.chat_owner.is_some() {
+            if self.project_bound_pane(cx) {
+                cx.notify();
+            }
+            return;
+        }
         stream_gate::caught_up(self);
         let open = self.shell.context_usage_shown();
         let view = selected_status_view(&cx.global::<Pcg>().0);

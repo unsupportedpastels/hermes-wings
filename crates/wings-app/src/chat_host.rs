@@ -18,6 +18,7 @@ use wings_shell::split_layout::SplitLayout;
 
 #[derive(Clone)]
 pub(crate) struct Owner {
+    pub(crate) window: gpui::WeakEntity<Ws>,
     retired: Rc<std::cell::Cell<bool>>,
     generation: u64,
     binding: u64,
@@ -26,9 +27,15 @@ pub(crate) struct Owner {
     pub(crate) view: u64,
 }
 impl Owner {
-    fn of(generation: u64, client: &Client, view: u64) -> Option<Self> {
+    fn of(
+        generation: u64,
+        client: &Client,
+        view: u64,
+        window: gpui::WeakEntity<Ws>,
+    ) -> Option<Self> {
         let tab = client.tabs.get(client.index_of(view)?)?;
         Some(Self {
+            window,
             retired: Default::default(),
             generation,
             binding: tab.binding,
@@ -37,7 +44,7 @@ impl Owner {
             view,
         })
     }
-    fn current(&self, generation: u64, cx: &App) -> bool {
+    pub(crate) fn current(&self, generation: u64, cx: &App) -> bool {
         if self.retired.get() || generation != self.generation {
             return false;
         }
@@ -65,6 +72,7 @@ struct Slot {
     chat: Entity<Ws>,
     owner: Owner,
     drawn: Option<PaneRevision>,
+    _toasts: gpui::Subscription,
 }
 impl Drop for Slot {
     fn drop(&mut self) {
@@ -73,6 +81,14 @@ impl Drop for Slot {
 }
 
 impl Ws {
+    /// The view shown by this window, not necessarily the app's selected tab.
+    /// The window's navigation, status and secondary surfaces share this source.
+    pub(crate) fn front_chat(&self) -> Option<u64> {
+        if let Some(layout) = self.live.splits.as_ref().filter(|l| l.host.is_some()) {
+            return layout.tree.chat_of(layout.tree.focused_tab())?.parse().ok();
+        }
+        super::draft_store::displayed_view_id(self)
+    }
     // No sidebar, tab list, bridge, preferences, secondary navigation or window
     // lifecycle. Pin this view only while reading its agent's selected state.
     pub(crate) fn project_bound_pane(&mut self, cx: &mut Context<Self>) -> bool {
@@ -126,7 +142,7 @@ impl Ws {
         true
     }
     /// A retired editor can still deliver a platform commit or mouse-up.
-    pub(super) fn chat_current(&self, cx: &App) -> bool {
+    pub(crate) fn chat_current(&self, cx: &App) -> bool {
         self.chat_owner.as_ref().is_none_or(|owner| {
             owner.current(self.live.connection_generation, cx)
                 && super::draft_store::displayed_view_id(self) == Some(owner.view)
@@ -137,10 +153,26 @@ impl Ws {
 impl Slot {
     fn new(root: &Ws, owner: Owner, cx: &mut Context<Ws>) -> Self {
         let chat = cx.new(|cx| Ws::new_pane(root, owner.clone(), cx));
+        let _toasts = cx.observe(&chat, |root, chat, cx| {
+            if chat.read(cx).shell.toasts.is_empty() {
+                return;
+            }
+            let items = chat.update(cx, |ws, _| std::mem::take(&mut ws.shell.toasts));
+            if !chat.read(cx).chat_current(cx) {
+                return;
+            }
+            for mut item in items {
+                item.id = format!("toast-{}", root.next_toast_id);
+                root.next_toast_id += 1;
+                root.shell.push_toast(item);
+            }
+            cached_panes::redraw_chrome(root, cx);
+        });
         Self {
             chat,
             owner,
             drawn: None,
+            _toasts,
         }
     }
     fn sync(&mut self, root: &Ws, cx: &mut Context<Ws>) {
@@ -199,9 +231,12 @@ impl Host {
                     continue;
                 }
             }
-            let Some(owner) =
-                Owner::of(root.live.connection_generation, &cx.global::<Pcg>().0, view)
-            else {
+            let Some(owner) = Owner::of(
+                root.live.connection_generation,
+                &cx.global::<Pcg>().0,
+                view,
+                cx.weak_entity(),
+            ) else {
                 continue;
             };
             self.slots
