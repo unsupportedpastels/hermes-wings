@@ -62,8 +62,10 @@ pub mod stub {
 
     pub type Answer = Box<dyn FnMut(&str, &Value) -> Value + Send>;
 
-    /// Serves `answer` on a local socket; each reply is the frame's `result`. Returns its address.
-    pub fn serve(mut answer: Answer) -> String {
+    /// Serves `answer` on a local address, to any number of sockets; each reply is the frame's
+    /// `result`. Returns the address.
+    pub fn serve(answer: Answer) -> String {
+        let answer = std::sync::Arc::new(std::sync::Mutex::new(answer));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let url = format!("http://{}", listener.local_addr().expect("address"));
         std::thread::spawn(move || {
@@ -75,28 +77,32 @@ pub mod stub {
                 listener.set_nonblocking(true).expect("nonblocking");
                 let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
                 while let Ok((stream, _)) = listener.accept().await {
-                    let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else {
-                        continue;
-                    };
-                    let ready = json!({"jsonrpc": "2.0", "method": "event",
+                    let answer = std::sync::Arc::clone(&answer);
+                    tokio::spawn(async move {
+                        let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else {
+                            return;
+                        };
+                        let ready = json!({"jsonrpc": "2.0", "method": "event",
                         "params": {"type": "gateway.ready",
                             "payload": {"session_authority": true}}});
-                    let _ = socket.send(Message::text(ready.to_string())).await;
-                    while let Some(Ok(message)) = socket.next().await {
-                        let Ok(text) = message.to_text() else { break };
-                        let Ok(ask) = serde_json::from_str::<Value>(text) else {
-                            break;
-                        };
-                        let method = ask["method"].as_str().unwrap_or_default();
-                        // The handshake is not one of the calls under test.
-                        let result = if ask["id"].is_string() {
-                            json!({"capabilities_result": {}})
-                        } else {
-                            answer(method, &ask["params"])
-                        };
-                        let frame = json!({"jsonrpc": "2.0", "id": ask["id"], "result": result});
-                        let _ = socket.send(Message::text(frame.to_string())).await;
-                    }
+                        let _ = socket.send(Message::text(ready.to_string())).await;
+                        while let Some(Ok(message)) = socket.next().await {
+                            let Ok(text) = message.to_text() else { break };
+                            let Ok(ask) = serde_json::from_str::<Value>(text) else {
+                                break;
+                            };
+                            let method = ask["method"].as_str().unwrap_or_default();
+                            // The handshake is not one of the calls under test.
+                            let result = if ask["id"].is_string() {
+                                json!({"capabilities_result": {}})
+                            } else {
+                                (answer.lock().expect("answer"))(method, &ask["params"])
+                            };
+                            let frame =
+                                json!({"jsonrpc": "2.0", "id": ask["id"], "result": result});
+                            let _ = socket.send(Message::text(frame.to_string())).await;
+                        }
+                    });
                 }
             });
         });

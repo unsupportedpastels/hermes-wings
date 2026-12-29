@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
-use wings_protocol::api::{Connection, Rx};
+use wings_protocol::api::{Connection, Event, Rx};
 use wings_protocol::remote_rpc::stub;
 
 use super::*;
@@ -143,7 +143,7 @@ fn every_agent_is_counted_over_the_socket_of_the_first(cx: &mut TestAppContext) 
     rig.set("research", 7);
     rig.tick(after(90));
     rig.wait_for(15);
-    assert_eq!(rig.asked(), ["ops", "research"], "once a minute");
+    assert_eq!(rig.asked(), ["default", "ops", "research"], "once a minute");
 
     // A new connection asks all of them again.
     for agent in ["default", "ops", "research"] {
@@ -152,4 +152,54 @@ fn every_agent_is_counted_over_the_socket_of_the_first(cx: &mut TestAppContext) 
     rig.client(Client::force_reconnect);
     rig.wait_for(3);
     assert_eq!(rig.asked(), ["default", "ops", "research"], "reconnect");
+}
+
+/// Opens a result of `agent` as the Inbox page does, and hands on what its new socket says.
+fn open_result(rig: &mut Rig, agent: &str, id: &str) {
+    rig.client(|c| assert!(c.open_agent_session_in_place(agent, id)));
+    let (win, news) = (rig.win, &rig.news);
+    wait_until(&mut rig.v, |v| {
+        for event in news.try_iter() {
+            v.update_global::<Pcg, _>(|g, _| g.0.event(event));
+            win.update(v, |ws, w, cx| ws.sync_from_client(w, cx))
+                .unwrap();
+            v.run_until_parked();
+        }
+        v.update_global::<Pcg, _>(|g, _| {
+            let c = &g.0;
+            c.profile() == agent && c.phase == Phase::Online
+        })
+    });
+}
+
+/// The agent of an opened result is in front when the result is marked as read.
+#[gpui::test]
+fn the_count_falls_when_a_result_of_another_agent_is_read(cx: &mut TestAppContext) {
+    let start = Instant::now();
+    let after = |secs| start + Duration::from_secs(secs);
+    let heard = |slot, seq, id: &str| Event::Agent {
+        slot,
+        event: Box::new(scoped_sessions_changed("ops", seq, &[id], &[])),
+    };
+    let mut rig = Rig::new(cx, [("default", 3), ("ops", 3), ("research", 3)]);
+    rig.wait_for(9);
+    open_result(&mut rig, "ops", "cron_ops_0");
+    rig.wait_for(9);
+
+    // The socket of `ops` tells of it.
+    rig.set("ops", 2);
+    rig.client(|c| c.event(heard(c.agent_slot(), 1, "cron_ops_0")));
+    rig.tick(after(20));
+    rig.wait_for(8);
+
+    // Only the main socket does.
+    rig.set("ops", 1);
+    rig.client(|c| c.event(heard(0, 2, "cron_ops_1")));
+    rig.tick(after(40));
+    rig.wait_for(7);
+
+    // Nobody does.
+    rig.set("ops", 0);
+    rig.tick(after(110));
+    rig.wait_for(6);
 }

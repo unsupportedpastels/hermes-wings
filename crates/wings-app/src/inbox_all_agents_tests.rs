@@ -170,9 +170,13 @@ fn the_button_sums_every_agent_in_every_window(cx: &mut TestAppContext) {
     // Within a minute nothing is read again. After it each agent once, so a failure mends itself.
     assert!(rig.tick(cx, 20).is_empty() && rig.tick(cx, 55).is_empty());
     let again = rig.tick(cx, 81);
-    assert_eq!(who(&again), ["ops", "research"]);
+    assert_eq!(who(&again), ["default", "ops", "research"]);
     for (id, _, params) in again {
-        let unread = if params["profile"] == "ops" { 2 } else { 4 };
+        let unread = match params["profile"].as_str().unwrap() {
+            "default" => 3,
+            "ops" => 2,
+            _ => 4,
+        };
         rig.answer(cx, id, Ok(page(unread)));
     }
     assert_eq!(rig.rails(cx), [Some(9); 4]);
@@ -253,8 +257,11 @@ fn a_change_reads_only_the_agent_it_is_about(cx: &mut TestAppContext) {
     // The gateway may say nothing about an agent it has not served yet: one read a minute for all
     // windows. The one without an Inbox stays out of it.
     let calls = rig.tick(cx, 81);
-    assert_eq!(who(&calls), ["ops"]);
-    rig.answer(cx, calls[0].0, Ok(page(8)));
+    assert_eq!(who(&calls), ["default", "ops"]);
+    for (id, _, params) in calls {
+        let unread = if params["profile"] == "ops" { 8 } else { 1 };
+        rig.answer(cx, id, Ok(page(unread)));
+    }
     assert_eq!(rig.rails(cx), [Some(9); 4]);
 }
 
@@ -287,9 +294,10 @@ fn the_minute_read_leaves_the_usage_read_of_an_open_model_menu_alone(cx: &mut Te
     };
     assert!(rig.tick(cx, 20).is_empty());
     let calls = rig.tick(cx, 81);
-    assert_eq!(who(&calls), ["ops", "research"]);
-    for (id, ..) in calls {
-        rig.answer(cx, id, Ok(page(2)));
+    assert_eq!(who(&calls), ["default", "ops", "research"]);
+    for (id, _, params) in calls {
+        let unread = if params["profile"] == "default" { 1 } else { 2 };
+        rig.answer(cx, id, Ok(page(unread)));
     }
     assert!(on(cx, |c| c.picker_usage_loading()));
     let window = json!([{"label": "Month", "used_percent": 14.3}]);

@@ -185,14 +185,13 @@ pub(crate) fn read_missing(
     }
 }
 
-/// Whether `profile` is read here. The agent in front has its own, more exact path, one without
-/// an Inbox is left alone, and `read_missing` asks one that was never read.
-fn read_beside_front(profile: &str, cx: &App) -> bool {
-    let is_front = norm_profile(cx.global::<Pcg>().0.profile()) == profile;
+/// Whether `profile` is read again here. One without an Inbox is left alone, and `read_missing`
+/// asks one that was never read.
+fn has_count(profile: &str, cx: &App) -> bool {
     let shared = cx.try_global::<SharedSidecarGlobal>();
     let entry = shared.and_then(|g| g.inbox.get(profile));
     let has_inbox = |e: &Entry| e.badge.as_ref().is_none_or(|b| b.unread.is_some());
-    !is_front && entry.is_some_and(has_inbox)
+    entry.is_some_and(has_inbox)
 }
 
 /// The gateway tells of changes only at agents it has served before, and reading an Inbox does not
@@ -230,21 +229,24 @@ pub(super) fn poll_others(
         waiting.drain(..room).collect::<Vec<_>>()
     });
     for profile in next {
-        if read_beside_front(&profile, cx) {
+        if has_count(&profile, cx) {
             refresh_inbox(ws, &profile, true, w, cx);
         }
     }
 }
 
-/// Reads the count of every other agent whose change may be about its Inbox.
+/// Reads the count of every agent whose change another agent's socket told of and may be about its
+/// Inbox. `front_heard`: the agent in front heard of a change itself, a more exact path.
 pub(super) fn read_changed(
     ws: &mut WingsWorkspace,
     changes: HashMap<String, SessionsDelta>,
+    front_heard: bool,
     w: &mut Window,
     cx: &mut Context<WingsWorkspace>,
 ) {
     for (profile, delta) in changes {
-        if !read_beside_front(&profile, cx) {
+        let is_front = norm_profile(cx.global::<Pcg>().0.profile()) == profile;
+        if (is_front && front_heard) || !has_count(&profile, cx) {
             continue;
         }
         let rows = ws.live.dirty_refresh.session_meta.for_profile(&profile);

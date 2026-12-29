@@ -104,7 +104,7 @@ pub(crate) fn drain_network_dirty_at(
         let changes = cx.update_global::<Pcg, _>(|g, _| g.0.take_other_changes());
         if !changes.is_empty() {
             with_shared(cx, |g| g.last_others_drain = Some(now));
-            super::inbox::read_changed(ws, changes, window, cx);
+            super::inbox::read_changed(ws, changes, run_delta.is_some(), window, cx);
         }
     }
     super::inbox::poll_others(ws, now, window, cx);
