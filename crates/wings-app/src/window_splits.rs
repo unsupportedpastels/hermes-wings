@@ -1,0 +1,129 @@
+//! Split names belong to the flat tabs of one window. On disk they name
+//! agent/chat or agent/draft; in memory they name the exact protocol view.
+//! The strip ID is neither: another agent can take it on the next projection.
+
+use super::*;
+use crate::live_client::LiveState;
+use crate::tabs_file::split_id;
+use wings_shell::split_layout::{Place, SplitLayout, Tab};
+
+pub(crate) struct Layout {
+    gateway: String,
+    tree: SplitLayout,
+}
+
+pub(super) struct Restored {
+    pub(super) pins: Vec<u64>,
+    layout: Option<Box<Layout>>,
+}
+
+impl Restored {
+    pub(super) fn new(saved: &SavedWindow, views: &[Option<u64>], client: &Client) -> Self {
+        let pins = saved
+            .pinned
+            .iter()
+            .filter_map(|at| views.get(*at).copied().flatten())
+            .collect();
+        let layout = Layout::restore(saved, views, client).map(Box::new);
+        Self { pins, layout }
+    }
+
+    pub(super) fn apply(self, ws: &mut Ws) {
+        ws.live.pins_to_restore.extend(self.pins);
+        ws.live.splits = self.layout;
+    }
+}
+
+impl Layout {
+    fn restore(saved: &SavedWindow, views: &[Option<u64>], client: &Client) -> Option<Self> {
+        let text = saved.splits.as_deref()?;
+        let gateway = client.gateway_url()?.to_owned();
+        let mut names = HashMap::new();
+        for (tab, view) in saved.tabs.iter().zip(views) {
+            // Only a binding granted by restore_tabs or the early-tab handoff
+            // can enter this window. Never look up the chat on another owner.
+            if let Some(view) = view
+                && names.insert(split_id(tab), *view).is_some()
+            {
+                return None;
+            }
+        }
+        let tree = SplitLayout::restore(text, |id| names.contains_key(id))?;
+        let mut tree = tree.map_open(|id| names.get(id).map(u64::to_string))?;
+        if let Some(view) = saved.front.and_then(|i| views.get(i).copied().flatten()) {
+            tree.show(&view.to_string());
+        }
+        tree.is_split().then_some(Self { gateway, tree })
+    }
+
+    /// Save only the views that made it into the flat, version-one list.
+    /// Empty tabs and remote tabs are not durable under that contract.
+    pub(super) fn save(
+        &self,
+        client: &Client,
+        saved: &SavedWindow,
+        views: &[u64],
+    ) -> Option<String> {
+        if client.gateway_url()? != self.gateway {
+            return None;
+        }
+        let names: HashMap<_, _> = views
+            .iter()
+            .copied()
+            .zip(saved.tabs.iter().map(split_id))
+            .collect();
+        let tree = self
+            .tree
+            .clone()
+            .map_open(|id| names.get(&id.parse::<u64>().ok()?).cloned())?;
+        tree.is_split().then(|| tree.save())
+    }
+
+    fn reconcile(&mut self, client: &Client, ids: &HashMap<String, u64>) -> bool {
+        if client.gateway_url() != Some(self.gateway.as_str()) {
+            return false;
+        }
+        let visible: HashSet<_> = ids.values().copied().collect();
+        let tree = &mut self.tree;
+        let retired: Vec<_> = tree
+            .panes()
+            .into_iter()
+            .flat_map(|p| p.tabs())
+            .filter_map(|t| tree.chat_of(t))
+            .filter(|id| !id.parse::<u64>().is_ok_and(|v| visible.contains(&v)))
+            .map(str::to_owned)
+            .collect();
+        for id in retired {
+            tree.forget(&id);
+        }
+        if tree.main_chat().is_none() {
+            tree.close(&Tab::Main);
+        }
+        if !tree.is_split() {
+            return false;
+        }
+        for tab in &client.tabs {
+            if visible.contains(&tab.view_id) {
+                let id = tab.view_id.to_string();
+                if tree.tab_of(&id).is_none() {
+                    tree.open(&id, None, Place::END);
+                }
+            }
+        }
+        if let Some(tab) = client.tabs.get(client.selected) {
+            let id = tab.view_id.to_string();
+            if tree.chat_of(tree.focused_tab()) != Some(&id) {
+                tree.show(&id);
+            }
+        }
+        true
+    }
+}
+
+pub(crate) fn project(client: &Client, live: &mut LiveState) {
+    if let Some(layout) = live.splits.as_mut()
+        && !layout.reconcile(client, &live.tab_view_ids)
+    {
+        live.splits = None;
+    }
+}

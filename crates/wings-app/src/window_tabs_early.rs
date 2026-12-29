@@ -3,13 +3,13 @@
 use super::*;
 
 /// Opens saved tabs behind the open ones, and shows the front one when `show` is set, the user
-/// has not started anything and wants the last chat back. Returns the ids to pin.
+/// has not started anything and wants the last chat back. Returns the pin and layout bindings.
 pub(super) fn restore(
     saved: &SavedWindow,
     early: Option<&str>,
     show: bool,
     cx: &mut App,
-) -> Vec<u64> {
+) -> splits::Restored {
     cx.update_global::<Pcg, _>(|g, _| {
         let client = &mut g.0;
         if let Some(id) = early {
@@ -46,11 +46,7 @@ pub(super) fn restore(
                 client.reorder_tabs(&[first], None);
             }
         }
-        saved
-            .pinned
-            .iter()
-            .filter_map(|at| views.get(*at).copied().flatten())
-            .collect()
+        splits::Restored::new(saved, &views, client)
     })
 }
 

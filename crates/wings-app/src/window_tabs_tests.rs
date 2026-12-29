@@ -39,6 +39,9 @@ fn a_pin_belongs_to_its_agent_when_chat_ids_match(cx: &mut TestAppContext) {
     assert_eq!(back.tabs[back.pinned[0]].agent, "ops");
 }
 
+#[path = "window_splits_tests.rs"]
+mod split_restart;
+
 const GATEWAY: &str = "https://qa.example.test";
 
 struct Rig {
@@ -611,7 +614,7 @@ fn the_chat_opened_early_takes_its_place_among_the_tabs(cx: &mut TestAppContext)
                 g.0.open_session_in_place("b");
                 assert_eq!((g.0.tabs.len(), g.0.chat.stored.as_str()), (1, "b"));
             });
-            let pins = restore(&window, Some("b"), true, cx);
+            let pins = restore(&window, Some("b"), true, cx).pins;
             let client = &cx.global::<Pcg>().0;
             let chats = client.tabs.iter().map(|t| t.chat.stored.clone());
             (

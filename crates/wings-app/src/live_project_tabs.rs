@@ -64,6 +64,7 @@ pub(super) fn project_tabs(
         item.unread = !item.active && (tab.unread || item.status == SessionDotState::Unread);
         tabs.push(item);
     }
+    crate::window_tabs::splits::project(client, live);
     live_project_glue::ra::replace_shell_tabs(shell, tabs);
 }
 

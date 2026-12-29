@@ -86,6 +86,7 @@ pub struct LiveState {
     pub model_lookup: HashMap<String, Model>,
     pub tab_view_ids: HashMap<String, u64>,
     pub(crate) pins_to_restore: Vec<u64>,
+    pub(crate) splits: Option<Box<crate::window_tabs::splits::Layout>>,
     pub active_effort_binding: Option<u64>,
     pub last_phase: Option<Phase>,
     pub last_timeline_rev: Option<(u64, u64, u64)>,

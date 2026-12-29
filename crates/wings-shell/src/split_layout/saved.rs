@@ -202,6 +202,75 @@ impl<'a> Reader<'a> {
 }
 
 impl SplitLayout {
+    /// Rebinds the open tabs to a new identity namespace (saved names or live
+    /// views). Closed-tab hints belong to the old owner. Never merge two tabs
+    /// when the new owner cannot distinguish them.
+    pub fn map_open(mut self, mut map: impl FnMut(&str) -> Option<String>) -> Option<Self> {
+        let mut ids = std::collections::HashMap::new();
+        let mut used = HashSet::new();
+        let mut gone = Vec::new();
+        for id in self
+            .main_chat()
+            .into_iter()
+            .chain(self.open.iter().map(|o| o.id.as_str()))
+        {
+            if let Some(next) = map(id) {
+                if next.is_empty() || !used.insert(next.clone()) {
+                    return None;
+                }
+                ids.insert(id.to_owned(), next);
+            } else {
+                gone.push(id.to_owned());
+            }
+        }
+        for id in gone {
+            self.forget(&id);
+        }
+        if self.main_chat.is_none() {
+            self.close(&Tab::Main);
+        }
+        let main = self.main_chat.take()?;
+        self.main_chat = Some(ids.get(&main)?.clone());
+        let remap = |tab: &mut Tab| {
+            if let Tab::Chat(id) = tab {
+                if *id == main {
+                    *tab = Tab::Main;
+                } else {
+                    *id = ids.get(id)?.clone();
+                }
+            }
+            Some(())
+        };
+        fn visit(node: &mut Node, remap: &impl Fn(&mut Tab) -> Option<()>) -> Option<()> {
+            match node {
+                Node::Pane(pane) => {
+                    remap(&mut pane.active)?;
+                    pane.tabs.iter_mut().try_for_each(remap)
+                }
+                Node::Split(split) => split.children.iter_mut().try_for_each(|n| visit(n, remap)),
+            }
+        }
+        visit(&mut self.root, &remap)?;
+        for open in &mut self.open {
+            open.id = ids.get(&open.id)?.clone();
+            if remap(&mut open.anchor).is_none() {
+                open.anchor = Tab::Main;
+            }
+            if let Place::Strip { before: Some(tab) } = &mut open.place
+                && remap(tab).is_none()
+            {
+                open.place = Place::END;
+            }
+        }
+        self.closed.clear();
+        self.shares.clear();
+        self.openers.clear();
+        self.pending.clear();
+        self.remember_focus();
+        self.rebind();
+        Some(self)
+    }
+
     /// The layout as text, to save per gateway and profile. It holds the panes, their tabs and
     /// sizes, and the main chat. Focus and tabs that can be reopened are not saved.
     pub fn save(&self) -> String {

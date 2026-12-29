@@ -11,8 +11,7 @@
 //! ```
 //!
 //! `splits` is the text of `wings_shell::split_layout::SplitLayout::save`. Its chats are named by
-//! [`split_id`], so every chat in it is one of `tabs`. Nothing draws splits yet; the text is kept
-//! as it is, and `null` means one pane.
+//! [`split_id`], so every chat in it is one of `tabs`. `null` means one pane.
 //!
 //! Saved text is not trusted: a window that makes no sense is left out.
 
@@ -47,9 +46,14 @@ pub(crate) struct SavedWindow {
 pub(crate) type Gateways = BTreeMap<String, Vec<SavedWindow>>;
 
 /// The name of a chat inside `splits`.
-#[cfg(test)]
 pub(crate) fn split_id(tab: &SavedTab) -> String {
-    format!("{}/{}", tab.agent, tab.chat)
+    // A valid agent never contains a slash. Keep stored names compatible and
+    // put unsent drafts in a disjoint namespace, even across identical agents.
+    if tab.chat.is_empty() {
+        format!("/{}/{}", tab.agent, tab.draft)
+    } else {
+        format!("{}/{}", tab.agent, tab.chat)
+    }
 }
 
 pub(crate) fn default_path() -> Option<PathBuf> {

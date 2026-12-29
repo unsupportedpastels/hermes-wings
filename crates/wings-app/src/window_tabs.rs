@@ -24,6 +24,8 @@ use crate::workspace::WingsWorkspace;
 #[path = "window_tabs_early.rs"]
 mod saved_early;
 use saved_early::{Restored, last_closing, restore, take_over, to_write};
+#[path = "window_splits.rs"]
+pub(crate) mod splits;
 
 type Ws = WingsWorkspace;
 
@@ -344,9 +346,9 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
             if main.is_some() || stray.is_some() {
                 let main = main.unwrap_or_default();
                 ws.flush_live_draft_now(cx);
-                let pins = restore(&main, early.as_deref(), launch, cx);
+                let restored = restore(&main, early.as_deref(), launch, cx);
                 saved_early::set_aside(stray, &main, cx);
-                ws.live.pins_to_restore.extend(pins);
+                restored.apply(ws);
                 ws.sync_live_after(window, cx);
             }
             for other in others {
@@ -361,7 +363,7 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
 pub(crate) fn fill(ws: &mut Ws, saved: &SavedWindow, window: &mut Window, cx: &mut Context<Ws>) {
     let own = cx.entity_id();
     let early = global(cx).early;
-    let (prev, views, pins, shown) = cx.update_global::<Pcg, _>(|g, _| {
+    let (prev, views, restored, shown) = cx.update_global::<Pcg, _>(|g, _| {
         let client = &mut g.0;
         let prev = client.tabs.get(client.selected).map(|t| t.view_id);
         let mut views = client.restore_tabs(&saved.tabs);
@@ -376,13 +378,9 @@ pub(crate) fn fill(ws: &mut Ws, saved: &SavedWindow, window: &mut Window, cx: &m
             Some(at) if client.resume_last_session == Some(true) => client.select(at),
             _ => client.new_tab(),
         }
-        let pins: Vec<u64> = saved
-            .pinned
-            .iter()
-            .filter_map(|at| views.get(*at).copied().flatten())
-            .collect();
+        let restored = splits::Restored::new(saved, &views, client);
         let shown = client.tabs.get(client.selected).map(|t| t.view_id);
-        (prev, views, pins, shown)
+        (prev, views, restored, shown)
     });
     let state = global(cx);
     let mut taken = false;
@@ -395,7 +393,7 @@ pub(crate) fn fill(ws: &mut Ws, saved: &SavedWindow, window: &mut Window, cx: &m
         // The main window still draws it.
         redraw_windows(Some(own), false, cx);
     }
-    ws.live.pins_to_restore.extend(pins);
+    restored.apply(ws);
     show_apart(ws, prev, window, cx);
 }
 
@@ -444,11 +442,9 @@ fn note(ws: &Ws, own: EntityId, window: &Window, cx: &mut App) -> bool {
         cx.update_global::<Pcg, _>(|g, _| g.0.name_unsent_drafts());
     }
     let bounds = SavedWindowBounds::from_valid_window_bounds(window.window_bounds());
-    let saved = snapshot(ws, bounds, &cx.global::<Pcg>().0);
+    let next = snapshot(ws, bounds, &cx.global::<Pcg>().0);
     let state = global(cx);
     let at = state.at(own);
-    let splits = state.windows[at].saved.splits.take();
-    let next = SavedWindow { splits, ..saved };
     let changed = state.windows[at].saved != next;
     state.windows[at].saved = next;
     changed
@@ -481,6 +477,7 @@ fn snapshot(ws: &Ws, bounds: Option<SavedWindowBounds>, client: &Client) -> Save
         bounds,
         ..SavedWindow::default()
     };
+    let mut views = Vec::new();
     for tab in ws.shell.visual_tabs() {
         let view = ws.live.tab_view_ids.get(&tab.id);
         let open = client.tabs.iter().find(|t| Some(&t.view_id) == view);
@@ -497,8 +494,18 @@ fn snapshot(ws: &Ws, bounds: Option<SavedWindowBounds>, client: &Client) -> Save
         if ws.shell.is_tab_pinned(tab) {
             saved.pinned.push(saved.tabs.len());
         }
+        if ws.live.splits.is_some()
+            && let Some(view) = view
+        {
+            views.push(*view);
+        }
         saved.tabs.push(keep);
     }
+    saved.splits = ws
+        .live
+        .splits
+        .as_ref()
+        .and_then(|s| s.save(client, &saved, &views));
     saved
 }
 
