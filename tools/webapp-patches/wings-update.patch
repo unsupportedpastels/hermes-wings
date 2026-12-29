@@ -1,3 +1,98 @@
+--- a/apps/desktop/src/store/machine-versions.ts
++++ b/apps/desktop/src/store/machine-versions.ts
+@@ -73,21 +73,9 @@
+   }
+ }
+
+-/** This device is the desktop app and the agent it runs: one update brings both current (a bundled
+- *  runtime ships inside the app; a checkout's hand-off runs `hermes update` on the tree the app is
+- *  built from), and main's Update all runs the app's updater for a `local` row, never its backend's
+- *  self-update. So once that updater answers, the row is the app's: its version, whether it is
+- *  behind and the release an update installs. An app with no working updater (a commit build, a
+- *  steward-owned install) keeps the backend's own answer. */
+-export function withClientUpdater(version: MachineVersion, client: DesktopUpdateStatus | null): MachineVersion {
+-  if (!client || client.supported === false || version.state === 'checking') {
+-    return version
+-  }
+-
+-  const updater = machineVersionFrom(client, false)
+-  const backend = version.state === 'known' ? version.current : null
+-
+-  return { ...updater, current: updater.current ?? backend, updatable: true, viaApp: true }
++/** The updater replaces Wings only. Never use its status or action for a machine. */
++export function withClientUpdater(version: MachineVersion, _client: DesktopUpdateStatus | null): MachineVersion {
++  return version
+ }
+
+ export const PROBE_ATTEMPTS = 3
+--- a/apps/desktop/src/app/settings/machine-version.tsx
++++ b/apps/desktop/src/app/settings/machine-version.tsx
+@@ -22,9 +22,8 @@
+   type UpdateAllPlan
+ } from '@/store/machine-versions'
+ import { notify, notifyError } from '@/store/notifications'
+-import { $connection } from '@/store/session'
+ import { usePortalShell } from '@/store/shell-variant'
+-import { $updateStatus, openUpdateOverlayFor, startActiveUpdate } from '@/store/updates'
++import { $updateStatus, openUpdateOverlayFor } from '@/store/updates'
+
+ import { connectionTargetKey } from '../../../electron/connection-target'
+
+@@ -148,14 +147,7 @@
+   return registry?.connections.find(row => row.id === id)?.label ?? null
+ }
+
+-/**
+- * Update one machine. This device is the desktop app and its agent, so once the app's updater
+- * answers for it its update is the app's own (one update brings both current, from whichever
+- * machine the window is on). The window's own machine otherwise goes through the updates window,
+- * which already shows that update's progress; any other machine goes through the fleet updater
+- * with only that machine listed (the same per-connection path Update all takes), after the user
+- * confirms it.
+- */
++/** Update only the requested Hermes machine. */
+ export async function updateMachine(
+   row: DesktopRegistryConnection,
+   version: MachineVersion | undefined,
+@@ -163,14 +155,8 @@
+   s: Translations['settings']['connections'],
+   cancelLabel: string
+ ): Promise<void> {
+-  if (version?.state === 'known' && version.viaApp) {
+-    startActiveUpdate('client')
+-
+-    return
+-  }
+-
+   if (row.id === windowMachineId()) {
+-    openUpdateOverlayFor($connection.get()?.mode === 'remote' ? 'backend' : 'client')
++    openUpdateOverlayFor('backend')
+
+     return
+   }
+--- a/apps/desktop/src/app/updates-overlay-idle.tsx
++++ b/apps/desktop/src/app/updates-overlay-idle.tsx
+@@ -460,7 +460,7 @@
+   const rollbackTag = rollbackRelease(status)
+   const channelCopy = t.settings.about.channel
+
+-  const { title, body } = rollbackTag
++  const { title: defaultTitle, body: defaultBody } = rollbackTag
+     ? { title: channelCopy.rollbackTitle(rollbackTag), body: channelCopy.rollbackBody(rollbackTag) }
+     : resolveUpdateCopy({
+         target,
+@@ -471,6 +471,11 @@
+         copy: u
+       })
+
++  const replacing = target === 'client' && status.behind === null
++  const title = replacing ? 'Install the public version of Hermes Wings?' : defaultTitle
++  const body = target !== 'client' ? defaultBody
++    : replacing ? status.message ?? 'Your installed version is unknown.'
++    : 'A new version of Hermes Wings is ready to install.'
+   const handleCopyFullLog = () => formatFullChangelogText(commits, behind, status.branch)
+   // The redesign names the machine a backend update is for, and both ends of the move.
+   const pitch = portalPitchCopy(
 --- a/apps/desktop/src/app/settings/machine-version-rows.tsx
 +++ b/apps/desktop/src/app/settings/machine-version-rows.tsx
 @@ -15,6 +15,7 @@
@@ -8,15 +103,20 @@
    backendStatusScopeKey,
    checkBackendUpdates,
    checkUpdates,
-@@ -89,7 +90,6 @@
-  *  its version and update are the app's, and it keeps the app's release notes (What's new). */
+@@ -85,11 +86,9 @@
+ }
+
+ /** One saved machine on About & Updates: its name, the version it runs, whether it is current, its
+- *  reachability, and its own Update when one waits. This device is the desktop app and its agent:
+- *  its version and update are the app's, and it keeps the app's release notes (What's new). */
++ *  reachability, and its own Update when one waits. The client is a separate row. */
  function MachineVersionRow({ connection, liveBackend, thisWindow }: MachineVersionRowProps) {
    const copy = useMachineVersionCopy()
 -  const pages = useSettingsPagesCopy()
    const status = useI18n().t.shell.gatewayMenu
    // The window's own remote machine reads its whole row (version, status, badge) from the live
    // check its Update button follows, so a channel switch can't leave the two disagreeing.
-@@ -120,11 +120,6 @@
+@@ -120,11 +119,6 @@
            ) : (
              <MachineUpdateAction row={connection} />
            )}
@@ -28,7 +128,16 @@
          </span>
        }
        description={[machineVersionLine(version, copy), cloudNote, current, reach ? status[reach] : null]
-@@ -157,6 +152,11 @@
+@@ -132,7 +126,7 @@
+         .join(' · ')}
+       title={
+         <span className="flex min-w-0 items-center gap-2" data-machine-id={connection.id} data-slot="machine-title">
+-          <span className="truncate">{connection.label}</span>
++          <span className="truncate">Hermes · {connection.label}</span>
+           {thisWindow && <Pill tone="primary">{copy.thisWindow}</Pill>}
+         </span>
+       }
+@@ -157,6 +151,11 @@
    const { t } = useI18n()
    const copy = useMachineVersionCopy()
    const pages = useSettingsPagesCopy()
@@ -40,7 +149,7 @@
    const registry = useStore($connectionsRegistry)
    const connections = registry?.connections ?? NO_CONNECTIONS
    const sorted = useMemo(() => sortConnectionsForDisplay(connections), [connections])
-@@ -164,7 +164,10 @@
+@@ -164,7 +163,10 @@
    const updateAll = useUpdateAllMachines(connections)
    const [checking, setChecking] = useState(false)
 
@@ -52,7 +161,7 @@
 
    const check = async () => {
      setChecking(true)
-@@ -198,6 +201,13 @@
+@@ -198,6 +200,13 @@
    return (
      <SettingsGroup action={action} id={id} title={copy.machinesTitle}>
        <SettingsCard>

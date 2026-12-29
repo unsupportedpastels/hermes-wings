@@ -132,7 +132,14 @@ fn handle(event: Event, cx: &mut App) {
     let state = cx.global_mut::<State>();
     match event {
         Event::Open => {
-            if state.status.is_null() && state.error.is_none() {
+            if state.error.is_none() && state.cancel.is_none() && state.seal.is_none() {
+                // The About page may have checked since this window last opened.
+                // Never present its previous target while the new check is pending.
+                if let Ok(last) = super::LAST.try_lock()
+                    && !last.is_null()
+                {
+                    state.status = last.clone();
+                }
                 send(Event::Check);
             }
             show(cx);

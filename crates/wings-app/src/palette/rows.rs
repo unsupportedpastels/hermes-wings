@@ -425,7 +425,7 @@ fn command_center(ws: &Ws, cx: &Cx<'_>, out: &mut Vec<CommandItem>) {
             &words,
         ));
     }
-    // Wings itself has no updater, so the row names the Hermes that has one.
+    // The client and its connected Hermes have separate update actions.
     let cloud = ws
         .workspace
         .sidebar
