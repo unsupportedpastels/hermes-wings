@@ -442,7 +442,8 @@ pub(crate) fn flush_live_draft(ws: &mut WingsWorkspace, immediate: bool, cx: &mu
     let gen_id = ws.live.connection_generation;
     let target_view = displayed_view_id(ws);
     let text = &ws.workspace.composer.text;
-    let unchanged = cx
+    // Beside split panes the window's own editor is dormant and its text old.
+    let unchanged = ws.split_mounted() || cx
         .try_global::<Pcg>()
         .and_then(|g| tab_for_view(&g.0, target_view))
         .is_some_and(|t| {
@@ -458,10 +459,8 @@ pub(crate) fn flush_live_draft(ws: &mut WingsWorkspace, immediate: bool, cx: &mu
     }
     let text_copy = text.clone();
     let updated = cx.update_global::<Pcg, _>(|g, _| {
-        let tab = match target_view {
-            Some(vid) => g.0.tabs.iter_mut().find(|t| t.view_id == vid)?,
-            None => g.0.tabs.get_mut(g.0.selected)?,
-        };
+        let at = target_view.map_or(Some(g.0.selected), |v| g.0.index_of(v))?;
+        let tab = g.0.tabs.get_mut(at)?;
         if tab.draft != text_copy {
             tab.set_pane_draft(&text_copy);
             tab.clear_held_enter();
