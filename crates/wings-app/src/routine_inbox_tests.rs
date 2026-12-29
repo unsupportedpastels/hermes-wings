@@ -47,8 +47,14 @@ fn deleting_a_run_repaints_the_parked_home_agent_after_a_newer_mail_page(
         }
     }
     limits.sort();
-    // One count for each of two agents, and the page of the one in front.
-    assert_eq!(limits, [1, 1, 200]);
+    assert_eq!(limits, [1, 200]);
+    // Only the main connection may ask for `lab`, which has none of its own here.
+    let home = drain_rpcs(&mut r.root_rx).into_iter();
+    let home: Vec<_> = home.filter(|(_, m, _)| m == "inbox.list").collect();
+    let [(_, _, asked)] = home.as_slice() else {
+        panic!("expected one count: {home:?}")
+    };
+    assert_eq!(asked, &json!({"profile":"lab", "limit":1}));
     r.ops_vcx.run_until_parked();
     r.on_client(|c| c.refresh_mail());
     let page = drain_rpcs(&mut r.ops_rx)
