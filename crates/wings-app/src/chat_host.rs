@@ -101,6 +101,9 @@ impl Ws {
             && !crate::workspace_mutations::group_chat_glue::has_active_room(self)
             && !self.show_connect()
     }
+    pub(crate) fn split_rebinding(&self, cx: &App) -> bool {
+        self.showing_split() && self.front_pane(cx).is_none()
+    }
     pub(crate) fn front_pane(&self, cx: &App) -> Option<Entity<Ws>> {
         if !self.showing_split() {
             return None;

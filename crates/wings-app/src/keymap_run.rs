@@ -87,7 +87,7 @@ pub(crate) fn capture_key(
         }
         return;
     }
-    if crate::right_panel::files::claims_key(ws, event, window, cx) {
+    if crate::right_panel::files::claims_key(ws, event, window, cx) || ws.split_rebinding(cx) {
         return;
     }
     if !layer_blocks(ws)
@@ -302,12 +302,9 @@ fn may_run_while_typing(
             "conversation.scrollPageUp" | "conversation.scrollPageDown"
         );
     if pages {
-        return ws.front_pane(cx).is_some_and(|p| {
-            p.read(cx)
-                .composer_input
-                .focus_handle(cx)
-                .is_focused(window)
-        }) || ws.composer_input.focus_handle(cx).is_focused(window)
+        let typing = |w: &WingsWorkspace| w.composer_input.focus_handle(cx).is_focused(window);
+        return ws.front_pane(cx).is_some_and(|p| typing(p.read(cx)))
+            || typing(ws)
             || (wings_sidebar::row_gestures::clicked_row_focused(window, cx)
                 && !crate::menu_gate::any_blocking_surface(ws, window, cx));
     }
@@ -389,6 +386,10 @@ fn run(
     }
     if id.starts_with("nav.") {
         return run_nav(ws, id, window, cx);
+    }
+    let chat_key = id.starts_with("composer.") || id.starts_with("conversation.");
+    if chat_key && ws.split_rebinding(cx) {
+        return Declined;
     }
     if id.starts_with("composer.") {
         if !matches!(id, "composer.voice" | "composer.dictate")

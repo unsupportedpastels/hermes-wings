@@ -81,3 +81,30 @@ fn paste_cannot_fall_through_to_the_hidden_editor_during_a_reconnect(cx: &mut Te
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn stale_front_does_not_accept_window_key_fallbacks(cx: &mut TestAppContext) {
+    let rig = connected(cx, "split-input-fallback");
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    rig.main
+        .update(cx, |ws, w, cx| w.focus(&ws.focus, cx))
+        .unwrap();
+    v.run_until_parked();
+    v.write_to_clipboard(ClipboardItem::new_string("held shortcut".into()));
+    cx.update_global::<Pcg, _>(|g, _| g.0.sidebar_epoch = Default::default());
+    let os = v.update(|_, cx| cx.platform_info().os);
+    v.dispatch_keystroke(
+        rig.main.into(),
+        gpui::Keystroke::parse_with_os("secondary-v", os).unwrap(),
+    );
+    v.run_until_parked();
+    rig.main
+        .read_with(cx, |ws, cx| {
+            assert!(
+                ws.composer_input.read(cx).text().is_empty(),
+                "key fell through to the hidden editor"
+            );
+            assert!(cx.global::<Pcg>().0.tabs.iter().all(|t| t.draft.is_empty()));
+        })
+        .unwrap();
+}

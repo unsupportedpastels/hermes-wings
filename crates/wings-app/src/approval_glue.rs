@@ -559,7 +559,7 @@ pub(crate) fn attach(ws: &Ws, root: Div, theme: &Theme, cx: &Context<Ws>) -> Div
             cx.stop_propagation();
             return;
         }
-        let handled = if ws.front_pane(cx).is_some() {
+        let handled = if ws.showing_split() {
             !is_covered(ws, window, cx)
                 && ws
                     .on_front(cx, |chat, cx| handle_key(chat, event, window, cx))

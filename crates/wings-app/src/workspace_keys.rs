@@ -163,8 +163,13 @@ impl WingsWorkspace {
         if self.shell.command_palette_open {
             return crate::palette::key(self, ks, window, cx);
         }
+        if self.split_rebinding(cx) {
+            // No key belongs to the dormant flat composer during a rebind.
+            cx.stop_propagation();
+            return;
+        }
         if key == "escape" && plain {
-            if event.is_held && self.front_pane(cx).is_some() {
+            if event.is_held && self.showing_split() {
                 return;
             }
             return self.handle_escape(event.is_held, window, cx);
