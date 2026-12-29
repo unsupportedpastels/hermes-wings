@@ -1,0 +1,160 @@
+//! The counts of all agents over a real socket. The transport refuses a request about another
+//! agent than its own, so a test that takes the requests before they reach it proves nothing.
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use wings_protocol::api::{Connection, Rx};
+use wings_protocol::remote_rpc::stub;
+
+use super::*;
+use crate::globals::register_globals;
+use crate::live_client::refetch_tests::harness::scoped_sessions_changed;
+use crate::live_client::sync::rest::drain_network_dirty_at;
+use crate::workspace::ConnectionMode;
+use crate::workspace_actions::session_actions::archive_undo::tests::wait_until;
+use crate::{LoadedWorkspace, RuntimeOptions, install_test_guards};
+
+/// What each agent has unread, and which agents were asked for it since the last look.
+#[derive(Default)]
+struct Machine {
+    unread: BTreeMap<&'static str, usize>,
+    asked: Vec<String>,
+}
+
+struct Rig {
+    win: WindowHandle<WingsWorkspace>,
+    v: VisualTestContext,
+    news: Rx,
+    machine: Arc<Mutex<Machine>>,
+}
+
+impl Rig {
+    fn new(cx: &mut TestAppContext, unread: [(&'static str, usize); 3]) -> Self {
+        install_test_guards();
+        let machine = Arc::new(Mutex::new(Machine {
+            unread: unread.into(),
+            asked: Vec::new(),
+        }));
+        let served = Arc::clone(&machine);
+        let url = stub::serve(Box::new(move |method, params| {
+            let mut m = served.lock().unwrap();
+            match method {
+                "profiles.list" => {
+                    let row = |name: &&str| {
+                        json!({"name": name, "is_default": *name == "default",
+                        "last_session": null, "canonical_session": null, "worker_session": null})
+                    };
+                    json!({"profiles": m.unread.keys().map(row).collect::<Vec<_>>()})
+                }
+                "inbox.list" => {
+                    let agent = params["profile"].as_str().unwrap_or("nobody").to_owned();
+                    let unread = m.unread.get(agent.as_str()).copied();
+                    m.asked.push(agent);
+                    json!({"items": [], "unread_count": unread})
+                }
+                _ => json!({}),
+            }
+        }));
+        let (tx, news) = wings_protocol::transport::start(|| {});
+        let mut client = Client::new(tx);
+        client.connect(Connection {
+            url,
+            token: "synthetic".into(),
+            profile: "default".into(),
+            ..Default::default()
+        });
+        let opts = RuntimeOptions::default();
+        cx.update(|cx| {
+            register_globals(cx, opts.clone(), None);
+            cx.set_global(Pcg(client));
+        });
+        let win = cx.add_window(|_, cx| {
+            let empty = LoadedWorkspace::empty(None);
+            WingsWorkspace::from_loaded(empty, ConnectionMode::Connecting, opts, cx)
+        });
+        let v = VisualTestContext::from_window(win.into(), cx);
+        Self {
+            win,
+            v,
+            news,
+            machine,
+        }
+    }
+
+    /// Hands the client what the socket said until the button counts `unread`.
+    fn wait_for(&mut self, unread: usize) {
+        let (win, news) = (self.win, &self.news);
+        let mut last = None;
+        wait_until(&mut self.v, |v| {
+            // One by one, as when they arrive: the window sees every state in between.
+            for event in news.try_iter() {
+                v.update_global::<Pcg, _>(|g, _| g.0.event(event));
+                win.update(v, |ws, w, cx| ws.sync_from_client(w, cx))
+                    .unwrap();
+                v.run_until_parked();
+            }
+            let read =
+                |ws: &WingsWorkspace, _: &App| ws.shell.show_inbox.then_some(ws.shell.inbox_unread);
+            let now = win.read_with(v, read).unwrap();
+            if now != last {
+                last = now;
+            }
+            now == Some(unread)
+        });
+    }
+
+    fn set(&self, agent: &'static str, unread: usize) {
+        self.machine.lock().unwrap().unread.insert(agent, unread);
+    }
+
+    fn asked(&self) -> Vec<String> {
+        let mut asked = std::mem::take(&mut self.machine.lock().unwrap().asked);
+        asked.sort_unstable();
+        asked.dedup();
+        asked
+    }
+
+    fn tick(&mut self, now: Instant) {
+        self.win
+            .update(&mut self.v, |ws, w, cx| {
+                drain_network_dirty_at(ws, false, true, now, None, w, cx);
+            })
+            .unwrap();
+        self.v.run_until_parked();
+    }
+
+    fn client(&mut self, f: impl FnOnce(&mut Client)) {
+        self.v.update_global::<Pcg, _>(|g, _| f(&mut g.0));
+    }
+}
+
+#[gpui::test]
+fn every_agent_is_counted_over_the_socket_of_the_first(cx: &mut TestAppContext) {
+    let start = Instant::now();
+    let after = |secs| start + Duration::from_secs(secs);
+    let mut rig = Rig::new(cx, [("default", 3), ("ops", 4), ("research", 5)]);
+    rig.wait_for(12);
+    assert_eq!(rig.asked(), ["default", "ops", "research"], "first read");
+
+    // The gateway tells of a change at one agent.
+    rig.set("ops", 5);
+    rig.client(|c| c.event(scoped_sessions_changed("ops", 1, &["cron_9"], &[])));
+    rig.tick(after(20));
+    rig.wait_for(13);
+    assert_eq!(rig.asked(), ["ops"], "change");
+
+    // It says nothing about another one; the read once a minute finds it.
+    rig.set("research", 7);
+    rig.tick(after(90));
+    rig.wait_for(15);
+    assert_eq!(rig.asked(), ["ops", "research"], "once a minute");
+
+    // A new connection asks all of them again.
+    for agent in ["default", "ops", "research"] {
+        rig.set(agent, 1);
+    }
+    rig.client(Client::force_reconnect);
+    rig.wait_for(3);
+    assert_eq!(rig.asked(), ["default", "ops", "research"], "reconnect");
+}

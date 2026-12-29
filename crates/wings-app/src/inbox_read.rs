@@ -303,9 +303,9 @@ pub(crate) fn refresh_inbox(
         // might still be connecting when a parked owner's trailing read is due.
         let front = g.0.agent_slot();
         match source {
-            Owner::Home => {
-                g.0.focus_home();
-            }
+            // Only the machine's main socket may ask for another agent than its own.
+            Owner::Home if norm_profile(g.0.profile()) != profile => g.0.focus_slot(0),
+            Owner::Home => {}
             Owner::Remote { slot, .. } => g.0.focus_slot(slot),
         }
         let rx =
@@ -460,3 +460,6 @@ pub(super) fn delta_touches_inbox(
 #[cfg(test)]
 #[path = "inbox_all_agents_tests.rs"]
 mod all_agents_tests;
+#[cfg(test)]
+#[path = "inbox_real_socket_tests.rs"]
+mod real_socket_tests;

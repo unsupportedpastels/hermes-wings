@@ -21,6 +21,7 @@ mod failure;
 mod handshake;
 pub(crate) mod later;
 mod liveness;
+mod other_agent;
 mod send_queue;
 pub(crate) use connection::dial as dial_socket;
 use connection::dial;
@@ -524,25 +525,7 @@ impl<'a> Session<'a> {
                         .fail(id, "Too many pending gateway requests; request not sent");
                     return None;
                 }
-                // A host-wide list returns room authorities on served sibling
-                // profiles. Client::group_rpc validates the active roster; keep
-                // the explicit owner only on these bound room operations.
-                let room_owner = matches!(
-                    method.as_str(),
-                    "groups.capabilities"
-                        | "groups.state"
-                        | "groups.log"
-                        | "groups.send"
-                        | "groups.disband"
-                        | "groups.attachment.upload"
-                        | "groups.attachment.download"
-                        | "groups.members.update"
-                ) && params["profile"]
-                    .as_str()
-                    .is_some_and(|p| !p.trim().is_empty())
-                    && (method == "groups.capabilities"
-                        || params["room_id"].as_str().is_some_and(|r| !r.is_empty()));
-                if !room_owner && !self.scope(&method, &mut params) {
+                if !self.may_name_another(&method, &params) && !self.scope(&method, &mut params) {
                     self.ui
                         .fail(id, "Request profile does not match the connection");
                     return None;
