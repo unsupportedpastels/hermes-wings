@@ -55,7 +55,7 @@ pub(super) fn restore(
     })
 }
 
-fn tab_of<'a>(view: u64, client: &'a Client) -> Option<&'a wings_protocol::core::Tab> {
+fn tab_of(view: u64, client: &Client) -> Option<&wings_protocol::core::Tab> {
     client.tabs.iter().find(|t| t.view_id == view)
 }
 

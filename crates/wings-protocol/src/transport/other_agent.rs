@@ -70,7 +70,7 @@ mod tests {
         // The socket of one agent, or of another machine.
         assert_eq!(sent(3, "inbox.list", json!("birch")), Err(REFUSED.into()));
         assert_eq!(sent(3, "inbox.list", json!("atlas")), Ok(json!("atlas")));
-        let far = crate::fleet_roster::encode_fleet_agent_target("lab", "birch");
+        let far = crate::remote_owner::encode("lab", "birch");
         for odd in [
             json!(""),
             json!(" "),
