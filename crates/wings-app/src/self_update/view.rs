@@ -1,5 +1,7 @@
 //! A native update window remains available even if the settings webview is closed.
 //! Only its own button may begin a build or hand off to the swap helper.
+#[path = "prompt.rs"]
+mod prompt;
 use super::{COMMIT, DATE, check, install::Layout, stage};
 use crate::{globals::ProtocolClientGlobal, workspace::WingsWorkspace};
 use gpui::{
@@ -255,10 +257,24 @@ fn handle(event: Event, cx: &mut App) {
 
 fn confirm_public(target: String, cx: &mut App) {
     let view = cx.windows().into_iter().find_map(|w| w.downcast::<View>());
-    let answer=view.and_then(|v| v.update(cx,|_,w,cx| w.prompt(PromptLevel::Warning,
-        "Replace this build with the public version?",
-        Some(&format!("This build is not from the public repository. The latest public version ({}) may be older or different.",target.get(..9).unwrap_or("unknown"))),
-        &[PromptButton::cancel("Cancel"),PromptButton::ok("Install public version")],cx)).ok());
+    let answer = view.and_then(|v| {
+        v.update(cx, |_, w, cx| {
+            let sha = target.get(..9).unwrap_or("unknown");
+            let notice = format!("This build is not from the public repository. The latest public version ({sha}) may be older or different.");
+            let detail = if cfg!(target_os = "linux") {
+                prompt::pages(&[notice]).join("\n")
+            } else {
+                notice
+            };
+            w.prompt(
+                PromptLevel::Warning,
+                "Replace this build with the public version?",
+                Some(&detail),
+                &[PromptButton::cancel("Cancel"), PromptButton::ok("Install public version")],
+                cx,
+            )
+        }).ok()
+    });
     cx.spawn(async move |cx| {
         let yes = if let Some(answer) = answer {
             answer.await == Ok(1)
@@ -371,34 +387,43 @@ fn confirm(seal: String, cx: &mut App) {
     };
     cx.spawn(async move |cx| {
         for (target, rows) in &lost {
-            let answer = cx.update(|cx| {
-                target
-                    .update(cx, |_, w, cx| {
-                        w.activate_window();
-                        w.prompt(
-                            PromptLevel::Warning,
-                            "Restart Hermes Wings and leave this work?",
-                            Some(&rows.join("\n")),
-                            &[
-                                PromptButton::cancel("Cancel"),
-                                PromptButton::ok("Restart to update"),
-                            ],
-                            cx,
-                        )
-                    })
-                    .ok()
-            });
-            let yes = if let Some(answer) = answer {
-                answer.await == Ok(1)
+            let pages = if cfg!(target_os = "linux") {
+                prompt::pages(rows)
             } else {
-                false
+                rows.chunks(8).map(|group| group.join("\n")).collect()
             };
-            if !yes {
-                cx.update(|cx| {
-                    cx.global_mut::<State>().confirming = false;
-                    cx.refresh_windows();
+            for (index, detail) in pages.iter().enumerate() {
+                let label = if index + 1 == pages.len() {
+                    "Restart to update"
+                } else {
+                    "Continue"
+                };
+                let answer = cx.update(|cx| {
+                    target
+                        .update(cx, |_, w, cx| {
+                            w.activate_window();
+                            w.prompt(
+                                PromptLevel::Warning,
+                                "Restart Hermes Wings and leave this work?",
+                                Some(detail),
+                                &[PromptButton::cancel("Cancel"), PromptButton::ok(label)],
+                                cx,
+                            )
+                        })
+                        .ok()
                 });
-                return;
+                let yes = if let Some(answer) = answer {
+                    answer.await == Ok(1)
+                } else {
+                    false
+                };
+                if !yes {
+                    cx.update(|cx| {
+                        cx.global_mut::<State>().confirming = false;
+                        cx.refresh_windows();
+                    });
+                    return;
+                }
             }
         }
         let rx = crate::open_failed::launch(move || {
