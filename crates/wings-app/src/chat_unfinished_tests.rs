@@ -48,6 +48,7 @@ fn stacking_keeps_an_inline_edit_and_find_without_reusing_the_editor(cx: &mut Te
     chat.read_with(cx, |ws, _| {
         assert_eq!(ws.workspace.transcript.find.query, "needle")
     });
+    settings_round_trip(win, cx);
     act(cx, win, Act::SelectTab("c".into()));
     v.run_until_parked();
     get(cx).read_with(cx, |ws, _| {
@@ -156,6 +157,7 @@ fn draft_and_half_an_answer_survive_a_stack_then_a_group_close(cx: &mut TestAppC
         assert_eq!(ws.composer_input.read(cx).text(), "waiting longer");
     };
     chat.read_with(cx, verify);
+    settings_round_trip(win, cx);
     act(cx, win, Act::SelectTab("c".into()));
     act(cx, win, Act::SelectTab("b".into()));
     v.run_until_parked();
@@ -207,6 +209,15 @@ fn closing_a_window_keeps_the_unsent_edit_with_its_view(cx: &mut TestAppContext)
         })
     });
     v.run_until_parked();
+    v.update(|w, cx| {
+        chat.update(cx, |ws, cx| {
+            crate::workspace::find_glue::open_or_refocus(ws, w, cx);
+            ws.find
+                .input
+                .update(cx, |i, cx| i.replace_text_in_range(None, "needle", w, cx));
+        })
+    });
+    v.run_until_parked();
     second
         .update(cx, |_, w, cx| {
             w.defer(cx, crate::window_bounds::close_window)
@@ -221,7 +232,22 @@ fn closing_a_window_keeps_the_unsent_edit_with_its_view(cx: &mut TestAppContext)
     rig.main
         .read_with(cx, |ws, cx| {
             assert_eq!(ws.prompts.input.read(cx).text(), "Original partial");
+            assert_eq!(ws.find.input.read(cx).text(), "needle");
+            assert_eq!(ws.workspace.transcript.find.query, "needle");
             assert!(ws.prompts.shown.is_some());
         })
         .unwrap();
+}
+
+fn settings_round_trip(win: gpui::WindowHandle<Ws>, cx: &mut TestAppContext) {
+    use wings_shell::model::NavDestination;
+    for target in [NavDestination::Settings, NavDestination::Chats] {
+        win.update(cx, |ws, w, cx| {
+            ws.navigate_to(target, std::time::Instant::now(), w, cx)
+        })
+        .unwrap();
+        cx.run_until_parked();
+        win.read_with(cx, |ws, _| assert_eq!(ws.shell.active_nav, target))
+            .unwrap();
+    }
 }
