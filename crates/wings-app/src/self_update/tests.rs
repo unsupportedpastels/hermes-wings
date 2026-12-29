@@ -69,7 +69,19 @@ chmod +x "$3/hermes-wings"
             &format!("file://{}", repo.display()),
         )
     };
+    let held = layout.lock().unwrap();
+    assert!(
+        build(&next)
+            .unwrap_err()
+            .to_string()
+            .contains("Another copy")
+    );
+    drop(held);
+    cancel.store(true, std::sync::atomic::Ordering::Release);
+    assert!(build(&next).unwrap_err().to_string().contains("canceled"));
+    cancel.store(false, std::sync::atomic::Ordering::Release);
     let seal = build(&next).unwrap();
+    assert_eq!(layout.ready(), Some((next.clone(), seal.clone())));
     fs::write(layout.staged().join("extra"), "change").unwrap();
     assert!(layout.swap(&seal, || Ok(())).is_err());
     fs::remove_file(layout.staged().join("extra")).unwrap();

@@ -128,6 +128,7 @@ pub mod secondary;
 mod secondary_fallback;
 mod secret_field;
 mod secret_prompt_modal;
+pub mod self_update;
 pub(crate) mod server_label;
 mod session_switcher;
 #[cfg(test)]
@@ -165,7 +166,6 @@ mod tool_output_glue;
 mod tray_glue;
 mod unsent_disk;
 mod unsent_glue;
-pub mod self_update;
 mod update_notices;
 pub mod upstream;
 mod usage_offer;

@@ -211,6 +211,22 @@ mod tests {
     };
 
     #[test]
+    fn interrupted_response_never_becomes_a_current_version() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/commits", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 2048];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n[{\"sha\":").unwrap();
+        });
+        let mut history = History::default();
+        assert!(history.fetch(&url, "", "").is_err());
+        assert!(history.last.is_none());
+        server.join().unwrap();
+    }
+
+    #[test]
     fn real_http_check_conditional_history_and_rate_limit() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/commits", listener.local_addr().unwrap());

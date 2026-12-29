@@ -149,7 +149,11 @@ fn source_check_identifies_installed_wings_and_never_uses_page_repository() {
             "posix-handoff"
         }
     );
-    assert_eq!(out["currentSha"].as_str().unwrap().len(), 40);
+    // Unpacked archives have no Git metadata and must never invent a commit.
+    assert_eq!(
+        out["currentSha"],
+        option_env!("WINGS_SOURCE_COMMIT").unwrap_or_default()
+    );
 }
 
 #[test]
