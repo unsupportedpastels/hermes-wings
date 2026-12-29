@@ -165,6 +165,18 @@ echo "checked $0 $HOME" >> "$CALLS"
         self.assertFalse(self.desktop.exists())
         self.assertFalse(self.calls.read_text())
 
+    def test_stage_only_leaves_launcher_and_existing_app_alone(self):
+        staged = self.root / "Üpdate only"
+        args = ("--stage-only", "--dest", str(staged))
+        self.install(*args, "--dry-run")
+        self.assertFalse(staged.exists())
+        self.install(*args)
+        self.assertTrue((staged / "dist-webapp/index.html").is_file())
+        self.assertFalse(self.desktop.exists())
+        self.assertNotIn("xdg-mime default", self.calls.read_text())
+        self.install(*args, code=1)
+        self.assertTrue((staged / ".wings-install").exists())
+
     def test_build_register_and_reuse(self):
         self.assertIn(
             f"install: DONE: {self.app}",

@@ -5,7 +5,7 @@
 #
 # Everything is downloaded and built in <clone>\target\install. Outside it only the
 # destination folder and one Start menu entry change. It does what tools/install.sh does on a Mac.
-param([string]$Dest, [switch]$DryRun, [switch]$KeepBuild, [switch]$Open, [switch]$NoOpen, [switch]$Help)
+param([string]$Dest, [switch]$DryRun, [switch]$StageOnly, [switch]$KeepBuild, [switch]$Open, [switch]$NoOpen, [switch]$Help)
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
@@ -406,6 +406,7 @@ try {
     Test-WebView2
     Test-Disk
     Test-Place
+    if ($StageOnly -and (-not $Dest -or (Test-Path -LiteralPath $Dest))) { Die '-StageOnly needs a fresh -Dest.' }
     Select-Dest
     if ($script:Missing) { Warn ''; Die 'nothing was changed. Get what is listed above, then run this again.' }
     $Backup = "$Dest\.$AppName.previous"
@@ -460,6 +461,12 @@ try {
     Remove-Tree $Staged
     Copy-Item -LiteralPath "$Build\app-out" -Destination $Staged -Recurse
     if (-not (Test-App $Staged)) { Die 'the new app did not pass its startup check. Nothing was replaced.' }
+    if ($StageOnly) {
+        Move-Folder $Staged $App
+        Say "Staged: $App"
+        $code = 0
+        exit 0
+    }
     Stop-IfRunning 'The finished build is kept, so that will be quick.'
     $script:HadApp = Test-Path -LiteralPath $App
     $installing = $true

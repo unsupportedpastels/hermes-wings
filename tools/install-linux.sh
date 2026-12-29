@@ -24,10 +24,11 @@ EOF
 say() { printf 'install: %s\n' "$*"; }
 die() { printf 'install: ERROR: %s\n' "$*" >&2; exit 1; }
 bad_usage() { printf 'install: %s\n' "$*" >&2; exit 2; }
-DEST='' DRY=0 KEEP=0
+DEST='' DRY=0 KEEP=0 STAGE_ONLY=0
 while (($#)); do
   case $1 in
     --dest) [[ -n ${2:-} && $2 != --* ]] || bad_usage '--dest needs a folder'; DEST=$2; shift 2 ;;
+    --stage-only) STAGE_ONLY=1; KEEP=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --keep-build) KEEP=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -49,6 +50,9 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 [[ $DATA == /* && ${XDG_CONFIG_HOME:-$HOME/.config} == /* ]] || die 'XDG directories must be absolute paths.'
 DESKTOP_ID=ai.nousresearch.hermes.wings.desktop
 DESKTOP=$DATA/applications/$DESKTOP_ID
+if ((STAGE_ONLY)); then
+  [[ -n $DEST && ! -e $DEST && ! -e $DEST.previous && ! -L $DEST.previous ]] || die '--stage-only needs a fresh --dest.'
+fi
 DEST=${DEST:-$DATA/hermes-wings-app}
 [[ ! -L $DEST ]] || die 'Choose an app directory that is not a symbolic link.'
 DEST=$(realpath -m -- "$DEST")
@@ -315,6 +319,11 @@ cp "$ROOT/crates/wings-icons/assets/brand/app-icon-light-png.png" "$STAGE/icon.p
 cp "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-NOTICES.txt" "$STAGE/"
 touch "$STAGE/.wings-install"
 check "$STAGE" || die 'The new app did not pass its startup check. Nothing was replaced.'
+if ((STAGE_ONLY)); then
+  mv -T -- "$STAGE" "$DEST"
+  say "Staged: $DEST"
+  exit 0
+fi
 ENTRY=$(mktemp --suffix=.desktop "$DATA/applications/.wings.XXXXXXXX")
 python3 -I - "$DEST" >"$ENTRY" <<'PY'
 import sys

@@ -30,12 +30,13 @@ EOF
 say() { echo "install: $*"; }
 die() { echo "install: ERROR: $*" >&2; exit 1; }
 
-DEST="" DRY_RUN=0 KEEP_BUILD=0 OPEN=0
+DEST="" DRY_RUN=0 KEEP_BUILD=0 OPEN=0 STAGE_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dest)
       if [ $# -lt 2 ] || [ -z "$2" ]; then echo "install: --dest needs a folder" >&2; exit 2; fi
       DEST="$2"; shift 2 ;;
+    --stage-only) STAGE_ONLY=1; KEEP_BUILD=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --keep-build) KEEP_BUILD=1; shift ;;
     --open) OPEN=1; shift ;;
@@ -193,6 +194,9 @@ check_place() {
   esac
 }
 
+if [ "$STAGE_ONLY" = 1 ]; then
+  [ -n "$DEST" ] && [ ! -e "$DEST" ] && [ ! -L "$DEST" ] || die "--stage-only needs a fresh --dest."
+fi
 check_macos
 check_xcode
 check_rust
@@ -379,6 +383,11 @@ mkdir -p "$DEST"
 rm -rf "$STAGED"
 copy_tree_cow_or_plain "$BUILD/app-out/$APP_NAME" "$STAGED"
 passes_check "$STAGED" || die "the new app did not pass its startup check. Nothing was replaced."
+if [ "$STAGE_ONLY" = 1 ]; then
+  mv "$STAGED" "$APP"
+  say "Staged: $APP"
+  exit 0
+fi
 refuse_if_running "The finished build is kept, so that will be quick."
 present "$APP" || HAD_APP=0
 INSTALLING=1
