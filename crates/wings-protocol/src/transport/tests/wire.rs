@@ -10,6 +10,35 @@ pub(super) async fn connect() -> (Tx, Rx, Peer) {
     (tx, rx, peer(&l, false).await)
 }
 
+#[tokio::test]
+async fn a_peer_link_has_slot_zero_but_can_only_read_its_own_agent() {
+    let (listener, connection) = listener().await;
+    let (tx, rx) = start_peer();
+    tx.send(Command::Connect(connection)).unwrap();
+    assert!(matches!(event(&rx), Event::Connecting(_)));
+    let mut p = peer(&listener, false).await;
+    ready(&mut p, &rx, true).await;
+    for (id, method, agent) in [
+        (1, "inbox.list", "other"),
+        (2, "session.active_list", "other"),
+        (3, "inbox.list", "lab"),
+    ] {
+        tx.send(Command::Rpc {
+            id,
+            method: method.into(),
+            params: json!({"profile":agent}),
+        })
+        .unwrap();
+    }
+    // The first request the peer receives must be the one for its own agent.
+    let frame = read(&mut p).await;
+    assert_eq!(frame["params"]["profile"], "lab");
+    assert_eq!(frame["id"], 3);
+    for expected in [1, 2] {
+        assert!(matches!(event(&rx), Event::Result { id, result: Err(_) } if id == expected));
+    }
+}
+
 fn disconnected(rx: &Rx) -> String {
     let Event::Disconnected(reason) = event(rx) else {
         panic!("expected disconnect")

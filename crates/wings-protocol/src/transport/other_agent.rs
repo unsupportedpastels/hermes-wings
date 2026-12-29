@@ -16,7 +16,7 @@ impl Session<'_> {
             "session.active_list" if params.as_object().is_some_and(|p| p.len() == 1) => {
                 self.home && !crate::remote_owner::is_remote(named)
             }
-            "inbox.list" => self.ui.slot == 0 && !crate::remote_owner::is_remote(named),
+            "inbox.list" => self.home && !crate::remote_owner::is_remote(named),
             // A host-wide list returns room authorities on served sibling
             // profiles. Client::group_rpc validates the active roster; keep
             // the explicit owner only on these bound room operations.
