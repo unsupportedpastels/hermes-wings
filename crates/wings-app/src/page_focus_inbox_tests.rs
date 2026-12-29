@@ -37,7 +37,7 @@ impl Rig {
     fn show_inbox(&mut self) {
         self.fr.with(|ws, _, _| ws.shell.show_inbox = true);
         click(self, "portal-nav-item-inbox");
-        assert!(self.page_has_keyboard(), "{}", self.fr.focus_name());
+        self.ready();
         self.fr.drain();
     }
     fn event(&mut self, event: Event) {

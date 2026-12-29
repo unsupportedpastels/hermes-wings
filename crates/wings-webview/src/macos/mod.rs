@@ -33,6 +33,7 @@ mod edit;
 mod ffi;
 #[path = "inline_preview.rs"]
 mod inline_preview;
+mod key_repeat;
 mod nav_action;
 mod panels;
 mod parked;
@@ -41,6 +42,7 @@ mod scheme;
 
 pub(crate) use ffi::ns_string;
 pub use ffi::{CgPoint, CgRect, CgSize, webkit_present};
+pub(crate) use key_repeat::is_key_repeating;
 pub(crate) use plugin_overlay::new_plugin_overlay;
 
 use std::cell::RefCell;

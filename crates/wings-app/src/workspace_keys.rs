@@ -569,8 +569,9 @@ impl WingsWorkspace {
             return;
         }
         if !self.shell.active_nav.is_native() {
-            if self.shell.active_plugin_route.is_none()
-                && crate::menu_gate::is_overlay_destination(self.shell.active_nav)
+            if crate::page_focus::is_waiting(self)
+                || (self.shell.active_plugin_route.is_none()
+                    && crate::menu_gate::is_overlay_destination(self.shell.active_nav))
             {
                 self.navigate_to(NavDestination::Chats, Instant::now(), window, cx);
             }

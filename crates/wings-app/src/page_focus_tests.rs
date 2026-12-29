@@ -15,6 +15,7 @@ const READY: &str =
 
 struct Rig {
     fr: FrRig,
+    mac: bool,
     page: FocusHandle,
     dir: PathBuf,
 }
@@ -39,7 +40,12 @@ impl Rig {
             ws.workspace.transcript.busy = true;
             page
         });
-        let mut rig = Self { fr, page, dir };
+        let mut rig = Self {
+            fr,
+            mac: true,
+            page,
+            dir,
+        };
         rig.restore_draft();
         rig.fr.drain();
         rig
@@ -57,7 +63,26 @@ impl Rig {
             ws.process_bridge_message(PORTAL_BRIDGE_HANDLER, payload, w, cx);
         });
     }
+    /// The page has loaded.
+    fn ready(&mut self) {
+        self.message(READY);
+        assert!(self.page_has_keyboard(), "{}", self.fr.focus_name());
+    }
+    /// Opens Settings and waits for the page.
+    fn settings(&mut self) {
+        self.fr.key("secondary-,");
+        self.ready();
+    }
+    /// A repeat comes as macOS sends it: GPUI calls it a new press, only the system knows better.
     fn key_event(&mut self, key: &str, held: bool) {
+        let mac = held && self.mac;
+        self.fr
+            .with(|ws, _, _| ws.live.menu_focus.return_stack.system_repeat = mac);
+        self.send_key(key, held && !mac);
+        self.fr
+            .with(|ws, _, _| ws.live.menu_focus.return_stack.system_repeat = false);
+    }
+    fn send_key(&mut self, key: &str, held: bool) {
         let os = self.fr.vcx.update(|_, cx| cx.platform_info().os);
         let keystroke = Keystroke::parse_with_os(key, os).unwrap();
         let event = KeyDownEvent {
@@ -80,13 +105,16 @@ impl Rig {
             }
         }
         if !self.page_has_keyboard() {
-            let os = self.fr.vcx.update(|_, cx| cx.platform_info().os);
-            let keystroke = Keystroke::parse_with_os("escape", os).unwrap();
-            self.fr.vcx.update(|w, cx| {
-                w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx)
-            });
-            self.fr.vcx.run_until_parked();
+            self.key_up("escape");
         }
+    }
+    fn key_up(&mut self, key: &str) {
+        let os = self.fr.vcx.update(|_, cx| cx.platform_info().os);
+        let keystroke = Keystroke::parse_with_os(key, os).unwrap();
+        self.fr
+            .vcx
+            .update(|w, cx| w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx));
+        self.fr.vcx.run_until_parked();
     }
     fn stops(&mut self) -> usize {
         std::iter::from_fn(|| self.fr.rx.try_recv().ok())
@@ -185,18 +213,18 @@ fn every_way_to_open_a_page_gives_it_the_keyboard_and_escape_returns(cx: &mut Te
         // Cold the first time, then the page that is still there.
         open(&mut rig);
         assert_eq!(rig.nav(), *nav, "{what}");
-        assert!(rig.page_has_keyboard(), "{what}: {}", rig.fr.focus_name());
+        rig.ready();
         // Held: it leaves once and does nothing in the chat.
         rig.escape(5);
         rig.assert_back(what);
         rig.restore_draft();
     }
     // The shortcut and the Chats button still lead back.
-    rig.fr.key("secondary-,");
+    rig.settings();
     rig.fr.key("secondary-,");
     rig.assert_back("shortcut again");
     rig.restore_draft();
-    rig.fr.key("secondary-,");
+    rig.settings();
     click(&mut rig, "portal-nav-item-chats");
     rig.assert_back("chats button");
 }
@@ -204,7 +232,7 @@ fn every_way_to_open_a_page_gives_it_the_keyboard_and_escape_returns(cx: &mut Te
 #[gpui::test]
 fn going_from_page_to_page_keeps_the_keyboard_in_the_page(cx: &mut TestAppContext) {
     let mut rig = Rig::open(cx);
-    rig.fr.key("secondary-,");
+    rig.settings();
     for (selector, nav) in [
         ("portal-nav-item-library", Nav::Library),
         ("portal-nav-item-market", Nav::Market),
@@ -225,7 +253,7 @@ fn going_from_page_to_page_keeps_the_keyboard_in_the_page(cx: &mut TestAppContex
 #[gpui::test]
 fn clicking_the_empty_rail_leaves_escape_working(cx: &mut TestAppContext) {
     let mut rig = Rig::open(cx);
-    rig.fr.key("secondary-,");
+    rig.settings();
     let rail = rig.fr.vcx.debug_bounds("portal-nav-rail").unwrap();
     rig.fr
         .click_at(gpui::point(rail.center().x, rail.bottom() - px(90.0)));
@@ -237,8 +265,7 @@ fn clicking_the_empty_rail_leaves_escape_working(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_press_the_page_hands_back_leaves_once(cx: &mut TestAppContext) {
     let mut rig = Rig::open(cx);
-    rig.fr.key("secondary-,");
-    assert!(rig.page_has_keyboard());
+    rig.settings();
     // An empty page, before its script runs, uses no key: the platform gives it to the window.
     for i in 0..5 {
         rig.key_event("escape", i > 0);
@@ -264,8 +291,7 @@ fn a_page_that_cannot_be_shown_leaves_the_keyboard_with_the_window(cx: &mut Test
     rig.restore_draft();
     rig.fr.with(|ws, _, _| ws.options.webapp_dir = dir);
     // It fails after it was opened, and after the page had the keyboard.
-    rig.fr.key("secondary-,");
-    assert!(rig.page_has_keyboard());
+    rig.settings();
     rig.fr.with(|ws, _, cx| {
         crate::secondary_fallback::record_init_failure(
             &ws.secondary.async_init_error,
@@ -282,8 +308,7 @@ fn a_page_that_cannot_be_shown_leaves_the_keyboard_with_the_window(cx: &mut Test
     rig.assert_back("failed later");
     rig.restore_draft();
     // Opened again, it works again.
-    rig.fr.key("secondary-,");
-    assert!(rig.page_has_keyboard());
+    rig.settings();
 }
 
 #[gpui::test]
@@ -359,7 +384,7 @@ fn a_page_takes_nothing_from_another_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn escape_in_the_page_closes_what_lies_over_it_first(cx: &mut TestAppContext) {
     let mut rig = Rig::open(cx);
-    rig.fr.key("secondary-,");
+    rig.settings();
     for what in ["notifications", "status menu"] {
         rig.fr.with(|ws, _, cx| {
             match what {
@@ -415,3 +440,5 @@ fn a_way_back_that_forgets_the_keyboard_still_reaches_the_message_box(cx: &mut T
 
 #[path = "page_focus_inbox_tests.rs"]
 mod inbox;
+#[path = "page_focus_keys_tests.rs"]
+mod keys;

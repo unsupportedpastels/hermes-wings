@@ -14,6 +14,7 @@ mod host_bridge;
 pub mod hotkey;
 pub mod inline_preview_host;
 pub mod inline_preview_shell;
+pub mod key_repeat;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]

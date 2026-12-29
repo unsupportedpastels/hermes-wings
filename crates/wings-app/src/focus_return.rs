@@ -157,12 +157,23 @@ pub(crate) fn attach_key_guard(root: Div, cx: &mut Cx<'_>) -> Div {
         .child(root)
 }
 
+/// macOS hands Escape on through its text input, and GPUI then says of every repeat that it is a
+/// new press. The system's own event still knows.
+fn is_system_repeat(ws: &Ws) -> bool {
+    #[cfg(test)]
+    if ws.live.menu_focus.return_stack.system_repeat {
+        return true;
+    }
+    let _ = ws;
+    wings_webview::key_repeat::is_repeating()
+}
+
 fn capture_key_down(ws: &mut Ws, event: &KeyDownEvent, window: &mut Window, cx: &mut Cx<'_>) {
     let key = event.keystroke.key.as_str();
     if !is_guarded_repeat_key(key) {
         return;
     }
-    if !event.is_held {
+    if !(event.is_held || is_system_repeat(ws)) {
         let origin = PressOrigin::capture(ws, window, cx);
         let origins = &mut ws.live.menu_focus.return_stack.press_origins;
         if let Some((_, slot)) = origins.iter_mut().find(|(k, _)| *k == key) {
@@ -220,6 +231,9 @@ pub(crate) struct FocusReturnStack {
     /// Surface/focus snapshot at the initial non-held press of each currently held
     /// guarded key (`enter`, `space`, `escape`), typically 0–1 entries.
     press_origins: Vec<(String, PressOrigin)>,
+    /// Stands for what the system says of the key event under way.
+    #[cfg(test)]
+    pub(crate) system_repeat: bool,
     /// Last non-root rendered focus owner observed while no new overlay opened.
     last_focused: Option<WeakFocusHandle>,
     /// Explicit opener recorded via `remember_opener` (e.g. before synchronous
