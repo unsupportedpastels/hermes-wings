@@ -690,3 +690,51 @@ fn a_message_that_leaves_beside_an_idle_answer_draws(cx: &mut TestAppContext) {
     assert_ne!(before, after, "it left during the drain");
     assert!(drained.expect("a client").0, "the message left");
 }
+
+#[gpui::test]
+fn the_same_branches_leave_the_sidebar_alone_and_a_new_count_draws_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, 1, 25.0);
+    cx.update(|cx| {
+        let row = wings_protocol::core::Session {
+            id: "qw".into(),
+            title: "Harbor".into(),
+            detail: String::new(),
+            active_at: 100.0,
+            busy: true,
+        };
+        cx.global_mut::<Pcg>().0.sessions.push(row);
+    });
+    let child = |id: &str, status: &str| {
+        let kind = match status {
+            "running" => "subagent.start",
+            _ => "subagent.complete",
+        };
+        ev(
+            kind,
+            json!({"subagent_id": id, "goal": "Check", "status": status}),
+        )
+    };
+    h.send(cx, [child("a", "running"), child("b", "running")]);
+    let count = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let client = &cx.global::<Pcg>().0;
+            client.tab_subagents(&client.tabs[0]).count
+        })
+    };
+    assert_eq!(count(cx), 2);
+    h.send(cx, []);
+
+    let id = h.ask_branches(cx);
+    let before = work::so_far();
+    h.send(cx, [same_branches(id)]);
+    assert_eq!(work::so_far().sidebar_builds, before.sidebar_builds);
+    assert_eq!(count(cx), 2);
+
+    // In one batch with an answer that changes nothing.
+    cx.update(|cx| cx.global_mut::<Pcg>().0.binding += 1);
+    let id = h.ask_branches(cx);
+    let before = work::so_far();
+    h.send(cx, [child("a", "completed"), same_branches(id)]);
+    assert_eq!(count(cx), 1);
+    assert!(work::so_far().sidebar_builds > before.sidebar_builds);
+}
