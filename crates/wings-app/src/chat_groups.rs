@@ -39,7 +39,8 @@ fn close(ws: &mut Ws, pane: PaneId, window: &mut Window, cx: &mut Context<Ws>) {
     layout.tree = next;
     ws.handle_shell_action(ShellAction::SelectTab(id), window, cx);
     if ws.live.splits.as_ref().is_some_and(|l| !l.tree.is_split()) {
-        ws.live.splits = None;
+        super::work::collapse(&mut ws.live);
+        super::work::sync(ws, cx);
     }
     window_tabs::keep(ws, window, cx);
     cx.notify();

@@ -87,6 +87,7 @@ pub struct LiveState {
     pub tab_view_ids: HashMap<String, u64>,
     pub(crate) pins_to_restore: Vec<u64>,
     pub(crate) splits: Option<Box<crate::window_tabs::splits::Layout>>,
+    pub(crate) pane_inputs: Option<Box<crate::workspace::chat_host::work::Cache>>,
     pub(crate) split_menu: Option<Box<crate::window_tabs::splits::entry::menu::Menu>>,
     pub active_effort_binding: Option<u64>,
     pub last_phase: Option<Phase>,

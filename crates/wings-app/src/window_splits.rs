@@ -248,7 +248,7 @@ pub(crate) fn project(client: &Client, live: &mut LiveState) {
     if let Some(layout) = live.splits.as_mut()
         && !layout.reconcile(client, &live.tab_view_ids)
     {
-        live.splits = None;
+        crate::workspace::chat_host::work::collapse(live);
     }
 }
 

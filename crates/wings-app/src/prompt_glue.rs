@@ -40,6 +40,8 @@ const MAX_ADDED_IMAGES: usize = 16;
 
 #[path = "prompt_edit_extra.rs"]
 mod extra;
+#[path = "prompt_transfer.rs"]
+pub(crate) mod transfer;
 use extra::{EditImage, add_image, add_picked};
 
 /// A prompt being edited in its bubble.

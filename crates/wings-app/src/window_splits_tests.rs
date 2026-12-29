@@ -3,6 +3,8 @@ use super::*;
 mod entry;
 #[path = "chat_light_tests.rs"]
 mod light;
+#[path = "chat_unfinished_tests.rs"]
+mod unfinished;
 
 #[gpui::test]
 fn held_editors_cannot_write_across_rebind_or_reconnect(cx: &mut TestAppContext) {

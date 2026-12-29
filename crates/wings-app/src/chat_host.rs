@@ -10,6 +10,8 @@ use gpui::{
 use std::collections::HashMap;
 #[path = "chat_groups.rs"]
 pub(crate) mod groups;
+#[path = "chat_work.rs"]
+pub(crate) mod work;
 use std::rc::Rc;
 use wings_protocol::core::{Client, PaneRevision};
 use wings_shell::model::{ShellAction, action_handler};
@@ -47,7 +49,10 @@ impl Owner {
         })
     }
     pub(crate) fn current(&self, generation: u64, cx: &App) -> bool {
-        if self.retired.get() || generation != self.generation {
+        !self.retired.get() && self.same_binding(generation, cx)
+    }
+    fn same_binding(&self, generation: u64, cx: &App) -> bool {
+        if generation != self.generation {
             return false;
         }
         let Some(c) = cx.try_global::<Pcg>().map(|g| &g.0) else {
@@ -318,7 +323,7 @@ impl Host {
         self.slots[&view].chat.clone()
     }
 
-    fn sync(&mut self, root: &Ws, tree: &SplitLayout, cx: &mut Context<Ws>) {
+    fn sync(&mut self, root: &mut Ws, tree: &SplitLayout, cx: &mut Context<Ws>) {
         let ids: Vec<_> = tree
             .on_screen()
             .into_iter()
@@ -331,6 +336,7 @@ impl Host {
             if ids.contains(v) {
                 return true;
             }
+            work::park(root, s, cx);
             if let Some(mark) = workspace_scroll::Bookmark::capture(s.chat.read(cx)) {
                 self.reading.insert(*v, mark);
             }
@@ -382,6 +388,7 @@ impl Host {
                 .entry(view)
                 .or_insert_with(|| Slot::new(root, owner, cx));
             slot.sync(root, cx);
+            work::restore(root, slot, cx);
             if let Some(mark) = self.reading.remove(&view) {
                 slot.chat.update(cx, |ws, _| mark.apply(ws));
             }
@@ -390,6 +397,7 @@ impl Host {
 }
 
 pub(crate) fn sync(ws: &mut Ws, cx: &mut Context<Ws>) {
+    work::sync(ws, cx);
     let Some(mut layout) = ws.live.splits.take() else {
         return;
     };

@@ -1,0 +1,131 @@
+//! Park just unfinished input. Never keep a chat view alive behind a tab,
+//! and never revive its mouse handlers, async completions or IME adapter.
+use super::*;
+use crate::prompt_glue::transfer::Pending;
+
+#[derive(Default)]
+pub(crate) struct Cache {
+    retiring: Option<Host>,
+    hidden: HashMap<u64, Work>,
+}
+struct Work {
+    owner: Owner,
+    edit: Option<Pending>,
+    query: String,
+    answers: HashMap<(String, String), String>,
+}
+
+impl Work {
+    fn take(ws: &mut Ws, owner: Owner, cx: &mut Context<Ws>) -> Option<Self> {
+        ws.flush_pending_input(cx);
+        // The queue editor uses the protocol tab's draft and prior_draft.
+        // Only the other three fields live exclusively in the editor.
+        let edit = Pending::take(ws, owner.view, cx);
+        let transcript = &mut ws.workspace.transcript;
+        let query = transcript.find.query.clone();
+        let answers = std::mem::take(&mut transcript.clarify_drafts);
+        if edit.is_none() && query.is_empty() && answers.is_empty() {
+            return None;
+        }
+        Some(Self {
+            owner,
+            edit,
+            query,
+            answers,
+        })
+    }
+
+    fn restore(self, ws: &mut Ws, cx: &mut Context<Ws>) {
+        if !self.owner.same_binding(ws.live.connection_generation, cx)
+            || super::super::draft_store::displayed_view_id(ws) != Some(self.owner.view)
+        {
+            return;
+        }
+        if let Some(edit) = self.edit {
+            edit.restore(ws, self.owner.view, cx);
+        }
+        if !self.query.is_empty() {
+            ws.workspace.transcript.find.open();
+            ws.find
+                .input
+                .update(cx, |i, cx| i.set_text(self.query.clone(), cx));
+            find_glue::apply_query(ws, self.query, false, cx);
+        }
+        for ((card, q), text) in self.answers {
+            crate::clarify_input_glue::apply_draft_change(ws, &card, &q, &text);
+        }
+        cx.notify();
+    }
+}
+
+pub(super) fn park(root: &mut Ws, slot: &Slot, cx: &mut Context<Ws>) {
+    let owner = &slot.owner;
+    if !owner.current(root.live.connection_generation, cx) {
+        return;
+    }
+    if let Some(work) = slot
+        .chat
+        .update(cx, |ws, cx| Work::take(ws, owner.clone(), cx))
+    {
+        root.live
+            .pane_inputs
+            .get_or_insert_with(Default::default)
+            .hidden
+            .insert(owner.view, work);
+    }
+}
+
+pub(super) fn restore(root: &mut Ws, slot: &Slot, cx: &mut Context<Ws>) {
+    if let Some(work) = root
+        .live
+        .pane_inputs
+        .as_mut()
+        .and_then(|s| s.hidden.remove(&slot.owner.view))
+    {
+        slot.chat.update(cx, |chat, cx| work.restore(chat, cx));
+    }
+}
+
+// Tab reconciliation runs inside a client borrow. Save the inputs after the
+// borrow ends, before the first ordinary (non-split) editor is drawn.
+pub(crate) fn collapse(live: &mut crate::live_client::LiveState) {
+    if let Some(host) = live.splits.take().and_then(|mut l| l.host.take()) {
+        for slot in host.slots.values() {
+            slot.owner.retired.set(true);
+        }
+        live.pane_inputs
+            .get_or_insert_with(Default::default)
+            .retiring = Some(host);
+    }
+}
+
+pub(super) fn sync(root: &mut Ws, cx: &mut Context<Ws>) {
+    let Some(mut cache) = root.live.pane_inputs.take() else {
+        return;
+    };
+    if let Some(host) = cache.retiring.take() {
+        for slot in host.slots.values() {
+            let owner = &slot.owner;
+            if owner.same_binding(root.live.connection_generation, cx)
+                && let Some(work) = slot
+                    .chat
+                    .update(cx, |chat, cx| Work::take(chat, owner.clone(), cx))
+            {
+                cache.hidden.insert(owner.view, work);
+            }
+        }
+    }
+    cache
+        .hidden
+        .retain(|_, w| w.owner.same_binding(root.live.connection_generation, cx));
+    if root.live.splits.is_none()
+        && root.shell.active_nav.is_native()
+        && let Some(view) = super::super::draft_store::displayed_view_id(root)
+        && let Some(work) = cache.hidden.remove(&view)
+    {
+        work.restore(root, cx);
+    }
+    if !cache.hidden.is_empty() {
+        root.live.pane_inputs = Some(cache);
+    }
+}
