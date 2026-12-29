@@ -1,9 +1,6 @@
 //! One cached GPUI view per displayed protocol view. The window remains the
 //! only owner of chrome, navigation, tab persistence and the live pump.
-use super::{
-    ConnectionMode, WingsWorkspace as Ws, bind_cb, cached_panes, find_glue, workspace_scroll,
-};
-use crate::LoadedWorkspace;
+use super::{WingsWorkspace as Ws, bind_cb, cached_panes, find_glue, workspace_scroll};
 use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::live_client::helpers::{focus_view_guard, restore_view_guard};
 use gpui::{
@@ -76,6 +73,58 @@ impl Drop for Slot {
 }
 
 impl Ws {
+    // No sidebar, tab list, bridge, preferences, secondary navigation or window
+    // lifecycle. Pin this view only while reading its agent's selected state.
+    pub(crate) fn project_bound_pane(&mut self, cx: &mut Context<Self>) -> bool {
+        use crate::live_project::{current_epoch_s, project_active_tab};
+        use crate::live_project_rows::{build_live_status_bar, project_models_and_effort};
+        let Some(owner) = self
+            .chat_owner
+            .as_ref()
+            .filter(|o| o.current(self.live.connection_generation, cx))
+        else {
+            return false;
+        };
+        let view = owner.view;
+        let Some(prev) = cx
+            .update_global::<Pcg, _>(|g, _| focus_view_guard(&mut g.0, view).map(|(_, prev)| prev))
+        else {
+            return false;
+        };
+        let c = &cx.global::<Pcg>().0;
+        let tab = &c.tabs[c.selected];
+        let now = current_epoch_s();
+        let phase = c.phase_for(tab);
+        self.connection_mode = crate::live_client::LiveState::mode_from_phase(phase);
+        self.live.last_phase = Some(phase);
+        let ws = &mut self.workspace;
+        ws.active_profile.clone_from(&tab.profile);
+        ws.is_online = phase == wings_protocol::core::Phase::Online;
+        let page = crate::workspace::workspace_scroll::timeline_glue::display::take(
+            &mut self.live,
+            &mut ws.transcript,
+        );
+        project_active_tab(c, tab, &mut self.live, ws, now, false);
+        crate::status_stack_glue::sync_client_status_stack(
+            c,
+            &mut self.live.subagent_polls,
+            &mut ws.composer,
+            now.saturating_mul(1000),
+        );
+        project_models_and_effort(c, &mut self.live, ws);
+        crate::workspace::workspace_scroll::timeline_glue::display::restore(
+            page,
+            c,
+            &mut self.live,
+            &mut ws.transcript,
+        );
+        self.shell.status_bar = build_live_status_bar(c, &ws.host_label);
+        self.sync_live_attachments(cx);
+        self.sync_live_draft(cx);
+        crate::prompt_suggestion_glue::sync_composer_input_suggestion(self, cx);
+        cx.update_global::<Pcg, _>(|g, _| restore_view_guard(&mut g.0, prev));
+        true
+    }
     /// A retired editor can still deliver a platform commit or mouse-up.
     pub(super) fn chat_current(&self, cx: &App) -> bool {
         self.chat_owner.as_ref().is_none_or(|owner| {
@@ -87,19 +136,7 @@ impl Ws {
 
 impl Slot {
     fn new(root: &Ws, owner: Owner, cx: &mut Context<Ws>) -> Self {
-        let chat = cx.new(|cx| {
-            let mut ws = Ws::from_loaded(
-                LoadedWorkspace::empty(None),
-                ConnectionMode::Connected,
-                root.options.clone(),
-                cx,
-            );
-            ws.live.multi_window_pinned = true;
-            ws.live.connection_generation = owner.generation;
-            ws.chat_owner = Some(Box::new(owner.clone()));
-            ws.theme = root.theme;
-            ws
-        });
+        let chat = cx.new(|cx| Ws::new_pane(root, owner.clone(), cx));
         Self {
             chat,
             owner,
@@ -116,18 +153,16 @@ impl Slot {
         if self.drawn.as_ref() == Some(&stamp) && self.chat.read(cx).theme == root.theme {
             return;
         }
-        let Some(prev) = cx
-            .update_global::<Pcg, _>(|g, _| focus_view_guard(&mut g.0, view).map(|(_, prev)| prev))
-        else {
-            return;
-        };
-        self.chat.update(cx, |ws, cx| {
+        if self.chat.update(cx, |ws, cx| {
             ws.theme = root.theme;
-            ws.project_client_now(cx);
-            cx.notify();
-        });
-        cx.update_global::<Pcg, _>(|g, _| restore_view_guard(&mut g.0, prev));
-        self.drawn = Some(stamp);
+            let ready = ws.project_bound_pane(cx);
+            if ready {
+                cx.notify();
+            }
+            ready
+        }) {
+            self.drawn = Some(stamp);
+        }
     }
 }
 

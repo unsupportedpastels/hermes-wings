@@ -143,14 +143,23 @@ pub(crate) struct GroupChatController {
 }
 
 impl GroupChatController {
+    pub(crate) fn inactive(&self) -> Self {
+        Self::new(
+            self.search_input.clone(),
+            self.name_input.clone(),
+            self.focus_handle.clone(),
+            false,
+        )
+    }
     fn new(
         search_input: Entity<ComposerInput>,
         name_input: Entity<ComposerInput>,
         focus_handle: FocusHandle,
+        enabled: bool,
     ) -> Self {
         Self {
             sidebar: GroupChatSidebarState {
-                bot_mode_loaded: bot_mode_enabled(),
+                bot_mode_loaded: enabled,
                 ..GroupChatSidebarState::default()
             },
             room_profiles: HashMap::new(),
@@ -347,7 +356,7 @@ pub(crate) fn init(cx: &mut Context<WingsWorkspace>) -> (GroupChatController, [S
         _ => {}
     });
     (
-        GroupChatController::new(search, name, focus),
+        GroupChatController::new(search, name, focus, bot_mode_enabled()),
         [sub_search, sub_name],
     )
 }

@@ -619,7 +619,9 @@ impl WingsWorkspace {
         pin_sync_glue::set_pin(self, p, s, n, w, cx);
     }
     pub(crate) fn project_client_now(&mut self, cx: &mut Context<Self>) {
-        if self.is_live_mode() && cx.has_global::<Pcg>() {
+        if self.chat_owner.is_some() {
+            self.project_bound_pane(cx);
+        } else if self.is_live_mode() && cx.has_global::<Pcg>() {
             crate::unsent_glue::touch(cx);
             crate::server_label::sync_live(&mut self.live, self.secondary.upstream());
             agent_order_glue::sync_connection_id(self);

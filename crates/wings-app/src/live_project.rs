@@ -474,7 +474,7 @@ fn project_chat(
     );
     mode
 }
-fn project_active_tab(
+pub(crate) fn project_active_tab(
     client: &Client,
     tab: &Tab,
     live: &mut LiveState,
@@ -759,7 +759,7 @@ pub(crate) fn redact_banner(raw: &str, client: &Client, live: &LiveState) -> Str
     let ht = g.as_ref().map_or("", |c| c.connection().token.as_str());
     sanitize_error_message(raw, &[ct.as_str(), ht])
 }
-fn current_epoch_s() -> i64 {
+pub(crate) fn current_epoch_s() -> i64 {
     reuse::current_epoch_s()
 }
 #[cfg(test)]

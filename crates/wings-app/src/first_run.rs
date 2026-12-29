@@ -268,11 +268,26 @@ impl FirstRunState {
             input.set_masked(true);
             input
         });
+        Self::closed(url_input, token_input, cx.focus_handle())
+    }
+
+    pub(crate) fn inactive(&self) -> Self {
+        Self::closed(
+            self.url_input.clone(),
+            self.token_input.clone(),
+            self.focus.clone(),
+        )
+    }
+    fn closed(
+        url_input: Entity<ComposerInput>,
+        token_input: Entity<ComposerInput>,
+        focus: FocusHandle,
+    ) -> Self {
         Self {
             open: false,
             screen: FirstRunScreen::Choice,
             configured: false,
-            focus: cx.focus_handle(),
+            focus,
             url_input,
             token_input,
             choice_focus_idx: 0,

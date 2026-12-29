@@ -46,6 +46,8 @@ mod composition_tests;
 pub(crate) mod draft_store;
 #[path = "find_glue.rs"]
 pub(crate) mod find_glue;
+#[path = "workspace_mount.rs"]
+mod mount;
 #[path = "prefs_hydrate.rs"]
 pub(crate) mod prefs_hydrate;
 #[path = "workspace_preset.rs"]
@@ -278,155 +280,20 @@ impl WingsWorkspace {
         shell.show_tab_bar = shell.active_nav.is_native();
         theme.set_global(cx);
         sync_window_appearance(theme, cx);
-        let initial_placeholder = workspace.composer.effective_placeholder().to_owned();
-        let initial_draft = workspace.composer.text.clone();
-        let weak_paste = cx.weak_entity();
-        let text_paste = weak_paste.clone();
-        let composer_input = cx.new(|cx| {
-            let mut input = ComposerInput::new(initial_placeholder, false, cx);
-            if !initial_draft.is_empty() {
-                input.set_text(initial_draft, cx);
-            }
-            input.set_on_paste_image(move |mime, bytes, cx| {
-                let _ = weak_paste.update(cx, |w, cx| {
-                    if w.chat_current(cx) {
-                        paste_image::stage_pasted_image(w, mime, bytes, cx);
-                    }
-                });
-            });
-            input.set_on_paste_text(move |text, cx| {
-                let taken = text_paste.update(cx, |w, cx| {
-                    !w.chat_current(cx) || paste_image::text::take(w, text, cx)
-                });
-                taken.unwrap_or(false)
-            });
-            input
-        });
-        let initial_gateway = options.gateway_url.clone().unwrap_or_default();
-        let gateway_input = cx.new(|cx| {
-            let mut input =
-                ComposerInput::new(DEFAULT_GATEWAY_URL, true, cx).with_primary_selection();
-            if !initial_gateway.is_empty() {
-                input.set_text(initial_gateway, cx);
-            }
-            input
-        });
-        let token_input = cx.new(|cx| {
-            let mut input =
-                ComposerInput::new(TOKEN_PLACEHOLDER, true, cx).with_primary_selection();
-            input.set_masked(true);
-            input
-        });
-        let rename_ph = wings_i18n::generated::strings::SIDEBAR_ROW_UNTITLED_PLACEHOLDER;
-        let rename_input =
-            cx.new(|cx| ComposerInput::new(rename_ph, true, cx).with_primary_selection());
-        let (clarify_input, sub_clarify) = clarify::init(cx);
-        let (find, sub_find) = find_glue::init(cx);
-        let saved = options.state_preset.is_none();
-        let (prompts, sub_prompts, unpinned) = crate::prompt_glue::init(saved, cx);
-        crate::speech_glue::watch_window(cx);
-        workspace.transcript.prompt_ui.unpinned = unpinned;
-        let composer_subscription = Self::subscribe_composer(&composer_input, cx);
-        let sub_rename = cx.subscribe(&rename_input, |this, _, event, cx| match event {
-            ComposerInputEvent::Changed(_) => {
-                if let Some(state) = this.rename.as_mut()
-                    && state.error.take().is_some()
-                {
-                    cx.notify();
-                }
-            }
-            ComposerInputEvent::Submit(_) => this.confirm_rename_session(cx),
-            ComposerInputEvent::Escape => this.cancel_rename_session(None, cx),
-            _ => {}
-        });
-        cx.on_release(|ws, _| ws.secondary.upstream().close_window())
-            .detach();
-        let upstream = GatewayPortalUpstream::offline();
-        let mut live = LiveState::new(upstream.shared_client());
-        live.project_cache.saved_projections.attach_app(cx);
-        live.composer_autopredict_disabled = !autopredict;
-        let mut secondary = SecondarySurfaceHost::new(upstream);
-        secondary.skin = skin.clone();
-        let (browser_pane, sub_bp) = bp::init(no_preset, cx);
-        let (group_chats, sub_gc) = gc::init(cx);
-        let sub_scroll = workspace_scroll::observe_clarify(&clarify_input, cx);
-        let mut subs = vec![sub_rename, sub_clarify, sub_scroll, sub_bp];
-        subs.push(sub_find);
-        subs.push(sub_prompts);
-        subs.extend(sub_gc);
-        let (panes, sub_panes) = cached_panes::CachedPanes::new(cx);
-        subs.push(sub_panes);
-        let (bot, top) = (workspace.scroll_to_bottom, workspace.scroll_top);
-        let mut view = Self {
-            focus: cx.focus_handle(),
-            chat_owner: None,
-            theme,
-            skin,
-            shell,
-            dock_simple,
-            user_status_bar: None,
-            look: Default::default(),
-            transcript_scroll: scroll_handle_for_preset(bot, top),
-            transcript_follow: workspace_scroll::TranscriptFollowState::default(),
-            transcript_pill: ScrollPillState::default(),
-            timeline: tl::TimelineController::default(),
-            find,
-            browser_pane,
-            inline_preview: Default::default(),
-            plugin_overlay: Default::default(),
-            read_ahead: Default::default(),
-            subagent_hover: sss::SubagentHoverState::new(workspace.active_session_id.clone()),
-            group_chats,
-            workspace,
-            secondary,
-            gateway_url: options.gateway_url.as_deref().map(redact_display_url),
-            options,
-            connection_mode,
-            composer_input,
-            composer_subscription,
-            composer_owner: None,
-            composer_queue_edit: None,
-            gateway_input,
-            token_input,
-            rename_input,
-            clarify_input,
-            clarify_slot: clarify::ClarifySlotState::default(),
-            prompts,
-            approval: Default::default(),
-            suggestion_sync: Default::default(),
-            rename: None,
-            status_card: StatusCard::default(),
-            delete: None,
-            deep_link_confirm: None,
-            tab_numbers_due: None,
-            image_lightbox: lb::ImageLightboxState::default(),
-            switcher: Default::default(),
-            trigger_bounds: TriggerBounds::new(),
-            chip_bounds: ChipBoundsMap::new(),
-            hover_ctrl: HoverController::new(),
-            voice: VoiceController::default(),
-            live,
-            first_run: fr::FirstRunState::new(cx),
-            live_draft: None,
-            pending_focus_root: false,
-            palette_return_composer: false,
-            palette: Default::default(),
-            bridge_pump_started: false,
-            connect_subs_bound: false,
-            auto_opened_connect_settings: false,
-            connect_card_expanded: false,
-            next_toast_id: 1,
-            toast_life: Default::default(),
-            warnings: Default::default(),
-            chat_notices: Default::default(),
-            update_host: None,
-            open_failed: None,
-            next_user_msg_id: 1,
-            next_attachment_id: 1,
-            window_bounds_settled: false,
-            _subscriptions: subs,
-            panes,
-        };
+        let mut view = Self::assemble(
+            mount::Setup {
+                workspace,
+                shell,
+                theme,
+                skin,
+                options,
+                connection_mode,
+                dock_simple,
+                autopredict,
+            },
+            None,
+            cx,
+        );
         crate::prompt_suggestion_glue::sync_composer_input_suggestion(&view, cx);
         if let Some(err) = preset_error {
             view.push_toast("Unknown state preset", Some(err), ToastTone::Warning);

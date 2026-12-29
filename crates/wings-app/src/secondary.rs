@@ -125,9 +125,12 @@ impl Default for SecondarySurfaceHost {
 impl SecondarySurfaceHost {
     /// Creates a cold secondary-surface coordinator (0 webviews allocated).
     pub fn new(upstream: GatewayPortalUpstream) -> Self {
+        Self::with_upstream(Arc::new(upstream))
+    }
+    pub(crate) fn with_upstream(upstream: Arc<GatewayPortalUpstream>) -> Self {
         let (bridge_tx, bridge_rx) = async_channel::bounded(BRIDGE_CHANNEL_CAPACITY);
         Self {
-            upstream: Arc::new(upstream),
+            upstream,
             skin: DEFAULT_SKIN.to_owned(),
             sidebar_style: SidebarStyle::default(),
             sidebar_style_hydrated: false,
