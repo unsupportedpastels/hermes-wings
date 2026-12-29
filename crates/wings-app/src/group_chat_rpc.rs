@@ -90,6 +90,26 @@ pub(super) fn send_rpc(
         return None;
     }
     cx.update_global::<Pcg, _>(|g, _| {
+        // The room can belong to a different agent from the one in front.
+        // Deliver a grant on the owner's own socket, never by relaxing the
+        // transport's cross-agent write check. Start from the home account.
+        if method == wings_protocol::groups_peers::METHOD_PEER_REGISTER {
+            if profile.is_empty()
+                || profile.trim() != profile
+                || wings_protocol::remote_owner::is_remote(profile)
+            {
+                return None;
+            }
+            let front = g.0.agent_slot();
+            g.0.focus_slot(0);
+            let reply = if g.0.profile() == profile {
+                Some(g.0.agent_rpc(Some(profile), method, params))
+            } else {
+                g.0.plugin_request(Some(profile), method, params)
+            };
+            g.0.focus_slot(front);
+            return reply;
+        }
         let allowed = !check_roster || profile == g.0.profile() || g.0.agent_available(profile);
         (g.0.phase == Phase::Online && allowed)
             .then(|| g.0.agent_rpc(Some(profile), method, params))

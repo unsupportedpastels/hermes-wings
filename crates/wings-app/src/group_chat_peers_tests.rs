@@ -323,3 +323,118 @@ fn a_failed_join_says_what_to_do_and_never_shows_a_code() {
     assert_eq!(free_name("Ops", &taken), "Ops 3");
     assert_eq!(free_name("New", &taken), "New");
 }
+
+/// The room belongs to a sibling of the front agent. Only the saved-address lookup and
+/// credentials are replaced; both ends speak over real gateway sockets.
+#[gpui::test]
+fn register_at_the_rooms_agent_and_revoke_at_the_peer_over_the_wire(cx: &mut TestAppContext) {
+    use super::super::peer_link::{PeerRoute, call_peer};
+    use crate::globals::ProtocolClientGlobal as Pcg;
+    use crate::workspace_actions::session_actions::archive_undo::tests::wait_until;
+    use wings_protocol::api::Connection;
+    use wings_protocol::core::Client;
+    use wings_protocol::remote_rpc::stub;
+    let _live = Live::on();
+    let ((win, mut v, _), _) = shared(cx, json!([]));
+    let seen = Seen::default();
+    let remote = seen.clone();
+    let url = stub::serve(Box::new(move |method, params| {
+        let method = match method {
+            gp::METHOD_PEER_INVITE => gp::METHOD_PEER_INVITE,
+            gp::METHOD_PEER_REVOKE => gp::METHOD_PEER_REVOKE,
+            g::METHOD_GROUPS_CAPABILITIES => g::METHOD_GROUPS_CAPABILITIES,
+            _ => return Value::Null,
+        };
+        let route = PeerRoute {
+            connection_id: "b".into(),
+            profile: params["profile"].as_str().unwrap().to_owned(),
+        };
+        let call = (route, method, params.clone());
+        let reply = answer(&call).unwrap();
+        remote.lock().unwrap().push(call);
+        reply
+    }));
+    let home = seen.clone();
+    let mut ended = false;
+    let local = stub::serve(Box::new(move |method, params| match method {
+        "profiles.list" => {
+            json!({"profiles":(["default","ops"].map(|name| json!({"name":name,"canonical_session":null,"worker_session":null,"last_session":null})))})
+        }
+        gr::METHOD_GROUPS_STATE => state(json!([]), ended),
+        gp::METHOD_PEER_REGISTER => {
+            let route = PeerRoute {
+                connection_id: "local".into(),
+                profile: params["profile"].as_str().unwrap().to_owned(),
+            };
+            home.lock()
+                .unwrap()
+                .push((route, gp::METHOD_PEER_REGISTER, params.clone()));
+            ended = true;
+            json!({"registered":false})
+        }
+        _ => json!({}),
+    }));
+    let (tx, events) = wings_protocol::transport::start(|| {});
+    let mut c = Client::new(tx);
+    c.connect(Connection {
+        url: local,
+        profile: "default".into(),
+        token: "synthetic".into(),
+        ..Default::default()
+    });
+    while !c.agent_available("ops") {
+        c.event(
+            events
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap(),
+        );
+    }
+    v.update(|_, cx| {
+        cx.set_global(Pcg(c));
+        cx.set_global(PeerDoor(Arc::new(move |_, calls| {
+            let (tx, rx) = async_channel::unbounded();
+            for (n, (route, method, params)) in calls.into_iter().enumerate() {
+                if route.connection_id == "b" {
+                    tx.try_send((n, call_peer(url.clone(), &route.profile, method, params)))
+                        .unwrap();
+                } else {
+                    assert_eq!(method, g::METHOD_GROUPS_CAPABILITIES);
+                }
+            }
+            rx
+        })));
+    });
+    upd(win, &mut v, |ws, cx| {
+        let room = serde_json::from_value(r1(false)).unwrap();
+        super::invite_all(ws, &room, "ops", cx);
+    });
+    wait_until(&mut v, |v| {
+        for event in events.try_iter() {
+            v.update_global::<Pcg, _>(|g, _| g.0.event(event));
+        }
+        win.read_with(v, |ws, _| ws.group_chats.peers.busy.is_empty())
+            .unwrap()
+    });
+    let calls = seen.lock().unwrap();
+    let roles: Vec<_> = calls
+        .iter()
+        .map(|(route, method, _)| {
+            (
+                route.connection_id.as_str(),
+                route.profile.as_str(),
+                *method,
+            )
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            ("b", "ada", g::METHOD_GROUPS_CAPABILITIES),
+            ("b", "ada", gp::METHOD_PEER_INVITE),
+            ("local", "ops", gp::METHOD_PEER_REGISTER),
+            ("b", "ada", gp::METHOD_PEER_REVOKE)
+        ]
+    );
+    assert_eq!(calls[2].2["grant"], GRANT);
+    assert_eq!(calls[3].2["grant"], GRANT);
+}
