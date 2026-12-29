@@ -20,7 +20,7 @@ You need Xcode with Apple's Metal toolchain, Rust `1.100.1` and 8 GB of free dis
 
 It downloads about 500 MB. It took under 3 minutes on a MacBook Pro with an 18-core M5 Pro; most Macs need longer. Intel Macs and older macOS versions are not supported.
 
-Then open **Hermes Wings**. It asks for the address of your Hermes and signs you in. You need a running [Hermes Agent](https://github.com/NousResearch/hermes-agent), on this Mac or another machine.
+Then open **Hermes Wings**. It asks for the address of your Hermes and signs you in. You need a running [Hermes Agent](https://github.com/NousResearch/hermes-agent), on this Mac or another machine. Use Hermes `v2026.9.21` or newer: with older versions, some changes made for one agent, including erasing its memory, reach the default agent instead.
 
 - **Update:** quit Hermes Wings, then run `git pull && ./tools/install.sh` in the same folder. Your settings stay. If the new app fails its startup check, the old one stays in place.
 - **Uninstall:** delete `Hermes Wings.app`. To remove its settings too, delete `~/Library/Application Support/hermes-wings` and the `hermes-wings` entries in Keychain Access.
