@@ -33,11 +33,11 @@ impl Dir {
         let path = std::env::temp_dir().join(format!("wings-panel-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("temp dir");
-        // Windows answers in the `\\?\` form there, which the gateway never sends.
-        if cfg!(windows) {
-            return Self(path);
-        }
-        Self(path.canonicalize().expect("canonical"))
+        // Git and the gateway answer with the real name, while the temporary folder can be a link
+        // or a short Windows name (`RUNNER~1`). Neither uses the `\\?\` form Windows gives here.
+        let real = path.canonicalize().expect("canonical");
+        let real = real.to_str().expect("utf-8");
+        Self(real.strip_prefix(r"\\?\").unwrap_or(real).into())
     }
     pub(crate) fn str(&self) -> String {
         self.0.to_str().expect("utf-8").to_owned()
@@ -280,7 +280,7 @@ fn repo_root(dir: &str) -> Option<String> {
     }
 }
 
-fn route(req: &Seen) -> Answer {
+pub(crate) fn route(req: &Seen) -> Answer {
     let arg = |k: &str| req.query.get(k).cloned().unwrap_or_default();
     let path = arg("path");
     match req.path.as_str() {

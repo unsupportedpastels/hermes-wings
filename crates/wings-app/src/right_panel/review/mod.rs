@@ -396,20 +396,23 @@ pub(super) fn shown_dirs(ws: &Ws) -> Vec<String> {
 
 /// Reads the list again after something changed. Returns `false` when it has to wait.
 pub(super) fn read_stale(ws: &mut Ws, stale: &Stale, cx: &mut Cx<'_>) -> bool {
-    let review = &state(ws).review;
+    let panel = state(ws);
+    let cwd = panel.scope.as_ref().and_then(|s| s.cwd.clone());
+    let review = &panel.review;
     let repo = review.repo.clone().flatten();
-    let near = |d: &String| {
-        let repo = repo.as_deref().map(plain);
-        repo.is_none_or(|r| super::files::api::relative_to(&r, d).is_some())
-    };
+    let holds = |root: &str, d: &str| super::files::api::relative_to(&plain(root), d).is_some();
+    let near = |d: &String| repo.as_deref().is_none_or(|r| holds(r, d));
+    // Tools name files by the chat's folder, which can be a link or a short Windows name.
+    let renamed = |d: &String| !near(d) && cwd.as_deref().is_some_and(|c| holds(c, d));
+    let renamed = stale.dirs.iter().any(renamed);
     let all = stale.everything || stale.routine;
-    if !all && !stale.git && !stale.dirs.iter().any(near) {
+    if !all && !stale.git && !renamed && !stale.dirs.iter().any(near) {
         return true;
     }
     let open = review.selected.as_ref().map(|q| q.change.path.clone());
-    let reload = open
-        .zip(repo)
-        .is_some_and(|(file, repo)| stale.git || stale.covers(parent(&join(&repo, &file))));
+    let reload = open.zip(repo).is_some_and(|(file, repo)| {
+        stale.git || renamed || stale.covers(parent(&join(&repo, &file)))
+    });
     read_list(ws, reload, cx);
     let now = cx.background_executor().now();
     let old = |at: Instant| now.saturating_duration_since(at) >= SHIP_AGE;

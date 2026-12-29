@@ -98,6 +98,14 @@ pub(super) fn identity(t: &RestTarget, path: &str) -> Option<(String, Option<Str
     ))
 }
 
+/// The server's own name for a folder, seen in what it lists there. `None` for an empty folder.
+pub(super) fn real_folder(t: &RestTarget, dir: &str) -> Option<String> {
+    let listed = get(t, "/api/fs/list", &[("path", dir)], MAX_LARGE_JSON_BYTES).ok()?;
+    let row = &listed["entries"][0];
+    let folder = row["path"].as_str()?.strip_suffix(row["name"].as_str()?)?;
+    Some(folder.to_owned())
+}
+
 /// The repository holding `cwd`; every other request is made from its top folder.
 pub(crate) fn repo(t: &RestTarget, cwd: &str) -> Option<String> {
     git_root(t, cwd)

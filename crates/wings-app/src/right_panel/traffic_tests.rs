@@ -333,6 +333,43 @@ fn a_write_reads_only_its_folder(cx: &mut TestAppContext) {
     });
 }
 
+/// A linked folder, like a short Windows name, is spelled otherwise than its repository.
+#[cfg(unix)]
+#[gpui::test]
+fn a_write_under_a_second_name_of_the_folder_reads_review_again(cx: &mut TestAppContext) {
+    let (gateway, dir, place) = (Gateway::start(), Dir::new(), Dir::new());
+    let (win, mut vcx) = project(cx, &gateway, &dir, Tool::Review, Place::Remote);
+    let short = place.path("SHORT~1");
+    std::os::unix::fs::symlink(&dir.0, &short).unwrap();
+    // The gateway resolves the folder before it looks for the repository.
+    let root = dir.str();
+    gateway.answer(move |r| (r.path == "/api/fs/git-root").then(|| (200, json!({ "root": root }))));
+    act(&win, &mut vcx, |ws, _, cx| {
+        ws.shell.status_bar.cwd = Some(short.clone());
+        cx.update_global::<ProtocolClientGlobal, _>(|g, _| {
+            g.0.tabs[0].chat.cwd = Some(short.clone());
+        });
+        cx.notify();
+    });
+    pass(&win, &mut vcx, &gateway, 3);
+    gateway.forget();
+    dir.write("b/new.txt", "x");
+    let write = |path: String| json!({ "name": "write_file", "args": { "path": path } });
+    let path = format!("{short}/b/new.txt");
+    event(&win, &mut vcx, "tool.complete", write(path));
+    pass(&win, &mut vcx, &gateway, 3);
+    assert_eq!(gateway.seen("/api/git/review/list").len(), 1);
+    gateway.forget();
+    event(
+        &win,
+        &mut vcx,
+        "tool.complete",
+        write("/elsewhere/x".into()),
+    );
+    pass(&win, &mut vcx, &gateway, 3);
+    assert_eq!(gateway.all().len(), 0);
+}
+
 #[gpui::test]
 fn a_burst_becomes_one_read_and_one_after_it(cx: &mut TestAppContext) {
     for tool in [Tool::Files, Tool::Review] {

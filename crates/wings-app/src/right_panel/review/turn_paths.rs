@@ -1,6 +1,9 @@
 //! Tool paths belong to the gateway, not the computer drawing the panel.
-use super::{Change, api, join};
+use super::{Change, api, join, parent};
 use crate::live_rest_ext::RestTarget;
+
+/// Most folders looked at above a deleted file.
+const MAX_DELETED_FOLDERS: usize = 8;
 
 fn windows(path: &str) -> bool {
     let bytes = path.as_bytes();
@@ -57,6 +60,29 @@ fn clean(raw: &str) -> String {
     format!("{prefix}{}", parts.join("/"))
 }
 
+fn is_under(root: &str, path: &str) -> bool {
+    let rest = clean(path);
+    rest.strip_prefix(&clean(root))
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// `path` with its nearest folder that still holds something under the server's name for it: the
+/// chat's folder can be a link or a short Windows name (`RUNNER~1`).
+fn through_real_folder(t: &RestTarget, path: &str) -> Option<String> {
+    let mut dir = parent(path);
+    for _ in 0..MAX_DELETED_FOLDERS {
+        if dir.is_empty() {
+            return None;
+        }
+        if let Some(real) = api::real_folder(t, dir) {
+            let rest = path[dir.len()..].trim_start_matches(['/', '\\']);
+            return Some(join(&real, rest));
+        }
+        dir = parent(dir);
+    }
+    None
+}
+
 /// A canonical path and identity supplied by the file server. On case-insensitive
 /// volumes stat can preserve the caller's spelling, while git uses the index's.
 pub(super) struct Target {
@@ -70,8 +96,13 @@ impl Target {
         let info = api::identity(t, path);
         let resolved = info.as_ref().map_or(path, |(s, _)| s.as_str());
         let repo = api::repo(t, resolved);
+        // The server cannot resolve a deleted file, but it did resolve the repository.
+        let renamed = repo
+            .as_deref()
+            .filter(|root| info.is_none() && !is_under(root, path))
+            .and_then(|_| through_real_folder(t, path));
         Self {
-            path: resolved.to_owned(),
+            path: renamed.unwrap_or_else(|| resolved.to_owned()),
             repo,
             stamp: info.and_then(|(_, stamp)| stamp),
         }

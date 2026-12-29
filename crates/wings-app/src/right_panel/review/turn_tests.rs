@@ -413,6 +413,61 @@ fn linked_directory_is_resolved_before_parent_segments(cx: &mut TestAppContext) 
     );
 }
 
+/// Answers as the gateway does, which resolves every path it is given.
+#[cfg(unix)]
+fn resolve_links(gateway: &Gateway) {
+    gateway.answer(|r| {
+        let mut at = std::path::Path::new(r.query.get("path")?);
+        let mut tail = Vec::new();
+        let real = loop {
+            if let Ok(real) = at.canonicalize() {
+                break real;
+            }
+            tail.push(at.file_name()?);
+            at = at.parent()?;
+        };
+        let real = tail.iter().rev().fold(real, |dir, name| dir.join(name));
+        let mut same = r.clone();
+        same.query.insert("path".into(), real.to_str()?.to_owned());
+        r.path
+            .starts_with("/api/fs/")
+            .then(|| super::super::test_gateway::route(&same))
+    });
+}
+
+/// A linked folder differs from its real name as a short Windows name differs from the long one.
+#[cfg(unix)]
+#[gpui::test]
+fn files_of_a_folder_with_a_second_name_are_found_even_when_deleted(cx: &mut TestAppContext) {
+    let (gateway, dir, place) = (Gateway::start(), Dir::new(), Dir::new());
+    dir.write("sub/kept.txt", "old\n");
+    dir.write("sub/deep/gone.txt", "old\n");
+    // A namesake one folder up must not be taken for the file in the linked folder.
+    dir.write("deep/gone.txt", "old\n");
+    dir.commit_all();
+    dir.write("sub/kept.txt", "new\n");
+    for folder in ["sub/deep", "deep"] {
+        std::fs::remove_dir_all(dir.path(folder)).unwrap();
+    }
+    let short = place.path("SHORT~1");
+    std::os::unix::fs::symlink(dir.path("sub"), &short).unwrap();
+    resolve_links(&gateway);
+    let (win, mut vcx) = open_window(cx, &gateway, &short);
+    let gone = format!("{short}/deep/gone.txt");
+    card(&win, &mut vcx, &[("kept.txt", CAPTURE), (&gone, CAPTURE)]);
+    for (row, file) in [
+        ("changed-file-0", "sub/kept.txt"),
+        ("changed-file-1", "sub/deep/gone.txt"),
+    ] {
+        click(&mut vcx, row);
+        settle(&win, &mut vcx);
+        let (repo, scope, path, lines) = selected(&win, &mut vcx);
+        assert_eq!((repo, path.as_str()), (Some(dir.str()), file));
+        assert_eq!(scope, DiffScope::Uncommitted);
+        assert!(!lines.iter().any(|l| l == "captured"), "{lines:?}");
+    }
+}
+
 #[test]
 fn gateway_spelling_controls_drive_letters_and_case_not_the_viewer_os() {
     use serde_json::json;
