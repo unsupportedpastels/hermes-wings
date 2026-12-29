@@ -259,6 +259,21 @@ fn commands(ws: &Ws, cx: &Cx<'_>, out: &mut Vec<CommandItem>) {
     const G: &str = s::COMMAND_CENTER_COMMANDS;
     let (sh, online) = (&ws.shell, ws.is_live_online(cx));
     out.push(interface_mode_row(cx));
+    out.push(row(
+        G,
+        &Row::Route("/design-system".to_owned()),
+        s::REDESIGN_DESIGN_SYSTEM_TITLE,
+        Icon::Layout,
+        &[
+            "tokens",
+            "components",
+            "primitives",
+            "style guide",
+            "colours",
+            "colors",
+            "type",
+        ],
+    ));
     let words = ["plugins", "reload", "refresh", "desktop"];
     let label = text::RELOAD_PLUGINS;
     out.push(row(G, &Row::ReloadPlugins, label, Icon::Skills, &words));

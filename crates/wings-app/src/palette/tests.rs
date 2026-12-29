@@ -108,6 +108,17 @@ fn every_row_has_its_own_id_and_a_handler(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn design_system_opens_from_the_commands_group(cx: &mut TestAppContext) {
+    let (win, mut vcx) = open(cx);
+    enter(&mut vcx, win, "Design system");
+    win.read_with(&vcx, |ws, _| {
+        assert!(!ws.shell.command_palette_open);
+        assert_eq!(ws.secondary.active_route.as_deref(), Some("/design-system"));
+    })
+    .unwrap();
+}
+
+#[gpui::test]
 fn a_page_row_opens_that_page(cx: &mut TestAppContext) {
     let (win, mut vcx) = open(cx);
     enter(&mut vcx, win, "Library");
