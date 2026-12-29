@@ -204,6 +204,33 @@ pub(crate) fn before_clearing(cx: &mut App) {
         // flight. Finish its journal entry before the composer drops the text.
         if attaching {
             finish_writes(cx);
+            if cx.global::<Unsent>().failed.load(Ordering::Acquire) {
+                return;
+            }
+            // A crash after Enter must not bring back both the old text in
+            // drafts and the journal row. Don't clear a different/newer box.
+            let moved = cx
+                .global::<Pcg>()
+                .0
+                .tabs
+                .iter()
+                .filter_map(|t| {
+                    if !t.waiting_for_attach() || !t.box_text().is_empty() {
+                        return None;
+                    }
+                    let key = draft_store::tab_draft_key(t)?;
+                    let old = draft_store::saved(&key, cx)?;
+                    t.queue
+                        .entries
+                        .iter()
+                        .any(|q| q.text == old)
+                        .then_some((key, String::new()))
+                })
+                .collect::<Vec<_>>();
+            if !moved.is_empty() {
+                draft_store::put_all(moved, cx);
+                finish_writes(cx);
+            }
         }
     }
 }

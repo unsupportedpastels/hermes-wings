@@ -392,3 +392,40 @@ fn opening_journal_survives_close_disconnect_and_sign_out(cx: &mut TestAppContex
         kill(cx);
     }
 }
+
+#[gpui::test]
+fn opening_journal_move_does_not_leave_a_second_copy_in_drafts(cx: &mut TestAppContext) {
+    let dir = Dir::new("open-move");
+    let mut rx = start_app(&dir.0, cx);
+    let drafts = || DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME));
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.open_session("waiting");
+            g.0.draft = "moved to queue".into();
+        });
+        save(cx);
+        finish_writes(cx);
+        assert_eq!(drafts().get("default:waiting"), Some("moved to queue"));
+        cx.update_global::<Pcg, _>(|g, _| assert!(g.0.queue_current_draft()));
+        before_clearing(cx);
+        save(cx);
+    });
+    // No executor turn: restoration must find it only in the journal.
+    assert_eq!(drafts().get("default:waiting"), None);
+    assert_eq!(call(&mut rx, "session.resume").1["session_id"], "waiting");
+    kill(cx);
+    let mut rx = start_app(&dir.0, cx);
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| g.0.open_session("waiting")));
+    let (id, _) = call(&mut rx, "session.resume");
+    tell(
+        cx,
+        id,
+        Ok(json!({"session_id":"waiting","subscription_id":"back"})),
+    );
+    cx.update(|cx| {
+        let c = &cx.global::<Pcg>().0;
+        assert!(c.draft.is_empty() && c.queue.parked);
+        assert_eq!(c.queue.entries.len(), 1);
+        assert_eq!(c.queue.entries[0].text, "moved to queue");
+    });
+}
