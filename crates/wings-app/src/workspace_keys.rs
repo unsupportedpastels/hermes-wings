@@ -70,7 +70,9 @@ impl WingsWorkspace {
         cx.notify();
     }
     pub(crate) fn toggle_overview(&mut self, cx: &mut Context<Self>) {
-        if crate::narrow_glue::toggle(self, Side::Right, cx) {
+        if crate::narrow_glue::toggle(self, Side::Right, cx)
+            || crate::right_panel::toggle_panel(self, cx)
+        {
             return;
         }
         self.shell.apply_action(&ShellAction::ToggleOverview);

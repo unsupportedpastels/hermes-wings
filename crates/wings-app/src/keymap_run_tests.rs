@@ -216,6 +216,25 @@ fn an_action_without_its_feature_leaves_the_keys_alone_until_hooked(cx: &mut gpu
 }
 
 #[gpui::test]
+fn right_sidebar_shortcut_hides_and_restores_the_front_tool(cx: &mut gpui::TestAppContext) {
+    setup(cx);
+    let (win, mut vcx) = open(cx);
+    act(&win, &mut vcx, |ws, w, cx| {
+        w.resize(gpui::size(gpui::px(1500.0), gpui::px(900.0)));
+        ws.shell.overview_open = false;
+        run_menu(ws, "view.showTerminal", w, cx);
+        w.focus(&ws.focus.clone(), cx);
+    });
+    let front = |vcx: &mut Vcx| act(&win, vcx, |ws, _, _| ws.browser_pane.tools.front());
+    let terminal = Some(crate::right_panel::Tool::Terminal);
+    assert_eq!(front(&mut vcx), terminal);
+    send(&win, &mut vcx, "secondary-j");
+    assert_eq!(front(&mut vcx), None);
+    send(&win, &mut vcx, "secondary-j");
+    assert_eq!(front(&mut vcx), terminal);
+}
+
+#[gpui::test]
 fn the_right_panel_answers_its_shortcuts(cx: &mut gpui::TestAppContext) {
     use crate::right_panel::Tool;
     setup(cx);
