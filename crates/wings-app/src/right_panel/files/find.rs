@@ -52,7 +52,7 @@ pub(crate) fn input(ws: &Ws) -> Option<Entity<ComposerInput>> {
 /// Whether the file's text is what the keyboard works on: it or its search has the focus, or
 /// nothing has and it was clicked last.
 fn is_target(ws: &Ws, window: &Window, cx: &gpui::App) -> bool {
-    let Some(shown) = shown(ws).filter(|p| p.shows_source()) else {
+    let Some(shown) = shown(ws).filter(|p| p.shows_source() || p.shows_rendered()) else {
         return false;
     };
     let tools = &ws.browser_pane.tools;
@@ -74,6 +74,11 @@ fn is_target(ws: &Ws, window: &Window, cx: &gpui::App) -> bool {
 pub(crate) fn open(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) -> bool {
     if !is_target(ws, window, cx) {
         return false;
+    }
+    // File Markdown is a virtual list without the transcript's text/mark registry.
+    // Switch explicitly so even a match in a folded fence or link target can be revealed.
+    if shown(ws).is_some_and(Shown::shows_rendered) {
+        super::markdown::set_mode(ws, super::markdown::Mode::Source, cx);
     }
     if input(ws).is_none() {
         // Only one search is open at a time.
@@ -127,7 +132,6 @@ fn search(ws: &mut Ws, query: &str, cx: &mut Cx<'_>) {
         Rc::make_mut(&mut find.found).set_query(query);
     }
     refresh(shown);
-    reveal(shown);
     cx.notify();
 }
 
@@ -147,6 +151,7 @@ pub(super) fn refresh(shown: &mut Shown) {
         }),
         _ => found.recompute_lines(0, |_| String::new()),
     }
+    reveal(shown);
 }
 
 fn reveal(shown: &Shown) {
@@ -211,7 +216,18 @@ pub(crate) fn copy(ws: &Ws, window: &Window, cx: &mut Cx<'_>) -> bool {
     let Content::Text { doc, .. } = &shown.content else {
         return false;
     };
-    let text = pick.text(doc).to_owned();
+    let text = if shown.shows_rendered() {
+        let Some(text) = shown
+            .markdown
+            .as_ref()
+            .and_then(super::markdown::Cached::copy_text)
+        else {
+            return true;
+        };
+        text
+    } else {
+        pick.text(doc).to_owned()
+    };
     cx.write_to_clipboard(ClipboardItem::new_string(text));
     true
 }

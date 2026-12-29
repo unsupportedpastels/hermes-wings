@@ -41,6 +41,8 @@ use super::markdown_links::{
 use super::preview::{Content, Shown};
 use crate::workspace_actions::browser_pane;
 
+mod copy;
+
 /// Largest Markdown file parsed on the UI thread (matches `MAX_REPARSE_BYTES` in side tables).
 const MAX_SYNC_PARSE_BYTES: usize = 256 * 1024;
 /// Largest Markdown file rendered (`TEXT_PREVIEW_MAX_BYTES` in `preview-file.tsx`).
@@ -119,6 +121,9 @@ pub(super) fn set_mode(ws: &mut Ws, mode: Mode, cx: &mut Cx<'_>) {
     };
     if !can_render(shown) {
         return;
+    }
+    if shown.shows_rendered() {
+        shown.pick = None;
     }
     shown.mode = Some(mode);
     match mode {
@@ -286,6 +291,7 @@ pub(super) fn render(shown: &Shown, theme: &Theme, cx: &Cx<'_>) -> AnyElement {
     let transcript = Rc::clone(&md.transcript);
     let theme = *theme;
     let weak = cx.weak_entity();
+    let selected = shown.pick.is_some();
     let items = list(md.list.clone(), move |ix, _, _| {
         let weak = weak.clone();
         let body = file_markdown::render_block(
@@ -304,6 +310,18 @@ pub(super) fn render(shown: &Shown, theme: &Theme, cx: &Cx<'_>) -> AnyElement {
             .px(px(16.0))
             .when(ix == 0, |el| el.pt(px(12.0)))
             .when(ix + 1 == count, |el| el.pb(px(12.0)))
+            .when(selected, |el| {
+                let selection = theme.token_color(
+                    "ui-selection-background",
+                    wings_tokens::generated::colors::UI_SELECTION_BACKGROUND,
+                );
+                // Keep links and dim syntax colors legible against the selected text.
+                el.text_bg(if theme.is_dark() {
+                    selection.opacity(0.6)
+                } else {
+                    selection
+                })
+            })
             .child(div().w_full().max_w(px(768.0)).mx_auto().child(body))
             .into_any_element()
     })
@@ -315,6 +333,17 @@ pub(super) fn render(shown: &Shown, theme: &Theme, cx: &Cx<'_>) -> AnyElement {
         .min_h_0()
         .w_full()
         .bg(theme.stage())
+        .when(selected, |el| {
+            el.on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|ws, _, _, cx| {
+                    if let Some(shown) = state(ws).files.preview.as_mut() {
+                        shown.pick = None;
+                        cx.notify();
+                    }
+                }),
+            )
+        })
         .child(items)
         .into_any_element()
 }

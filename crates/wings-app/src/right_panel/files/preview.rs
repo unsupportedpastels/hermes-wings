@@ -258,7 +258,9 @@ impl Shown {
             Content::Text { doc, .. } => doc.count(),
             _ => 0,
         };
-        self.pick = self.pick.filter(|p| p.whole_lines() && p.last() < count);
+        self.pick = self
+            .pick
+            .filter(|p| !self.shows_rendered() && p.whole_lines() && p.last() < count);
         super::find::refresh(self);
     }
 }

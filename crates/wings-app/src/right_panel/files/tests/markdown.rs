@@ -470,3 +470,138 @@ fn huge_markdown_and_large_file_notice_stay_fast_and_keyboard_accessible(cx: &mu
     assert!(!has(&mut vcx, "file-preview-mode-rendered"));
     assert!(has(&mut vcx, "file-line-0"));
 }
+
+#[gpui::test]
+fn panels_markdown_keys_stay_with_the_file(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let text = "# Edge\n\n[edge](hidden.md)\n\n| Name | Value |\n|---|---|\n| Edge | 7 |\n\n```rust\nedge();\n```\n";
+    dir.write("find.md", text);
+    let (win, mut vcx) = files_window(cx, &gateway, &dir);
+    open_md(&win, &mut vcx, &dir, "find.md");
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    vcx.simulate_keystrokes(&format!("{modifier}-f"));
+    assert!(has(&mut vcx, "file-find"));
+    vcx.simulate_input("edge");
+    let check = |v: &mut Vcx, label: &str| {
+        act(&win, v, |ws, _, _| {
+            assert!(!ws.workspace.transcript.find.open);
+            let shown = state(ws).files.preview.as_ref().unwrap();
+            assert_eq!(shown.find.as_ref().unwrap().found.counter_label(), label);
+        });
+    };
+    check(&mut vcx, "1 / 4");
+    vcx.simulate_keystrokes("shift-enter");
+    check(&mut vcx, "4 / 4");
+    vcx.simulate_keystrokes(&format!("{modifier}-g"));
+    check(&mut vcx, "1 / 4");
+}
+
+#[gpui::test]
+fn panels_rendered_select_all_copies_unmounted_blocks_not_markup(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let body = "# Heading\n\n[Label](hidden.md) **bold**\n\n| Name | Value |\n|---|---|\n| One | 7 |\n\n```rust\nrun();\n```\n\n";
+    dir.write(
+        "copy.md",
+        format!("{body}{}Last paragraph", "Word\n\n".repeat(200)),
+    );
+    let (win, mut v) = files_window(cx, &gateway, &dir);
+    open_md(&win, &mut v, &dir, "copy.md");
+    assert!(!has(&mut v, "file-md-block-200"));
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    v.simulate_keystrokes(&format!("{modifier}-a {modifier}-c"));
+    let text = v
+        .read_from_clipboard()
+        .and_then(|i| i.text())
+        .expect("file selection");
+    assert!(
+        text.starts_with("Heading\nLabel bold\nName\tValue\nOne\t7\nrun();"),
+        "{text}"
+    );
+    assert_eq!(text.matches("Word").count(), 200);
+    assert!(text.ends_with("Last paragraph"));
+    assert!(has(&mut v, "file-preview-markdown"));
+    v.simulate_keystrokes("escape");
+    assert!(has(&mut v, "file-preview-markdown"));
+}
+
+#[gpui::test]
+fn panels_markdown_reveals_a_distant_match_and_refreshes_it(cx: &mut TestAppContext) {
+    let (gateway, dir) = (Gateway::start(), Dir::new());
+    let text = format!(
+        "# Prism\n{}## Prism",
+        "\nA paragraph with **bold** and [a link](notes.md) in this file.\n".repeat(4999)
+    );
+    assert_eq!(text.lines().count(), 10_000);
+    dir.write("long.md", &text);
+    let (win, mut v) = files_window(cx, &gateway, &dir);
+    open_md(&win, &mut v, &dir, "long.md");
+    wait(&win, &mut v, "rendered", |ws| {
+        state(ws)
+            .files
+            .preview
+            .as_ref()
+            .and_then(|p| p.markdown.as_ref())
+            .is_some_and(markdown::Cached::is_ready)
+    });
+    assert!(has(&mut v, "file-preview-markdown"));
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    let start = std::time::Instant::now();
+    v.simulate_keystrokes(&format!("{modifier}-f"));
+    v.run_until_parked();
+    let open = start.elapsed();
+    let mut typing = vec![];
+    for key in ["p", "r", "i", "s", "m"] {
+        let start = std::time::Instant::now();
+        v.simulate_input(key);
+        v.run_until_parked();
+        typing.push(start.elapsed());
+    }
+    let start = std::time::Instant::now();
+    v.simulate_keystrokes("enter");
+    v.run_until_parked();
+    eprintln!(
+        "10k lines: open={open:?}, letters={typing:?}, next={:?}",
+        start.elapsed()
+    );
+    let check = |v: &mut Vcx, label: &str, at: usize, selector: &'static str| {
+        act(&win, v, |ws, _, _| {
+            assert!(!ws.workspace.transcript.find.open);
+            let shown = state(ws).files.preview.as_ref().unwrap();
+            let found = &shown.find.as_ref().unwrap().found;
+            assert_eq!(found.counter_label(), label);
+            let marks =
+                super::super::find::marks(found, (at, 0)..(at + 1, 0), &wings_ui::Theme::dark());
+            assert_eq!(marks.len(), 1);
+            assert!(marks[0].2.background_color.is_some());
+        });
+        let view = v.debug_bounds("file-preview-text").unwrap();
+        let line = v.debug_bounds(selector).expect("active line");
+        assert!(line.top() >= view.top() && line.bottom() <= view.bottom());
+    };
+    check(&mut v, "2 / 2", 9999, "file-line-9999");
+    v.simulate_keystrokes("shift-enter");
+    check(&mut v, "1 / 2", 0, "file-line-0");
+    dir.write("long.md", format!("{}Prism", "new line\n".repeat(700)));
+    act(&win, &mut v, |ws, _, cx| {
+        state(ws).files.preview.as_mut().unwrap().stamp = None;
+        preview::check(ws, cx);
+    });
+    settle(&win, &mut v);
+    v.run_until_parked();
+    check(&mut v, "1 / 1", 700, "file-line-700");
+    v.simulate_keystrokes("escape");
+    assert!(!has(&mut v, "file-find"));
+    assert!(has(&mut v, "file-line-700"));
+}
