@@ -38,7 +38,20 @@ pub fn backend_available() -> bool {
     display_available_with(
         std::env::var_os("DISPLAY").as_deref(),
         std::env::var_os("WAYLAND_DISPLAY").as_deref(),
-    ) && webkit_present()
+    ) && webkit_present_or_warn()
+}
+
+fn webkit_present_or_warn() -> bool {
+    if let Err(err) = load_api() {
+        static WARN: std::sync::Once = std::sync::Once::new();
+        WARN.call_once(|| {
+            eprintln!(
+                "Install WebKitGTK 4.1 (libwebkit2gtk-4.1.so.0) to open embedded pages: {err}"
+            );
+        });
+        return false;
+    }
+    true
 }
 
 /// Produces a deterministic, filesystem-safe directory name for `partition`.
@@ -204,6 +217,7 @@ pub(super) fn init_gtk_x11(api: &'static WebKitApi) -> Result<(), Error> {
     }
     static GTK_INIT: OnceLock<Result<(), Error>> = OnceLock::new();
     match GTK_INIT.get_or_init(|| {
+        check_sandbox()?;
         // SAFETY: Called once on the UI thread before `gtk_init_check` with a static C string.
         unsafe { (api.gdk_set_allowed_backends)(c"x11".as_ptr()) };
         // SAFETY: Passing null `argc`/`argv` runs `gtk_init_check` without consuming CLI flags.
@@ -234,6 +248,24 @@ pub(super) fn init_gtk_x11(api: &'static WebKitApi) -> Result<(), Error> {
         Ok(()) => Ok(()),
         Err(err) => Err(err.clone()),
     }
+}
+
+// WebKit aborts the entire process if bubblewrap cannot start its D-Bus
+// proxy. Check before constructing a view, never by disabling the sandbox.
+fn check_sandbox() -> Result<(), Error> {
+    let bwrap = Path::new("/usr/bin/bwrap");
+    if bwrap.exists()
+        && !std::process::Command::new(bwrap)
+            .args(["--ro-bind", "/", "/", "--", "/usr/bin/true"])
+            .status()
+            .is_ok_and(|status| status.success())
+    {
+        return Err(Error::Unavailable(
+            "WebKitGTK cannot start its sandbox. Check bubblewrap and user namespace permissions."
+                .to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Low-level GTK/GDK/X11 operations backing [`X11Host`], injectable for headless unit tests.
@@ -603,6 +635,21 @@ impl X11Host {
         ops.gdk_move_resize(self.gdk_win, x, y, w, h);
         ops.window_resize(self.host_window, w, h);
         ops.set_size_request(self.webview, w, h);
+        ops.flush(self.x_dpy);
+    }
+
+    /// Reparented toplevels do not get focus from the window manager. Use
+    /// the actual click time so a delayed event can't steal focus, and let
+    /// X11 restore the parent automatically when the page is hidden.
+    pub(super) fn focus_on_click(&self, api: &WebKitApi, time: u32) {
+        const REVERT_TO_PARENT: c_int = 2;
+        let ops = LiveHostOps { api };
+        let _trap = GdkErrorTrap::enter(&ops, self.gdk_dpy);
+        // SAFETY: The host owns a live X11 display. The error trap handles
+        // a child that was already unmapped or destroyed by its parent.
+        unsafe {
+            (api.x_set_input_focus)(self.x_dpy, self.host_xid, REVERT_TO_PARENT, time.into());
+        }
         ops.flush(self.x_dpy);
     }
 

@@ -1,8 +1,7 @@
 //! Linux backend: `WebKitGTK` 4.1 loaded at runtime via `dlopen` behind the Phase 0 seam.
 //!
-//! Note: `crate::guards::backend_available` currently remains unwired on Linux (`false`) pending
-//! follow-up activation; `new_web_view_with_options` and [`LinuxWebView::with_options`] remain
-//! directly callable.
+//! The native host embeds an X11 child window. On a Wayland desktop the parent
+//! must also use XWayland; a native Wayland surface has no X11 window ID.
 
 mod adapter;
 mod dialogs;
@@ -402,6 +401,22 @@ impl LinuxWebView {
             )
         };
 
+        // GPUI doesn't run GTK's main loop. Waiting for layout changes to pump
+        // GLib leaves an untouched page blank and stalls bridge replies.
+        let weak = Rc::downgrade(&shared);
+        window.on_next_frame(move |_, cx| {
+            cx.spawn(async move |cx| {
+                while let Some(shared) = weak.upgrade().filter(|s| s.alive.get()) {
+                    drain_glib_events(shared.api);
+                    let delay = if shared.visible.get() { 16 } else { 250 };
+                    drop(shared);
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(delay))
+                        .await;
+                }
+            })
+            .detach();
+        });
         Ok(Self {
             shared,
             partition,

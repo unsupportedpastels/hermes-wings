@@ -643,6 +643,23 @@ pub(super) extern "C" fn run_deferred_file_load(user_data: OpaquePtr) -> c_int {
     0
 }
 
+extern "C" fn on_button_press(_: OpaquePtr, event: OpaquePtr, data: OpaquePtr) -> c_int {
+    guarded((), || {
+        // SAFETY: The signal owns a Weak<Shared> and lends its GdkEventButton for this call.
+        let Some(shared) = (unsafe { upgrade_alive(data) }) else {
+            return;
+        };
+        if shared.visible.get()
+            && let Some(host) = shared.x11.borrow().as_ref()
+        {
+            // SAFETY: The event belongs to this button-press signal on the GTK thread.
+            let time = unsafe { (shared.api.gdk_event_get_time)(event) };
+            host.focus_on_click(shared.api, time);
+        }
+    });
+    0 // Let WebKit handle the click, including selection and field focus.
+}
+
 /// Attaches `GtkWindow`, `WebKitWebView`, `WebKitWebContext`, and `hermesExternal` signal handlers.
 /// Returns `true` when the `script-message-received::hermesExternal` signal connected.
 ///
@@ -681,6 +698,11 @@ pub(super) unsafe fn attach_core_handlers(
         webview,
         "decide-policy",
         on_decide_policy as *const () as OpaquePtr,
+    );
+    let _ = record(
+        webview,
+        "button-press-event",
+        on_button_press as *const () as OpaquePtr,
     );
     let _ = record(webview, "create", on_create as *const () as OpaquePtr);
     let _ = record(

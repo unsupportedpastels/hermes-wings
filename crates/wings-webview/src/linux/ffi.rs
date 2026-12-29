@@ -487,6 +487,8 @@ define_api! {
         x11::x_reparent_window = "XReparentWindow"(OpaquePtr, c_ulong, c_ulong, c_int, c_int) -> c_int;
         x11::x_move_resize_window = "XMoveResizeWindow"(OpaquePtr, c_ulong, c_int, c_int, c_uint, c_uint) -> c_int;
         x11::x_flush = "XFlush"(OpaquePtr) -> c_int;
+        x11::x_set_input_focus = "XSetInputFocus"(OpaquePtr, c_ulong, c_int, c_ulong) -> c_int;
+        gdk::gdk_event_get_time(OpaquePtr) -> c_uint;
     }
 }
 

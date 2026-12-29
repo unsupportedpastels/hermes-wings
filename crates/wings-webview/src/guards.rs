@@ -43,7 +43,7 @@ pub fn opt_in_recording_backend() {
 }
 
 /// Whether a webview backend is available: `true` only where the real backend
-/// exists (macOS `WKWebView` or Windows `WebView2`), `false` on Linux. Under
+/// exists (`WKWebView`, `WebView2`, or `WebKitGTK` on X11/XWayland). Under
 /// `cfg(test)` (or after [`deny_real_web_view`]), returns `false` unless the
 /// current thread called [`opt_in_recording_backend`].
 pub fn backend_available() -> bool {
@@ -58,7 +58,11 @@ pub fn backend_available() -> bool {
     {
         crate::windows::backend_available()
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::backend_available()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         false
     }
