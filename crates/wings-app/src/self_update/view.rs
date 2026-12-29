@@ -87,7 +87,11 @@ pub fn start(cx: &mut App) {
             .timer(Duration::from_secs(15))
             .await;
         loop {
-            send(Event::Check);
+            cx.update(|cx| {
+                if cx.global::<State>().error.is_none() {
+                    send(Event::Check);
+                }
+            });
             cx.background_executor()
                 .timer(Duration::from_secs(24 * 60 * 60))
                 .await;
@@ -264,101 +268,181 @@ fn confirm_public(target: String, cx: &mut App) {
     })
     .detach();
 }
-fn losses(cx: &mut App) -> Vec<String> {
-    let mut rows = vec![];
+type Risk = (gpui::AnyWindowHandle, Vec<String>);
+fn losses(cx: &mut App) -> Result<Vec<Risk>, String> {
+    let mut risks = Vec::new();
+    let mut common = Vec::new();
     if let Some(g) = cx.try_global::<ProtocolClientGlobal>() {
+        let mut names = std::collections::BTreeSet::new();
+        for message in g.0.unsent() {
+            for file in message.files {
+                names.insert(file.name);
+            }
+        }
         for tab in &g.0.tabs {
-            let files = tab
+            if tab.queue.editing.is_some() {
+                return Err(
+                    "Save or cancel your edit to the waiting message before restarting.".into(),
+                );
+            }
+            if tab.files.reading() {
+                return Err(
+                    "Wait for the attached files to finish loading before restarting.".into(),
+                );
+            }
+            for file in tab
                 .edit_files()
                 .iter()
                 .chain(tab.queue.entries.iter().flat_map(|e| &e.attachments))
-                .chain(tab.queue.editing.iter().flat_map(|e| &e.prior_files));
-            for file in files {
-                rows.push(format!("Unsent attachment: {}", file.name));
+            {
+                names.insert(file.name.clone());
             }
         }
-    }
-    for win in cx.windows() {
-        if let Some(handle) = win.downcast::<WingsWorkspace>() {
-            let _ = handle.update(cx, |ws, _, cx| {
-                for file in crate::right_panel::files::edit::unsaved(ws) {
-                    rows.push(format!("Unsaved edits: {file}"));
-                }
-                for name in crate::right_panel::terminal::running(ws, cx) {
-                    rows.push(format!("Terminal: {name}"));
-                }
-            });
-        }
+        common.extend(
+            names
+                .into_iter()
+                .map(|name| format!("Unsent attachment: {name}")),
+        );
     }
     let (count, titles) = crate::bootstrap::quit_guard_glue::collect_active_work(None, cx);
     if count > 0 {
-        rows.push(format!("Active chats ({count}): {}", titles.join(", ")));
+        common.push(format!("Active chats ({count}): {}", titles.join(", ")));
     }
-    rows
-}
-fn restart(seal: String, cx: &mut App) {
-    match Layout::current().and_then(|layout| layout.restart(&seal)?.proceed()) {
-        Ok(()) => crate::bootstrap::quit_app(cx),
-        Err(e) => {
-            send(Event::Failed(e.to_string()));
+    if !common.is_empty() {
+        let target = cx
+            .windows()
+            .into_iter()
+            .find(|w| w.downcast::<View>().is_some())
+            .ok_or("Reopen the update window to restart.")?;
+        risks.push((target, common));
+    }
+    for win in cx.windows() {
+        if let Some(handle) = win.downcast::<WingsWorkspace>() {
+            let rows = handle
+                .update(cx, |ws, _, cx| {
+                    let mut rows = vec![];
+                    for file in crate::right_panel::files::edit::unsaved(ws) {
+                        rows.push(format!("Unsaved edits: {file}"));
+                    }
+                    for name in crate::right_panel::terminal::running(ws, cx) {
+                        rows.push(format!("Terminal: {name}"));
+                    }
+                    rows
+                })
+                .map_err(|_| "Could not check all windows. Try again.")?;
+            if !rows.is_empty() {
+                risks.push((win, rows));
+            }
         }
     }
+    Ok(risks)
+}
+fn checkpoint(cx: &mut App) -> Result<(), String> {
+    for win in cx.windows() {
+        if let Some(handle) = win.downcast::<WingsWorkspace>() {
+            handle
+                .update(cx, |ws, window, cx| {
+                    let active = crate::workspace::draft_store::displayed_view_id(ws);
+                    crate::tab_actions::flush_draft_unless_clean_shared(ws, active, cx);
+                    crate::window_tabs::keep(ws, window, cx);
+                })
+                .map_err(|_| "Could not save every window. Try again.")?;
+        }
+    }
+    if !crate::unsent_glue::save_for_restart(cx) {
+        return Err("Could not save your messages. Check free space and folder permissions, then try again.".into());
+    }
+    Ok(())
 }
 fn confirm(seal: String, cx: &mut App) {
-    let lost = losses(cx);
-    if lost.is_empty() {
-        return restart(seal, cx);
-    }
-    let target = cx.windows().into_iter().find_map(|w| w.downcast::<View>());
-    let answer = target.and_then(|view| {
-        view.update(cx, |_, w, cx| {
-            w.prompt(
-                PromptLevel::Warning,
-                "Restart Hermes Wings and leave this work?",
-                Some(&lost.join("\n")),
-                &[
-                    PromptButton::cancel("Cancel"),
-                    PromptButton::ok("Restart to update"),
-                ],
-                cx,
-            )
-        })
-        .ok()
-    });
+    let lost = match losses(cx) {
+        Ok(rows) => rows,
+        Err(reason) => {
+            send(Event::Failed(reason));
+            return;
+        }
+    };
     cx.spawn(async move |cx| {
-        let confirmed = if let Some(answer) = answer {
-            answer.await == Ok(1)
-        } else {
-            false
-        };
+        for (target, rows) in &lost {
+            let answer = cx.update(|cx| {
+                target
+                    .update(cx, |_, w, cx| {
+                        w.activate_window();
+                        w.prompt(
+                            PromptLevel::Warning,
+                            "Restart Hermes Wings and leave this work?",
+                            Some(&rows.join("\n")),
+                            &[
+                                PromptButton::cancel("Cancel"),
+                                PromptButton::ok("Restart to update"),
+                            ],
+                            cx,
+                        )
+                    })
+                    .ok()
+            });
+            let yes = if let Some(answer) = answer {
+                answer.await == Ok(1)
+            } else {
+                false
+            };
+            if !yes {
+                cx.update(|cx| {
+                    cx.global_mut::<State>().confirming = false;
+                    cx.refresh_windows();
+                });
+                return;
+            }
+        }
+        let rx = crate::open_failed::launch(move || {
+            Layout::current().and_then(|layout| layout.restart(&seal))
+        });
+        let ready = rx.recv().await;
         cx.update(|cx| {
             cx.global_mut::<State>().confirming = false;
-            if confirmed {
-                if losses(cx) == lost {
-                    restart(seal, cx)
-                } else {
-                    send(Event::Restart);
+            let result = (|| {
+                let helper = ready
+                    .map_err(|_| "Could not start the update helper.")?
+                    .map_err(|e| e.to_string())?;
+                if losses(cx)? != lost
+                    || !cx.windows().iter().any(|w| w.downcast::<View>().is_some())
+                {
+                    return Err("Your work changed. Review it and choose Restart again.".to_owned());
+                }
+                checkpoint(cx)?;
+                helper.proceed().map_err(|e| e.to_string())
+            })();
+            match result {
+                Ok(()) => crate::bootstrap::quit_app(cx),
+                Err(e) => {
+                    send(Event::Failed(e));
                 }
             }
         });
     })
     .detach();
 }
-
-fn log() {
-    let Ok(layout) = Layout::current() else {
-        return;
-    };
-    let viewer = if cfg!(windows) {
-        "notepad.exe"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    if let Err(e) = std::process::Command::new(viewer).arg(layout.log()).spawn() {
-        send(Event::Failed(e.to_string()));
-    }
+fn log(cx: &mut App) {
+    let rx = crate::open_failed::launch(|| {
+        let layout = Layout::current()?;
+        let viewer = if cfg!(windows) {
+            "notepad.exe"
+        } else if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        std::process::Command::new(viewer)
+            .arg(layout.log())
+            .spawn()
+            .map(|_| ())
+    });
+    cx.spawn(async move |_| {
+        if !matches!(rx.recv().await, Ok(Ok(()))) {
+            send(Event::Failed("Could not open the update log.".into()));
+        }
+    })
+    .detach();
 }
 
 impl Render for View {
@@ -384,7 +468,10 @@ impl Render for View {
             .overflow_y_scroll()
             .flex_1()
             .min_h_0();
-        let title = if state.seal.is_some() {
+        let title = if state.confirming {
+            "Waiting for confirmation or the update helper…"
+        } else if state.seal.is_some() {
+            body=body.child(div().pb(px(12.)).child("Close other copies of Hermes Wings first. The updater waits up to 60 seconds for Wings to quit. It never forces a quit."));
             actions = actions.child(button("Restart to update", |_| {
                 send(Event::Restart);
             }));
@@ -428,7 +515,7 @@ impl Render for View {
         if (state.cancel.is_some() || state.error.is_some() || state.seal.is_some())
             && Layout::current().is_ok_and(|layout| layout.log().is_file())
         {
-            actions = actions.child(button("Open log", |_| log()));
+            actions = actions.child(button("Open log", log));
         }
         if let Some(error) = &state.error {
             body = body.child(

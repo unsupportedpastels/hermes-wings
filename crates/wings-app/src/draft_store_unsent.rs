@@ -1,6 +1,14 @@
 //! What `unsent_glue` needs from the file of drafts.
 use super::*;
 
+/// A failed final write must not silently close the editor.
+pub(crate) fn restart_saved(cx: &mut App) -> bool {
+    flush_sync_on_quit(cx);
+    cx.try_global::<DraftStoreGlobal>().is_none_or(|g| {
+        !g.dirty && g.flushed_seq.load(Ordering::Acquire) == g.latest_seq.load(Ordering::Acquire)
+    })
+}
+
 /// All saved drafts.
 pub(crate) fn snapshot(cx: &App) -> DraftStore {
     cx.try_global::<DraftStoreGlobal>()

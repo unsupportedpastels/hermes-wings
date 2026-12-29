@@ -152,7 +152,7 @@ pub(crate) fn close_all_tabs(ws: &mut WingsWorkspace, w: &mut Window, cx: &mut W
 
 /// Skips flushing when this window's active tab is shared with another window and has no local
 /// edit since its last snapshot, so a stale empty/older composer never overwrites a peer's draft.
-fn flush_draft_unless_clean_shared(
+pub(crate) fn flush_draft_unless_clean_shared(
     ws: &mut WingsWorkspace,
     active: Option<u64>,
     cx: &mut WsCx<'_>,

@@ -109,6 +109,40 @@ fn a_message_is_on_disk_before_its_draft_is_removed(cx: &mut TestAppContext) {
     assert_eq!(again["submission_id"], sent["submission_id"]);
 }
 
+#[gpui::test]
+fn restart_checkpoint_keeps_unacknowledged_text(cx: &mut TestAppContext) {
+    let dir = Dir::new("restart");
+    let mut rx = start_app(&dir.0, cx);
+    set_draft(cx, "sent just before restart");
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| assert!(g.0.send_checked())));
+    let (_, sent) = call(&mut rx, "prompt.submit");
+    // No debounce tick or gateway acknowledgment before the update handoff.
+    assert!(cx.update(save_for_restart));
+    kill(cx);
+    let mut again = start_app(&dir.0, cx);
+    assert_eq!(draft(cx), "sent just before restart");
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| while_idle(&mut g.0)));
+    let (_, retry) = call(&mut again, "prompt.submit");
+    assert_eq!(retry["submission_id"], sent["submission_id"]);
+}
+
+#[gpui::test]
+fn restart_checkpoint_rejects_a_failed_draft_write(cx: &mut TestAppContext) {
+    let dir = Dir::new("restart-disk");
+    let _rx = start_app(&dir.0, cx);
+    let path = dir.0.join(DRAFTS_FILE_NAME);
+    std::fs::create_dir(&path).unwrap();
+    set_draft(cx, "still typing");
+    assert!(!cx.update(save_for_restart));
+    assert_eq!(draft(cx), "still typing");
+    std::fs::remove_dir(path).unwrap();
+    assert!(cx.update(save_for_restart));
+    assert_eq!(
+        DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME)).get("default:s1"),
+        Some("still typing")
+    );
+}
+
 /// Answers whatever the client still asks for, then sends.
 fn while_idle(c: &mut Client) {
     for id in 0..200 {

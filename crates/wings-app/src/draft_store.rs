@@ -28,7 +28,7 @@ pub(crate) mod restored;
 #[path = "draft_store_unsent.rs"]
 mod unsent;
 use unsent::split_draft_path;
-pub(crate) use unsent::{put_all, saved, snapshot};
+pub(crate) use unsent::{put_all, restart_saved, saved, snapshot};
 
 type C<'a> = Context<'a, WingsWorkspace>;
 

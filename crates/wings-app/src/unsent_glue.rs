@@ -308,6 +308,27 @@ fn changed_boxes(cx: &mut App) -> (Vec<(String, String)>, Vec<String>) {
     (full, empty)
 }
 
+/// Flush the same ordered queue as a normal quit, before the helper is authorized.
+pub(crate) fn save_for_restart(cx: &mut App) -> bool {
+    if !is_active(cx)
+        && cx.try_global::<Pcg>().is_some_and(|c| {
+            !c.0.unsent().is_empty()
+                || c.0
+                    .tabs
+                    .iter()
+                    .any(|t| !t.draft.is_empty() || !t.queue.entries.is_empty())
+        })
+    {
+        return false;
+    }
+    save(cx);
+    finish_writes(cx);
+    draft_store::restart_saved(cx)
+        && cx
+            .try_global::<Unsent>()
+            .is_none_or(|s| !s.failed.load(Ordering::Acquire))
+}
+
 pub(crate) fn save(cx: &mut App) {
     if !cx.has_global::<Unsent>() || !cx.has_global::<Pcg>() {
         return;
