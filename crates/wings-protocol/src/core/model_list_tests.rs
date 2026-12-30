@@ -251,3 +251,47 @@ fn equal_chats_of_two_agents_keep_their_own_list_and_error() {
     r.c.select(1);
     assert_eq!(r.slugs(), ["betas"]);
 }
+
+/// Opens chat `s1` in front and returns the read of the list as that chat sees it.
+fn open_s1(r: &mut Rig) -> u64 {
+    while r.rx.try_recv().is_ok() {}
+    r.c.open_session_in_place("s1");
+    let mut resume = None;
+    while let Ok(cmd) = r.rx.try_recv() {
+        if let Command::Rpc { id, method, .. } = cmd
+            && method == "session.resume"
+        {
+            resume = Some(id);
+        }
+    }
+    let chat = json!({"session_id": "s1", "stored_session_id": "s1", "subscription_id": "sub",
+        "messages": [], "running": true, "last_sequence": 1, "revision": 1,
+        "execution_generation": 1, "info": {"model": "own", "provider": "hidden"}});
+    r.answer(resume.expect("the chat is opened"), Ok(chat));
+    assert_eq!(r.c.chat.id, "s1");
+    let reads = r.reads();
+    let read = reads.iter().find(|(_, id, _)| {
+        let pending = r.c.pending.get(id);
+        pending.is_some_and(|p| matches!(p.action, Action::Models))
+    });
+    let (_, id, params) = read.expect("the list as the chat sees it");
+    assert_eq!(params["session_id"], "s1");
+    *id
+}
+
+#[test]
+fn a_late_answer_for_an_equal_chat_on_another_machine_is_not_taken() {
+    let mut r = Rig::new();
+    let first = open_s1(&mut r);
+    r.answer(first, Err(TIMED_OUT));
+    r.dial(TWO);
+    let second = open_s1(&mut r);
+    assert_ne!(first, second);
+    r.answer(second, Err(TIMED_OUT));
+    r.answer(first, Ok(list("ones")));
+    assert!(r.slugs().is_empty(), "{:?}", r.slugs());
+    r.answer(second, Ok(list("twos")));
+    assert_eq!(r.slugs(), ["twos"]);
+    r.dial(ONE);
+    assert!(r.slugs().is_empty(), "nothing was ever known here");
+}

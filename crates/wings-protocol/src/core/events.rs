@@ -242,17 +242,12 @@ impl Client {
                 self.lost(error);
                 self.rest_if_unneeded();
             }
-            // The wire fails every pending RPC before publishing the real close
-            // reason. Keep ownership until that single terminal event: no failed
-            // resume tearing down a partial, no tab errors, no premature redial.
-            Event::Result {
-                result: Err(ref reason),
-                ..
-            } if reason == "Disconnected before reply; outcome unknown" => {}
+            // Wait for the real close reason or a late model reply; keep ownership
+            // so no partial tears down, no tab errors, and no premature redial.
             Event::Result {
                 id,
-                result: Err(ref m),
-            } if self.model_read_is_late(id, m) => {}
+                result: Err(ref reason),
+            } if self.says_more_later(id, reason) => {}
             Event::Result { id, mut result } => {
                 if self.defer_redirect(id, &mut result) {
                     return;
@@ -445,7 +440,7 @@ impl Client {
                 }
                 "Could not branch the chat"
             }
-            Action::DisplayPrefs => return,
+            Action::DisplayPrefs | Action::Models => return,
             Action::RewindInterrupt(pending) => {
                 self.rewind_failed(*pending, message);
                 return;
@@ -500,8 +495,6 @@ impl Client {
                 }
                 "Could not change approval mode"
             }
-            // The menu says so itself.
-            Action::Models => return,
             Action::PickerUsage(open_gen) => return self.fail_picker_usage_for(open_gen),
             Action::Slash => return self.slash_result(None),
             Action::SlashCatalog(slot, profile) => return self.fail_slash_catalog(slot, &profile),

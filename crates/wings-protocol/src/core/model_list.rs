@@ -147,9 +147,16 @@ impl Client {
             .retain(|id, p| Some(*id) == newest || !matches!(p.action, Action::Models));
     }
 
+    /// Whether this failure of call `id` is not the last word: the close reason follows a lost
+    /// connection, and an overdue model list may still arrive.
+    pub(super) fn says_more_later(&mut self, id: u64, reason: &str) -> bool {
+        reason == "Disconnected before reply; outcome unknown"
+            || self.model_read_is_late(id, reason)
+    }
+
     /// Notes that read `id` timed out. The transport still listens for its answer, and says so a
     /// second time when it stops.
-    pub(super) fn model_read_is_late(&mut self, id: u64, message: &str) -> bool {
+    fn model_read_is_late(&mut self, id: u64, message: &str) -> bool {
         let key = (self.slot, id);
         let ours = |p: &super::Pending| matches!(p.action, Action::Models);
         if message != RPC_TIMED_OUT || !self.pending.get(&id).is_some_and(ours) {
