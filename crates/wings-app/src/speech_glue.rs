@@ -168,6 +168,8 @@ struct SpeakController {
     manual: Option<manual::Reading>,
     leased: HashMap<LeaseOwner, Connection>,
     lease_queues: HashMap<LeaseOwner, LeaseSlotRef>,
+    #[cfg(test)]
+    lease_threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Global for SpeakController {}
@@ -514,7 +516,9 @@ pub(crate) fn stop_speaking(cx: &mut App) {
 }
 
 /// Sends each owner's newest TTS lease intent, one request at a time.
-fn run_lease_spawns(spawns: Vec<LeaseSpawn>) {
+fn run_lease_spawns(spawns: Vec<LeaseSpawn>, cx: &mut App) {
+    #[cfg(not(test))]
+    let _ = cx;
     for (lease, slot, profile) in spawns {
         let worker_slot = Arc::clone(&slot);
         let spawned = std::thread::Builder::new()
@@ -533,8 +537,17 @@ fn run_lease_spawns(spawns: Vec<LeaseSpawn>) {
                     lease(&conn, &profile, active);
                 }
             });
-        if spawned.is_err() {
-            lock_or(&slot).running = false;
+        match spawned {
+            Ok(handle) => {
+                #[cfg(test)]
+                cx.update_global::<SpeakController, _>(|c, _| {
+                    c.lease_threads.retain(|h| !h.is_finished());
+                    c.lease_threads.push(handle);
+                });
+                #[cfg(not(test))]
+                let _ = handle;
+            }
+            Err(_) => lock_or(&slot).running = false,
         }
     }
 }
@@ -613,7 +626,7 @@ fn toggle_speak_replies(ws: &mut Ws, cx: &mut Cx<'_>) {
     ws.workspace.composer.speak_replies = on;
     persist(ws, on);
     auto_tts::mark_chosen(cx);
-    run_lease_spawns(spawns);
+    run_lease_spawns(spawns, cx);
     if on {
         on_sync(ws, cx);
     }
@@ -653,7 +666,7 @@ fn leave(window: EntityId, exit: Exit, cx: &mut App) {
         let promote = stop && c.cancel_matching(mine);
         (c.reconcile_leases(None), promote)
     });
-    run_lease_spawns(spawns);
+    run_lease_spawns(spawns, cx);
     if promote {
         cx.defer(launch_next_held);
     }
@@ -725,7 +738,7 @@ fn on_sync(ws: &Ws, cx: &mut Cx<'_>) {
         let finished = c.turn_finished(window, next.clone(), failed);
         (finished, c.reconcile_leases(target.as_ref()), promote)
     });
-    run_lease_spawns(spawns);
+    run_lease_spawns(spawns, cx);
     let dictating = ws.voice.is_busy() || crate::voice_ctrl::active_dictation_count(cx) > 0;
     if finished
         && !dictating

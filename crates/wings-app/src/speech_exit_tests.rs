@@ -134,3 +134,52 @@ fn connection_loss_cuts_only_audio_still_waiting_for_the_server(cx: &mut TestApp
         }
     }
 }
+
+struct ExitFlag(Arc<AtomicBool>);
+impl Drop for ExitFlag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+#[test]
+fn slow_lease_thread_exits_before_test_context_drops() {
+    let exited = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    let (exited_w, done_w) = (Arc::clone(&exited), Arc::clone(&done));
+    let dispatcher = gpui::TestDispatcher::new(0);
+    let scheduler = dispatcher.scheduler().clone();
+    {
+        let mut cx = TestAppContext::build(dispatcher, None);
+        let (win, mut vcx) = open(&mut cx);
+        let log = Shared::default();
+        let mut io = fake_io(&log);
+        let inner = io.lease;
+        let flag = ExitFlag(exited_w);
+        io.lease = Arc::new(move |conn, profile, active| {
+            let _keep = &flag;
+            std::thread::sleep(Duration::from_millis(40));
+            inner(conn, profile, active);
+            if !active {
+                done_w.store(true, Ordering::Release);
+            }
+        });
+        win.update(&mut vcx, |ws, _, cx| {
+            cx.update_default_global::<SpeakController, _>(|c, _| c.io = io);
+            toggle_speak_replies(ws, cx);
+        })
+        .unwrap();
+        turn(win, &mut vcx, "One.");
+        let _ = started(&log, &mut vcx);
+        win.update(&mut vcx, |_, w, _| w.remove_window()).unwrap();
+        vcx.run_until_parked();
+        // Drop `log` without ending the active speech or waiting for `wings-tts-lease`,
+        // matching `closing_the_owning_window_stops_playback`.
+        drop(log);
+    }
+    scheduler.end_test();
+    assert!(
+        done.load(Ordering::Acquire) && exited.load(Ordering::Acquire),
+        "wings-tts-lease thread must exit before TestAppContext drops"
+    );
+}

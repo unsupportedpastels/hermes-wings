@@ -16,16 +16,36 @@ struct Spoken {
 }
 
 #[derive(Default)]
+struct LeaseLog {
+    leases: Vec<bool>,
+    calls: Vec<(String, String, bool)>,
+}
+
+#[derive(Default)]
 struct Log {
     spoken: Vec<Spoken>,
-    leases: Vec<bool>,
-    lease_calls: Vec<(String, String, bool)>,
+    /// Kept behind its own `Arc` so the `wings-tts-lease` OS thread can never drop `Spoken`
+    /// channels (and wake GPUI `TestScheduler` local tasks) from the wrong thread.
+    leases: Arc<Mutex<LeaseLog>>,
 }
 type Shared = Arc<Mutex<Log>>;
 
+fn lease_log(log: &Shared) -> Arc<Mutex<LeaseLog>> {
+    Arc::clone(&log.lock().unwrap().leases)
+}
+
+impl Drop for SpeakController {
+    fn drop(&mut self) {
+        for handle in self.lease_threads.drain(..) {
+            let _ = handle.join();
+        }
+    }
+}
+
 /// Records speech and lease calls. Each speech lasts until [`end`] reports it.
 fn fake_io(log: &Shared) -> SpeechIo {
-    let (l1, l2) = (Arc::clone(log), Arc::clone(log));
+    let l1 = Arc::clone(log);
+    let leases = lease_log(log);
     SpeechIo {
         available: || true,
         speak: Arc::new(move |job, cancel| {
@@ -34,10 +54,9 @@ fn fake_io(log: &Shared) -> SpeechIo {
             rx
         }),
         lease: Arc::new(move |conn, profile, active| {
-            let mut g = l2.lock().unwrap();
+            let mut g = leases.lock().unwrap();
             g.leases.push(active);
-            g.lease_calls
-                .push((conn.url.clone(), profile.to_owned(), active));
+            g.calls.push((conn.url.clone(), profile.to_owned(), active));
         }),
     }
 }
@@ -89,8 +108,9 @@ fn turn(win: WindowHandle<Ws>, vcx: &mut VisualTestContext, text: &str) {
 
 /// Lease calls run on their own thread, outside the test scheduler.
 fn wait_leases(log: &Shared, want: &[bool]) {
+    let leases = lease_log(log);
     for _ in 0..15_000 {
-        if log.lock().unwrap().leases == want {
+        if leases.lock().unwrap().leases == want {
             return;
         }
         std::thread::sleep(Duration::from_millis(2));
@@ -267,15 +287,16 @@ fn attach_window(cx: &mut TestAppContext, url: &str) -> WindowHandle<Ws> {
 }
 
 fn wait_lease_calls(log: &Shared, pred: impl Fn(&[(String, String, bool)]) -> bool) {
+    let leases = lease_log(log);
     for _ in 0..15_000 {
-        if pred(&log.lock().unwrap().lease_calls) {
+        if pred(&leases.lock().unwrap().calls) {
             return;
         }
         std::thread::sleep(Duration::from_millis(2));
     }
     panic!(
         "lease calls never satisfied predicate: {:?}",
-        log.lock().unwrap().lease_calls
+        leases.lock().unwrap().calls
     );
 }
 
@@ -376,7 +397,7 @@ fn b4_two_windows_with_different_generations_share_one_playback_and_lease(cx: &m
     assert_eq!(spoken(&log), ["Once"]);
     end(&log, &mut vcx, Ok(()));
     assert_eq!(spoken(&log), ["Once"]);
-    assert_eq!(log.lock().unwrap().lease_calls.len(), 1);
+    assert_eq!(lease_log(&log).lock().unwrap().calls.len(), 1);
 
     // Interleaving a different session never lets a third window replay an already-spoken reply.
     let w3 = attach_window(cx, "http://127.0.0.1:9");
@@ -461,7 +482,7 @@ fn b5_lease_release_targets_acquiring_owner_after_switch_and_cleared_upstream(
     })
     .unwrap();
     wait_lease_calls(&log, |c| c.len() == 6);
-    let calls = log.lock().unwrap().lease_calls.clone();
+    let calls = lease_log(&log).lock().unwrap().calls.clone();
     let a_seq: Vec<bool> = calls
         .iter()
         .filter(|(u, p, _)| u == &url_a && p == "default")
