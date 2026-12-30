@@ -220,6 +220,8 @@ fn preset_save_errors_limit_and_unreadable_file_are_safe(cx: &mut TestAppContext
                 !ws.shell.toasts.is_empty(),
                 "{label}: expected warning toast"
             );
+            let id = ws.live.layout_editor.as_ref().unwrap().custom[0].id.clone();
+            delete_preset(ws, &id, cx);
             close(ws, w, cx);
         })
         .unwrap();

@@ -50,8 +50,8 @@ fn apply(v: &mut VisualTestContext, win: gpui::WindowHandle<Ws>, p: &LayoutPrese
 #[gpui::test]
 fn apply_grid_4_to_2_preserves_non_front_work_and_pauses_slow_opening(cx: &mut TestAppContext) {
     let mut window = saved(&["a", "b", "c", "d"], 0, &[]);
+    window.tabs[0].agent = "ops".into();
     window.tabs[1].agent = "ops".into();
-    window.tabs[3].agent = "ops".into();
     let mut rig = launch(cx, "le-4to2", vec![divided(window, Edge::Right)], true);
     let win = rig.main;
     sync(cx, win);
@@ -418,8 +418,20 @@ fn apply_grid_4_to_2_preserves_non_front_work_and_pauses_slow_opening(cx: &mut T
     });
     v.read_global::<Pcg, _>(|g, _| {
         let td = &g.0.tabs[g.0.index_of(vd).unwrap()];
+        let prior: Vec<&str> = td
+            .queue
+            .editing
+            .as_ref()
+            .expect("d queue edit lost")
+            .prior_files
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        assert!(
+            prior.contains(&"note.txt"),
+            "d prior draft note.txt lost: {prior:?}"
+        );
         let names: Vec<&str> = td.edit_files().iter().map(|f| f.name.as_str()).collect();
-        assert!(names.contains(&"note.txt"), "d note.txt lost: {names:?}");
         assert!(
             names.contains(&"later.txt"),
             "d in-flight later.txt lost: {names:?}"

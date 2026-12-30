@@ -8,7 +8,7 @@ use std::sync::Barrier;
 use std::time::Instant;
 
 impl PortalLoopbackServer {
-    pub(crate) fn is_dropped_probe(&self) -> impl Fn() -> bool {
+    pub(crate) fn is_dropped_probe(&self) -> impl Fn() -> bool + use<> {
         let weak = Arc::downgrade(&self.inner);
         move || weak.strong_count() == 0
     }
