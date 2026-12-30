@@ -602,3 +602,48 @@ fn the_last_strip_leaves_room_for_the_window_buttons(cx: &mut TestAppContext) {
     }
     assert_eq!(seen.len(), 2);
 }
+
+/// The agent card, a link, a plugin and the Inbox each put another chat in place
+/// of the one in front. It takes over the pane, with its size and neighbors.
+#[gpui::test]
+fn a_chat_opened_in_place_takes_over_the_front_pane(cx: &mut TestAppContext) {
+    for (agent, chat) in [("default", "new"), ("ops", "other")] {
+        let mut window = divided(saved(&["a", "b", "c"], 1, &[]), Edge::Right);
+        window.tabs[2].agent = "ops".into();
+        let mut tree = SplitLayout::new(Some(split_id(&window.tabs[0])));
+        for (tab, edge) in window.tabs[1..].iter().zip([Edge::Right, Edge::Bottom]) {
+            tree.open(&split_id(tab), None, Place::Edge(edge));
+        }
+        tree.show(&split_id(&window.tabs[1]));
+        window.splits = Some(tree.save());
+        let mut rig = launch(cx, "in-place", vec![window], true);
+        resume(&mut rig, cx);
+        sync(cx, rig.main);
+        let shape = |ws: &Ws| {
+            let tree = &ws.live.splits.as_ref().expect("the split is gone").tree;
+            let front = tree.chat_of(tree.focused_tab()).unwrap().to_owned();
+            (tree.save().replace(&format!("={front}"), "=front"), front)
+        };
+        let before = rig.main.read_with(cx, |ws, _| shape(ws)).unwrap();
+        cx.update(|cx| {
+            cx.update_global::<Pcg, _>(|g, _| {
+                assert!(g.0.open_agent_session_in_place(agent, chat));
+            })
+        });
+        sync(cx, rig.main);
+        let after = rig.main.read_with(cx, |ws, _| shape(ws)).unwrap();
+        assert_eq!(after.0, before.0, "{agent}: another arrangement");
+        assert_ne!(after.1, before.1);
+        cx.read_global::<Pcg, _>(|g, _| {
+            let tab = &g.0.tabs[g.0.selected];
+            assert_eq!(tab.view_id.to_string(), after.1);
+            assert_eq!(
+                (tab.profile.as_str(), tab.chat.stored.as_str()),
+                (agent, chat)
+            );
+        });
+        rig.main.update(cx, |_, w, _| w.remove_window()).unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| drop(cx.remove_global::<WindowTabs>()));
+    }
+}

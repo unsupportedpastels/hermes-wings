@@ -175,12 +175,22 @@ impl Layout {
         }
         let visible: HashSet<_> = ids.values().copied().collect();
         let tree = &mut self.tree;
+        // Another chat was opened in place of the one in front. It takes that
+        // pane before the old one leaves, or the pane would close with it.
+        let gone = |id: &str| !id.parse().is_ok_and(|v| visible.contains(&v));
+        if let Some(tab) = client.tabs.get(client.selected)
+            && visible.contains(&tab.view_id)
+            && tree.tab_of(&tab.view_id.to_string()).is_none()
+            && tree.chat_of(tree.focused_tab()).is_some_and(gone)
+        {
+            tree.show_in_place(&tab.view_id.to_string(), false);
+        }
         let retired: Vec<_> = tree
             .panes()
             .into_iter()
             .flat_map(|p| p.tabs())
             .filter_map(|t| tree.chat_of(t))
-            .filter(|id| !id.parse::<u64>().is_ok_and(|v| visible.contains(&v)))
+            .filter(|id| gone(id))
             .map(str::to_owned)
             .collect();
         for id in retired {
