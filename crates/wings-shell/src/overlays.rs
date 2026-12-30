@@ -125,7 +125,7 @@ pub fn render_shell_popovers(
     theme: &Theme,
     on_action: &ShellActionHandler,
 ) -> Vec<Deferred> {
-    render_dock_popovers(state, theme, on_action, None, None)
+    render_dock_popovers(state, theme, on_action, None, None, 0.0)
 }
 
 pub(crate) fn render_dock_popovers(
@@ -134,6 +134,7 @@ pub(crate) fn render_dock_popovers(
     on_action: &ShellActionHandler,
     dock: Option<crate::frame::Dock>,
     tab_list_input: Option<gpui::AnyElement>,
+    menu_y_offset: f32,
 ) -> Vec<Deferred> {
     let mut layers = if state.open_chip_menu().is_some() {
         crate::chip_menu::render_chip_menu(state, theme, on_action)
@@ -141,9 +142,14 @@ pub(crate) fn render_dock_popovers(
         render_viewport_status_bar_menu(state, theme, on_action)
     };
     let menu = match dock {
-        Some(dock) => {
-            crate::tab_bar::render_dock_menu(state, theme, on_action, Some(dock), tab_list_input)
-        }
+        Some(dock) => crate::tab_bar::render_dock_menu(
+            state,
+            theme,
+            on_action,
+            Some(dock),
+            tab_list_input,
+            menu_y_offset,
+        ),
         None => crate::tab_bar::render_tab_menu(state, theme, on_action),
     };
     let extra = render_notification_tray(state, theme, on_action)

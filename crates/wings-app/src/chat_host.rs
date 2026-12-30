@@ -623,13 +623,15 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
         });
     });
     host.zones.begin(window.window_handle().window_id(), cx);
+    let widths = groups::pane_widths(ws, tree, host.area.get(), window);
     let mut bodies = HashMap::new();
     for pane in tree.panes() {
         let view = tree.chat_of(pane.active())?.parse::<u64>().ok()?;
         // One chat that cannot open is no reason to take the others away.
         let slot = host.slots.get(&view);
         let owner = slot.map(|s| s.owner.clone());
-        let (bar, bounds) = groups::header(ws, tree, pane, view, owner.as_ref(), cx)?;
+        let width = widths.get(&pane.id()).copied();
+        let (bar, bounds) = groups::header(ws, tree, pane, view, width, owner.as_ref(), cx)?;
         let child = if let Some(slot) = slot {
             slot.sync_preferences(ws, cx);
             slot.sync_agent(ws, cx);

@@ -612,9 +612,17 @@ impl ShellFrame {
             .relative();
         center = center.flex_1().min_w_0().h_full();
         center = center.flex().flex_col().overflow_hidden();
-        // Pages have no header of their own here, so the window buttons get a band above.
+        // Pages and split headers sit below the window buttons so a narrow trailing pane
+        // keeps its strip for tabs instead of losing 138px to the caption cluster.
+        let split_band = state.window_controls && self.group_headers && !has_end;
         let page_band = state.window_controls && !show_tab_bar && !has_end;
-        center = center.when(page_band, |el| el.child(window_controls_band()));
+        center = center.when(page_band || split_band, |el| {
+            let mut band = window_controls_band();
+            if split_band {
+                band = band.border_b_1().border_color(theme.border_divider());
+            }
+            el.child(band)
+        });
         center = center
             .bg(center_bg)
             .when(show_tab_bar && !self.group_headers, |el| {
@@ -750,6 +758,11 @@ impl ShellFrame {
                 on_action,
                 Some(dock),
                 self.tab_list_input.take(),
+                if split_band {
+                    WINDOW_CONTROLS_HEIGHT
+                } else {
+                    0.0
+                },
             ))
             .when(state.status_bar_shown(), |el| {
                 el.children(crate::context_usage_panel::render_context_usage_panel(
@@ -763,3 +776,7 @@ impl ShellFrame {
 #[cfg(test)]
 #[path = "frame_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tab_bar_narrow_tests.rs"]
+mod narrow_tests;

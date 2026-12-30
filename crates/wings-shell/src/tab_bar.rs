@@ -206,6 +206,8 @@ struct AnchoredTabMenu {
     dock: Option<crate::frame::Dock>,
     /// Opens under the `+N` button instead of the View button.
     list: bool,
+    /// Extra vertical offset when split headers sit below the window-controls band.
+    y_offset: f32,
 }
 
 impl RenderOnce for AnchoredTabMenu {
@@ -221,6 +223,11 @@ impl RenderOnce for AnchoredTabMenu {
                 Some((x.clamp(margin, (vw - margin).max(margin)), y))
             });
         let (ax, ay) = resolved_tab_menu_anchor(anchor, vw, window.client_inset(), self.panes);
+        let ay = if self.explicit.is_none() && !self.list {
+            ay + self.y_offset
+        } else {
+            ay
+        };
         let chip = crate::tab_drag::chip(window.window_handle().window_id(), cx);
         let (ax, ay) = match chip.filter(|_| self.list) {
             Some(chip) => (design(chip.right()), design(chip.bottom())),
@@ -344,7 +351,7 @@ pub(crate) fn render_tab_menu(
     theme: &Theme,
     on_action: &ShellActionHandler,
 ) -> Option<[Deferred; 2]> {
-    render_dock_menu(state, theme, on_action, None, None)
+    render_dock_menu(state, theme, on_action, None, None, 0.0)
 }
 
 pub(crate) fn render_dock_menu(
@@ -353,6 +360,7 @@ pub(crate) fn render_dock_menu(
     on_action: &ShellActionHandler,
     dock: Option<crate::frame::Dock>,
     tab_list_input: Option<gpui::AnyElement>,
+    y_offset: f32,
 ) -> Option<[Deferred; 2]> {
     if !should_show_tab_bar(state) {
         return None;
@@ -392,6 +400,7 @@ pub(crate) fn render_dock_menu(
             dock,
             panes,
             list: state.tab_list.is_some(),
+            y_offset,
         },
         z_order::POPOVER + 1,
     );
@@ -461,9 +470,14 @@ pub(crate) fn render_tab_bar_beside(
 /// independent close button that stacks its tabs, not a tab-close action.
 pub type CloseGroup = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// Pane logical width below which a trailing split header folds sidebar and overview toggles
+/// into the View menu (which already lists both) so the active tab title stays legible.
+pub const COMPACT_GROUP_TOOLS_BELOW_PX: f32 = 400.0;
+
 pub struct GroupChrome {
     pub leading: bool,
     pub trailing: bool,
+    pub compact_tools: bool,
     pub close: CloseGroup,
 }
 
@@ -474,8 +488,10 @@ pub fn render_chat_group(
     on_action: &ShellActionHandler,
     group: Option<GroupChrome>,
 ) -> Div {
+    let is_split = group.is_some();
     let leading = group.as_ref().is_none_or(|g| g.leading);
     let trailing = group.as_ref().is_none_or(|g| g.trailing);
+    let compact = group.as_ref().is_some_and(|g| g.compact_tools);
     let close = group.map(|group| {
         let background = theme.chrome_hover();
         let fg = theme.text_secondary();
@@ -558,13 +574,14 @@ pub fn render_chat_group(
         on_action,
     );
     let menu = crate::narrow::compact_menu_button(state, theme, on_action);
-    let t_sb = (trailing && menu.is_none()).then_some(t_sb);
+    let t_sb = (trailing && !compact && menu.is_none()).then_some(t_sb);
+    let t_ov = (trailing && !compact).then_some(t_ov);
     let menu = menu.filter(|_| leading);
     let p_tools = p_tools.filter(|_| trailing);
     let tools = tools
         .children(close)
         .children(t_sb)
-        .children(trailing.then_some(t_ov))
+        .children(t_ov)
         .children(trailing.then_some(t_mo));
     let hidden = state.tabs.len().saturating_sub(state.max_visible_tabs);
     let list_open = state.tab_menu_open && state.tab_list.is_some();
@@ -582,7 +599,9 @@ pub fn render_chat_group(
     let mut bar = div().debug_selector(|| "portal-tab-bar".to_string());
     bar = bar.relative().flex_none().w_full();
     bar = bar.h(px(TAB_BAR_HEIGHT)).px(px(TAB_BAR_PADDING_X));
-    if trailing && state.window_controls && !right_pane_open {
+    // Split headers sit below `window_controls_band()` when no right column is docked,
+    // so only a single-pane bar shares its row with the caption buttons.
+    if !is_split && trailing && state.window_controls && !right_pane_open {
         bar = bar.pr(px(TAB_BAR_PADDING_X + WINDOW_CONTROLS_WIDTH));
     }
     bar = bar.flex().items_center().gap(px(4.0));

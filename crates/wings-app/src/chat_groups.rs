@@ -1,11 +1,12 @@
 //! The header of one stack. A pane close keeps every chat, unlike a tab close.
 use super::{Owner, Ws};
 use crate::window_tabs;
-use gpui::{App, Context, Div, Window};
+use gpui::{App, Bounds, Context, Div, Pixels, Window};
+use std::collections::HashMap;
 use std::rc::Rc;
 use wings_shell::model::{ShellAction, ShellActionHandler};
 use wings_shell::split_layout::{Pane, PaneId, SplitLayout};
-use wings_shell::tab_bar::{GroupChrome, render_chat_group};
+use wings_shell::tab_bar::{COMPACT_GROUP_TOOLS_BELOW_PX, GroupChrome, render_chat_group};
 
 /// `owner` is absent while the chat has no editor. Its tab still works.
 fn current(ws: &Ws, epoch: u64, pane: PaneId, view: u64, owner: Option<&Owner>, cx: &App) -> bool {
@@ -52,11 +53,46 @@ fn close(ws: &mut Ws, pane: PaneId, window: &mut Window, cx: &mut Context<Ws>) {
     cx.notify();
 }
 
+pub(super) fn pane_widths(
+    ws: &Ws,
+    tree: &SplitLayout,
+    area: Option<Bounds<Pixels>>,
+    window: &Window,
+) -> HashMap<PaneId, f32> {
+    use wings_shell::narrow::Side;
+    use wings_shell::split_layout::Area;
+    use wings_ui::scale::design;
+    let vw = f64::from(design(window.viewport_size().width));
+    let stage = area.map_or_else(
+        || {
+            let rail = f64::from(ws.shell.docked_rail_width());
+            let side = if ws.shell.docks(Side::Left) && ws.shell.shows(Side::Left) {
+                f64::from(ws.shell.sidebar_width)
+            } else {
+                0.0
+            };
+            let right = if column_at_end(ws) && !ws.shell.mirrored_dock() {
+                f64::from(ws.shell.overview_width)
+            } else {
+                0.0
+            };
+            (vw - rail - side - right).max(0.0)
+        },
+        |b| f64::from(design(b.size.width)),
+    );
+    tree.arrange(Area::new(0.0, 0.0, stage, 600.0), vw)
+        .panes
+        .into_iter()
+        .map(|(id, rect)| (id, rect.width as f32))
+        .collect()
+}
+
 pub(super) fn header(
     ws: &Ws,
     tree: &SplitLayout,
     pane: &Pane,
     view: u64,
+    pane_width: Option<f32>,
     owner: Option<&Owner>,
     cx: &Context<Ws>,
 ) -> Option<(Div, wings_shell::split_frame::SplitArea)> {
@@ -88,9 +124,12 @@ pub(super) fn header(
             }
         });
     });
+    let is_trailing = id == trailing;
     let info = GroupChrome {
         leading: id == leading,
-        trailing: id == trailing,
+        trailing: is_trailing,
+        compact_tools: is_trailing
+            && pane_width.is_some_and(|w| w.is_finite() && w < COMPACT_GROUP_TOOLS_BELOW_PX),
         close,
     };
     let weak = cx.weak_entity();
