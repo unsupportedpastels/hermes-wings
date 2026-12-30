@@ -463,3 +463,132 @@ fn opening_journal_move_does_not_leave_a_second_copy_in_drafts(cx: &mut TestAppC
         assert_eq!(c.queue.entries[0].text, "moved to queue");
     });
 }
+
+#[gpui::test]
+fn restart_checkpoint_keeps_opening_journal_once_and_parked(cx: &mut TestAppContext) {
+    let dir = Dir::new("restart-opening");
+    let drafts = || DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME));
+    let mut rx = start_app(&dir.0, cx);
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.open_session("waiting");
+            g.0.draft = "queued first".into();
+        });
+        save(cx);
+        finish_writes(cx);
+        assert_eq!(drafts().get("default:waiting"), Some("queued first"));
+        cx.update_global::<Pcg, _>(|g, _| {
+            assert!(g.0.queue_current_draft());
+            g.0.draft = "queued second".into();
+            assert!(g.0.queue_current_draft());
+        });
+        before_clearing(cx);
+        cx.update_global::<Pcg, _>(|g, _| g.0.draft = "still typing".into());
+        assert!(save_for_restart(cx));
+    });
+    assert_eq!(call(&mut rx, "session.resume").1["session_id"], "waiting");
+    assert_eq!(drafts().get("default:waiting"), Some("still typing"));
+    kill(cx);
+
+    let mut rx = start_app(&dir.0, cx);
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| g.0.open_session("waiting")));
+    let (id, _) = call(&mut rx, "session.resume");
+    tell(
+        cx,
+        id,
+        Ok(json!({
+            "session_id": "waiting",
+            "messages": [],
+            "pending": [],
+            "queue_held": false,
+            "execution_state": "idle",
+            "subscription_id": "sub2"
+        })),
+    );
+    cx.update(|cx| {
+        let c = &cx.global::<Pcg>().0;
+        let queued: Vec<&str> = c.queue.entries.iter().map(|q| q.text.as_str()).collect();
+        assert_eq!(queued, ["queued first", "queued second"]);
+        assert!(c.queue.parked);
+        assert!(c.draft.is_empty());
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|cmd| matches!(cmd, Command::Rpc { method, .. } if method == "prompt.submit")),
+            "opening journal must not auto-send after restart"
+        );
+    });
+    assert_eq!(drafts().get("default:waiting"), Some("still typing"));
+}
+
+#[gpui::test]
+fn restart_checkpoint_rejects_unwritable_opening_journal_and_saves_while_connecting(
+    cx: &mut TestAppContext,
+) {
+    let dir = Dir::new("restart-opening-conn");
+    crate::install_test_guards();
+    let (tx, mut rx) = unbounded_channel();
+    cx.update(|cx| {
+        let mut client = Client::new(tx);
+        client.connect(Connection {
+            url: "https://one.test".into(),
+            token: "tok".into(),
+            profile: "default".into(),
+            oauth: false,
+        });
+        cx.set_global(Pcg(client));
+        cx.set_global(DraftStoreGlobal::for_path(dir.0.join(DRAFTS_FILE_NAME)));
+        start_at(dir.0.join(DIR_NAME), cx);
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.event(Event::Connecting(String::new()));
+            g.0.open_session("waiting");
+            g.0.draft = "while connecting".into();
+            assert!(g.0.queue_current_draft());
+        });
+        // Block the opening journal file with a directory of the same name.
+        let msg = cx.global::<Pcg>().0.unsent().pop().unwrap();
+        let sub = std::fs::read_dir(dir.0.join(DIR_NAME))
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|e| e.path().is_dir())
+            .unwrap()
+            .path();
+        let blocker = sub.join(format!("{}.json", msg.file_name()));
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(!save_for_restart(cx));
+        std::fs::remove_dir(&blocker).unwrap();
+        assert!(save_for_restart(cx));
+    });
+    assert!(
+        DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME))
+            .get("default:waiting")
+            .is_none()
+    );
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|cmd| matches!(cmd, Command::Rpc { method, .. } if method == "prompt.submit"))
+    );
+    kill(cx);
+
+    let mut rx = start_app(&dir.0, cx);
+    cx.update(|cx| cx.update_global::<Pcg, _>(|g, _| g.0.open_session("waiting")));
+    let (id, _) = call(&mut rx, "session.resume");
+    tell(
+        cx,
+        id,
+        Ok(json!({
+            "session_id": "waiting",
+            "messages": [],
+            "subscription_id": "sub3"
+        })),
+    );
+    cx.update(|cx| {
+        let c = &cx.global::<Pcg>().0;
+        let queued: Vec<&str> = c.queue.entries.iter().map(|q| q.text.as_str()).collect();
+        assert_eq!(queued, ["while connecting"]);
+        assert!(c.queue.parked && c.draft.is_empty());
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|cmd| matches!(cmd, Command::Rpc { method, .. } if method == "prompt.submit"))
+        );
+    });
+}
