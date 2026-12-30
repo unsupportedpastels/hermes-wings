@@ -10,7 +10,7 @@ use wings_protocol::http_proxy::{MAX_DOWNLOAD_BODY_BYTES, MAX_TEXT_BODY_BYTES, R
 
 use super::doc::Doc;
 use super::ignore::{Rules, is_excluded_name};
-use crate::inline_preview_fetch::is_contained_path;
+use crate::inline_preview_fetch::{is_contained_path, path_key};
 use crate::live_client::media_fetch as mf;
 use crate::live_rest::percent_encode;
 use crate::live_rest_ext::{
@@ -115,23 +115,97 @@ fn clean(path: &str) -> &str {
     if trimmed.is_empty() { path } else { trimmed }
 }
 
-/// Keeps only direct children of `dir`, so a listing can never introduce a foreign path.
-fn parse_entries(dir: &str, value: &Value) -> Vec<Entry> {
-    let rows = value["entries"].as_array().map_or(&[][..], Vec::as_slice);
-    rows.iter()
-        .filter_map(|row| {
-            let (name, path) = (row["name"].as_str()?, row["path"].as_str()?);
-            (relative_to(dir, path).as_deref() == Some(name)).then(|| Entry {
-                name: name.to_owned(),
-                path: path.to_owned(),
-                is_dir: row["isDirectory"].as_bool() == Some(true),
-            })
-        })
-        .take(MAX_ENTRIES)
-        .collect()
+/// Rewrites `path` from under `from` to the matching path under `to`, keeping `to`'s separator.
+pub(crate) fn rebase(from: &str, to: &str, path: &str) -> Option<String> {
+    let rel = relative_to(from, path)?;
+    if rel.is_empty() {
+        return Some(clean(to).to_owned());
+    }
+    let sep = if to.contains('\\') && !to.contains('/') {
+        "\\"
+    } else {
+        "/"
+    };
+    Some(join(to, &rel.replace('/', sep)))
 }
 
-pub(crate) fn list_raw(target: &RestTarget, dir: &str) -> Result<Vec<Entry>, String> {
+/// Returns the parent folder when `path` is a direct child named `name` with no `.`/`..` parts.
+fn split_direct_child<'a>(path: &'a str, name: &str) -> Option<&'a str> {
+    if !is_valid_name(name) {
+        return None;
+    }
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let (parent, leaf) = trimmed.rsplit_once(['/', '\\'])?;
+    let parent = if parent.is_empty() && trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        "/"
+    } else {
+        parent
+    };
+    (leaf == name && relative_to(parent, trimmed).as_deref() == Some(name)).then_some(parent)
+}
+
+/// Keeps only direct children of `dir`, so a listing can never introduce a foreign path.
+///
+/// When `dir` is a symlink or a Windows 8.3 short name, the gateway resolves it and returns
+/// entries under the single real folder. Those are accepted only when no row already matches
+/// `dir`, every valid row shares one normalized parent that is neither an ancestor nor a
+/// descendant of `dir`, and every returned path is anchored back under `dir`.
+fn parse_entries(dir: &str, value: &Value) -> (Vec<Entry>, Option<String>) {
+    let rows = value["entries"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut direct = Vec::new();
+    let mut resolved = Vec::new();
+    for row in rows {
+        let (Some(name), Some(path)) = (row["name"].as_str(), row["path"].as_str()) else {
+            continue;
+        };
+        let is_dir = row["isDirectory"].as_bool() == Some(true);
+        if is_valid_name(name) && relative_to(dir, path).as_deref() == Some(name) {
+            direct.push(Entry {
+                name: name.to_owned(),
+                path: path.to_owned(),
+                is_dir,
+            });
+            if direct.len() == MAX_ENTRIES {
+                break;
+            }
+        } else if direct.is_empty()
+            && resolved.len() < MAX_ENTRIES
+            && let Some(parent) = split_direct_child(path, name)
+        {
+            resolved.push((parent, name, is_dir));
+        }
+    }
+    if !direct.is_empty() {
+        return (direct, None);
+    }
+    let Some((first_parent, _, _)) = resolved.first().copied() else {
+        return (Vec::new(), None);
+    };
+    if is_contained_path(dir, first_parent) || is_contained_path(first_parent, dir) {
+        return (Vec::new(), None);
+    }
+    let want = path_key(first_parent);
+    if !resolved
+        .iter()
+        .all(|(parent, _, _)| path_key(parent) == want)
+    {
+        return (Vec::new(), None);
+    }
+    let entries = resolved
+        .into_iter()
+        .map(|(_, name, is_dir)| Entry {
+            name: name.to_owned(),
+            path: join(dir, name),
+            is_dir,
+        })
+        .collect();
+    (entries, Some(clean(first_parent).to_owned()))
+}
+
+fn list_raw_resolved(
+    target: &RestTarget,
+    dir: &str,
+) -> Result<(Vec<Entry>, Option<String>), String> {
     let value =
         get(target, "/api/fs/list", &[("path", dir)], MAX_LIST_BYTES).map_err(|e| e.to_string())?;
     match value["error"].as_str() {
@@ -140,11 +214,17 @@ pub(crate) fn list_raw(target: &RestTarget, dir: &str) -> Result<Vec<Entry>, Str
     }
 }
 
+pub(crate) fn list_raw(target: &RestTarget, dir: &str) -> Result<Vec<Entry>, String> {
+    list_raw_resolved(target, dir).map(|(rows, _)| rows)
+}
+
 /// Ignore rules and repository roots already read during one job.
 #[derive(Clone, Default)]
 pub(crate) struct IgnoreCache {
     roots: HashMap<String, Option<String>>,
     rules: HashMap<String, Option<Rules>>,
+    /// Server-resolved paths learned for aliased folders (symlinks or short Windows names).
+    real_dirs: HashMap<String, String>,
     /// Listings of the job in progress, so one folder is not listed twice for it.
     listed: HashMap<String, Vec<Entry>>,
 }
@@ -154,6 +234,11 @@ impl IgnoreCache {
     pub(crate) fn absorb(&mut self, job: Self) {
         self.roots.extend(job.roots);
         self.rules.extend(job.rules);
+        self.real_dirs.extend(job.real_dirs);
+    }
+    /// The server's real path for `root`, when its listing came back under another name.
+    pub(crate) fn real_root(&self, root: &str) -> Option<&str> {
+        self.real_dirs.get(clean(root)).map(String::as_str)
     }
     /// Looks the rules up again, and whether the workspace has become a repository.
     pub(crate) fn forget_rules(&mut self, root: &str) {
@@ -163,7 +248,11 @@ impl IgnoreCache {
         }
     }
     pub(crate) fn forget_rule(&mut self, dir: &str) {
-        self.rules.remove(clean(dir));
+        let key = clean(dir);
+        self.rules.remove(key);
+        if let Some(real) = self.real_dirs.get(key) {
+            self.rules.remove(real.as_str());
+        }
     }
     fn git_root(&mut self, target: &RestTarget, dir: &str) -> Option<String> {
         if let Some(found) = self.roots.get(dir) {
@@ -174,11 +263,12 @@ impl IgnoreCache {
         root
     }
 
-    fn rules_at(&mut self, target: &RestTarget, dir: &str) -> Option<Rules> {
-        if let Some(found) = self.rules.get(dir) {
+    fn rules_at(&mut self, target: &RestTarget, dir: &str, listed_key: &str) -> Option<Rules> {
+        let key = clean(dir);
+        if let Some(found) = self.rules.get(key) {
             return found.clone();
         }
-        let rows = match self.listed.get(dir) {
+        let rows = match self.listed.get(listed_key) {
             Some(rows) => rows.clone(),
             None => list_raw(target, dir).unwrap_or_default(),
         };
@@ -189,7 +279,7 @@ impl IgnoreCache {
             let value = get(target, "/api/fs/read-text", &pairs, MAX_LIST_BYTES).ok()?;
             value["text"].as_str().map(Rules::parse)
         });
-        self.rules.insert(dir.to_owned(), rules.clone());
+        self.rules.insert(key.to_owned(), rules.clone());
         rules
     }
 
@@ -199,15 +289,24 @@ impl IgnoreCache {
         target: &RestTarget,
         root: &str,
         dir: &str,
+        real_dir: Option<&str>,
         rows: Vec<Entry>,
     ) -> Vec<Entry> {
         let repo = self
             .git_root(target, dir)
             .or_else(|| self.git_root(target, root));
         let Some(repo) = repo else { return rows };
+        let resolved = real_dir.unwrap_or(dir);
+        let asked_key = clean(dir);
+        let resolved_key = path_key(resolved);
         let mut chain: Vec<(String, Rules)> = Vec::new();
-        for folder in ancestors(&repo, dir) {
-            if let Some(rules) = self.rules_at(target, &folder) {
+        for folder in ancestors(&repo, resolved) {
+            let listed_key = if real_dir.is_some() && path_key(&folder) == resolved_key {
+                asked_key
+            } else {
+                clean(&folder)
+            };
+            if let Some(rules) = self.rules_at(target, &folder, listed_key) {
                 chain.push((folder, rules));
             }
         }
@@ -217,8 +316,10 @@ impl IgnoreCache {
         let mut probes = 0;
         rows.into_iter()
             .filter(|row| {
+                let real_path = real_dir.map(|r| join(r, &row.name));
+                let check = real_path.as_deref().unwrap_or(&row.path);
                 let ignored = chain.iter().any(|(base, rules)| {
-                    relative_to(base, &row.path).is_some_and(|rel| rules.ignores(&rel, row.is_dir))
+                    relative_to(base, check).is_some_and(|rel| rules.ignores(&rel, row.is_dir))
                 });
                 if !ignored {
                     return true;
@@ -228,7 +329,7 @@ impl IgnoreCache {
                     && probes <= MAX_NESTED_PROBES
                     && self
                         .git_root(target, &row.path)
-                        .is_some_and(|r| relative_to(&r, &row.path).as_deref() == Some(""))
+                        .is_some_and(|r| relative_to(&r, check).as_deref() == Some(""))
             })
             .collect()
     }
@@ -268,13 +369,16 @@ pub(crate) fn list_dir(
     if !is_contained_path(root, dir) {
         return Err("EACCES".to_owned());
     }
-    let mut rows = list_raw(target, dir)?;
+    let (mut rows, real_dir) = list_raw_resolved(target, dir)?;
+    if let Some(real) = &real_dir {
+        cache.real_dirs.insert(clean(dir).to_owned(), real.clone());
+    }
     cache.listed.insert(clean(dir).to_owned(), rows.clone());
     rows.retain(|e| !is_excluded_name(&e.name, show_ignored));
     if show_ignored || rows.is_empty() {
         return Ok(rows);
     }
-    Ok(cache.filter(target, root, dir, rows))
+    Ok(cache.filter(target, root, dir, real_dir.as_deref(), rows))
 }
 
 /// Finds files whose relative path contains every word of `needle`, nearest folders first.
@@ -345,6 +449,7 @@ pub(crate) fn changes(
     } else {
         &value["status"]
     };
+    let real_root = cache.real_root(root).map(str::to_owned);
     let rows = status["files"].as_array().map_or(&[][..], Vec::as_slice);
     rows.iter()
         .filter_map(|row| {
@@ -355,7 +460,11 @@ pub(crate) fn changes(
             } else {
                 ChangeKind::Modified
             };
-            let path = join(&repo, row["path"].as_str()?.trim_end_matches('/'));
+            let raw = join(&repo, row["path"].as_str()?.trim_end_matches('/'));
+            let path = real_root
+                .as_deref()
+                .and_then(|real| rebase(real, root, &raw))
+                .unwrap_or(raw);
             Some((path, kind))
         })
         .collect()

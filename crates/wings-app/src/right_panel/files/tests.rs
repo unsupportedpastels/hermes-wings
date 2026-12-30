@@ -4,6 +4,7 @@ use super::super::test_gateway::{Dir, Gateway, Seen, open_window, settle, wait};
 use super::super::{Tool, open};
 use super::*;
 
+mod alias;
 mod choosing_folders;
 mod editing;
 mod exporting;

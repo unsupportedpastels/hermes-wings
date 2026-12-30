@@ -288,6 +288,17 @@ pub(super) fn read_stale(ws: &mut Ws, stale: &Stale, cx: &mut Cx<'_>) -> bool {
     if files.renaming.is_some() {
         return false;
     }
+    let rebased = files.ignore.real_root(&files.root).map(|real| {
+        let mut next = stale.clone();
+        next.dirs.extend(
+            stale
+                .dirs
+                .iter()
+                .filter_map(|d| api::rebase(real, &files.root, d).map(|p| plain(&p))),
+        );
+        next
+    });
+    let stale = rebased.as_ref().unwrap_or(stale);
     if let Some(shown) = &files.preview {
         // The preview covers the tree, which is read when it can be seen again.
         let check = stale.covers(parent(&shown.entry.path));

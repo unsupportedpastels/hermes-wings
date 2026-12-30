@@ -66,6 +66,11 @@ fn comparison_path(clean: &str) -> String {
     }
 }
 
+/// Returns the cleaned path with Windows drive and UNC case folded for comparison.
+pub(crate) fn path_key(path: &str) -> String {
+    comparison_path(&clean_path(path))
+}
+
 /// Returns `true` when `path` is `cwd` or lies beneath it.
 ///
 /// Fails closed for a blank `cwd` and for any `.` or `..` segment, whose target is unknowable.
