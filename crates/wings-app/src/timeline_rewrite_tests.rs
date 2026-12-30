@@ -317,3 +317,85 @@ fn slow_opening_and_reconnect_preserve_rail_place_ticks_and_patience(cx: &mut Te
     assert_eq!(submitted[0].2["text"], "wait for resume");
     rig.close();
 }
+
+#[gpui::test]
+fn switching_from_detached_page_to_opening_chat_drops_old_jump(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx, turns(16, 6));
+    rig.click(0, 16);
+    rig.at("detached", 0);
+    assert!(
+        rig.win
+            .read_with(
+                &rig.v,
+                |ws, _| crate::workspace::tl::navigation::historical(ws)
+            )
+            .unwrap(),
+        "must be on a detached page before switching"
+    );
+    // Switch to another chat whose resume has not answered yet (owner drops to None).
+    drain_rpcs(&mut rig.rx);
+    rig.client(|c| {
+        c.open_session_in_place("other-chat");
+        c.chat.rows = wings_protocol::core::chat::Chat::snapshot(&json!({
+            "messages": [
+                {"id": 9000, "role": "user", "content": "other prompt"},
+                {"id": 9001, "role": "assistant", "content": "other reply"},
+            ]
+        }))
+        .rows;
+        c.chat.timeline_revision += 1;
+    });
+    let _ = rig
+        .win
+        .update(&mut rig.v, |ws, w, cx| ws.sync_live_after(w, cx));
+    let _ = rig.v.refresh();
+    rig.idle(2);
+    assert_eq!(
+        rig.win
+            .read_with(&rig.v, |ws, _| ws.workspace.active_session_id.clone())
+            .unwrap()
+            .as_deref(),
+        Some("other-chat")
+    );
+    assert!(
+        rig.win
+            .read_with(&rig.v, |ws, _| ws.timeline.wanted.is_none())
+            .unwrap(),
+        "old detached page must not stay wanted on the new opening chat"
+    );
+    let resume = drain_rpcs(&mut rig.rx)
+        .into_iter()
+        .find_map(|(id, m, _)| (m == "session.resume").then_some(id))
+        .expect("other resume");
+    rig.client(|c| {
+        c.event(Event::Result {
+            id: resume,
+            result: Ok(json!({
+                "session_id": "rt:other-chat",
+                "stored_session_id": "other-chat",
+                "profile": PROFILE,
+                "subscription_id": "sub2",
+                "replay_epoch": "ep2",
+                "last_sequence": 1,
+                "execution_generation": 1,
+                "messages": [],
+                "messages_omitted": true,
+                "message_count": 50,
+                "running": false,
+                "revision": 1,
+            })),
+        });
+    });
+    let _ = rig
+        .win
+        .update(&mut rig.v, |ws, w, cx| ws.sync_live_after(w, cx));
+    let _ = rig.v.refresh();
+    rig.idle(20);
+    assert!(
+        rig.win
+            .read_with(&rig.v, |ws, _| ws.timeline.wanted.is_none())
+            .unwrap()
+    );
+    assert_eq!(rig.toast(), None);
+    rig.close();
+}

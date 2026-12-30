@@ -203,18 +203,30 @@ pub(crate) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
     if owner != ws.timeline.navigation.owner {
         drop_page(ws);
         // A new connection to the same chat keeps the ticks, so a held press still counts.
+        // While switching to another chat whose resume is still open, `owner` is `None` while
+        // `active_session_id` already names the new chat; never carry the old detached page over.
         let chat = |o: &Option<Owner>| o.as_ref().map(|o| (o.scope.view, o.scope.session.clone()));
+        let shown = chat(&owner).or_else(|| {
+            ws.live
+                .last_timeline_rev
+                .map(|r| r.0)
+                .zip(ws.workspace.active_session_id.clone())
+        });
         let nav = &ws.timeline.navigation;
-        let same = owner.is_none() || nav.last.is_none() || nav.last == chat(&owner);
+        let same = nav.last.is_none() || (shown.is_some() && nav.last == shown);
         let at = nav.at.clone().filter(|_| same);
         ws.timeline.navigation = Navigation {
-            last: chat(&owner).or_else(|| nav.last.clone()),
+            last: chat(&owner).or_else(|| same.then(|| nav.last.clone()).flatten()),
             owner: owner.clone(),
             generation: nav.generation.wrapping_add(u64::from(!same)),
             ..Default::default()
         };
-        // The page belonged to the old connection. The reader stays at its message.
-        wanted::restart(ws);
+        if same {
+            // The page belonged to the old connection. The reader stays at its message.
+            wanted::restart(ws);
+        } else {
+            wanted::cancel(ws);
+        }
         if let Some((row, mark)) = at {
             wanted::want_mark(ws, row, mark, cx);
         }
