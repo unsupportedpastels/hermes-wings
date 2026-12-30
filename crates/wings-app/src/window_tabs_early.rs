@@ -4,7 +4,7 @@ use super::*;
 
 /// Opens saved tabs behind the open ones, and shows the front one when `show` is set, the user
 /// has not started anything and wants the last chat back. Returns the pin and layout bindings.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(super) fn restore(
     saved: &SavedWindow,
     early: Option<&str>,
