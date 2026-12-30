@@ -31,7 +31,7 @@ fn failed_restart_clears_seal_only_when_staged_build_changed(cx: &mut gpui::Test
 fn terminal_worker_event_waits_for_full_channel_instead_of_dropping() {
     crate::install_test_guards();
     let (tx, rx) = async_channel::bounded(1);
-    tx.try_send(Event::Step("old".into())).unwrap();
+    tx.try_send(Event::Step(BuildStep::plain("old"))).unwrap();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let sender = std::thread::spawn(move || {
         let ok = deliver_to(&tx, Event::Done(Ok("seal".into())));

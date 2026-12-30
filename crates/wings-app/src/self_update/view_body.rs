@@ -1,14 +1,16 @@
 //! Rendering helpers for plain release notes and the technical change list.
+use super::super::step::BuildStep;
 use gpui::{
     App, Div, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
-    StatefulInteractiveElement, Styled, div,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
 use serde_json::Value;
 use wings_transcript::scrollbar::{ScrollbarState, render_overlay_scrollbar};
 use wings_ui::{
-    Theme,
+    Theme, anim,
     controls::{ButtonSize, ButtonVariant, button},
     faces,
+    icon::spinner,
     scale::px,
 };
 
@@ -22,12 +24,15 @@ const DISK_SPACE: &str = if cfg!(windows) {
 
 pub(super) struct OfferProps<'a> {
     pub(super) status: &'a Value,
-    pub(super) step: &'a str,
+    pub(super) step: &'a BuildStep,
+    pub(super) elapsed_min: u64,
     pub(super) error: Option<&'a str>,
     pub(super) check_error: Option<&'a str>,
     pub(super) checking: bool,
     pub(super) confirming: bool,
+    pub(super) restarting: bool,
     pub(super) building: bool,
+    pub(super) canceling: bool,
     pub(super) ready: bool,
     pub(super) show_commits: bool,
     pub(super) show_log: bool,
@@ -68,8 +73,15 @@ pub(super) fn render_window(
         );
     }
     let mut content = div().flex().flex_col().pt(px(10.)).pb(px(14.));
-    let title = if props.confirming {
-        "Waiting for confirmation or the update helper…".to_owned()
+    let mut meta: Option<String> = None;
+    let mut spinning = false;
+    let title = if props.confirming || props.restarting {
+        spinning = props.restarting;
+        if props.confirming {
+            "Waiting for confirmation or the update helper…".to_owned()
+        } else {
+            "Restarting to update…".to_owned()
+        }
     } else if props.ready {
         content = content.child(div().pb(px(12.)).child(
             "Close other copies of Hermes Wings first. The updater waits up to 60 seconds for Wings to quit. It never forces a quit.",
@@ -82,9 +94,16 @@ pub(super) fn render_window(
         ));
         "Ready to restart".to_owned()
     } else if props.building {
-        actions = actions.child(action_button("Cancel", false, theme, cb.on_cancel));
-        props.step.to_owned()
+        if props.canceling {
+            "Canceling the update".to_owned()
+        } else {
+            actions = actions.child(action_button("Cancel", false, theme, cb.on_cancel));
+            spinning = true;
+            meta = props.step.meta(props.elapsed_min);
+            props.step.display_label().to_owned()
+        }
     } else if props.checking {
+        spinning = true;
         "Checking for updates…".to_owned()
     } else {
         actions = actions.child(action_button("Check again", false, theme, cb.on_check));
@@ -116,6 +135,7 @@ pub(super) fn render_window(
         && !props.building
         && !props.checking
         && !props.confirming
+        && !props.restarting
     {
         content = content.child(
             div()
@@ -160,6 +180,47 @@ pub(super) fn render_window(
         .border_color(theme.border_floating())
         .child(scroll)
         .child(render_overlay_scrollbar(scroll_handle, scrollbar, theme));
+    let still = anim::is_paused();
+    let status_line = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .min_w_0()
+        .when(spinning, |el| {
+            el.child(
+                div()
+                    .debug_selector(|| "wings-update-spinner".to_owned())
+                    .flex_none()
+                    .child(
+                        div()
+                            .when(still, |inner| {
+                                inner.debug_selector(|| "wings-update-spinner-still".to_owned())
+                            })
+                            .child(spinner(14.0, theme.text_brand())),
+                    ),
+            )
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x(px(8.))
+                .gap_y(px(2.))
+                .child(div().text_size(px(16.)).child(title))
+                .when_some(meta, |el, detail| {
+                    el.child(
+                        div()
+                            .debug_selector(|| "wings-update-meta".to_owned())
+                            .text_size(px(13.))
+                            .text_color(theme.text_secondary())
+                            .child(detail),
+                    )
+                }),
+        );
     let latest = short(&status["targetSha"]);
     div()
         .size_full()
@@ -182,7 +243,7 @@ pub(super) fn render_window(
                     props.installed, props.date
                 )),
         )
-        .child(div().flex_none().text_size(px(16.)).child(title))
+        .child(status_line)
         .child(body)
         .child(actions)
 }

@@ -1,14 +1,20 @@
 //! A native update window remains available even if the settings webview is closed.
 //! Only its own button may begin a build or hand off to the swap helper.
+#[path = "progress.rs"]
+mod progress;
 #[path = "prompt.rs"]
 mod prompt;
 #[path = "view_body.rs"]
 mod view_body;
-use super::{COMMIT, DATE, check, install::Layout, stage};
+use super::{COMMIT, DATE, check, install::Layout, stage, step::BuildStep};
 use crate::{globals::ProtocolClientGlobal, workspace::WingsWorkspace};
 use gpui::{
     App, AppContext, Bounds, Context, Global, IntoElement, PromptButton, PromptLevel, Render,
-    ScrollHandle, Window, WindowBounds, WindowOptions, size,
+    ScrollHandle, Subscription, Task, Window, WindowBounds, WindowId, WindowOptions, size,
+};
+use progress::{
+    cancel_build, ensure_close_watch, recovery_note, refresh_view, stop_elapsed_timer,
+    sync_bar_state, sync_elapsed_timer, unchanged_note,
 };
 use serde_json::{Value, json};
 use std::{
@@ -16,10 +22,10 @@ use std::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use wings_transcript::scrollbar::ScrollbarState;
-use wings_ui::{Theme, scale::px};
+use wings_ui::{Theme, anim, scale::px};
 
 static EVENTS: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
 pub(crate) const ROUTE: &str = "/settings?tab=about&page=wings-update";
@@ -33,20 +39,20 @@ enum Event {
     AutoCheck,
     Checked(Value),
     Build(Option<String>),
-    Step(String),
+    Step(BuildStep),
     Done(Result<String, String>),
     Restart,
     Failed(String),
     ToggleCommits,
 }
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     opening: bool,
     checking: bool,
     status: Value,
-    step: String,
-    cancel: Option<Arc<AtomicBool>>,
-    seal: Option<String>,
+    step: BuildStep,
+    pub(super) cancel: Option<Arc<AtomicBool>>,
+    pub(super) seal: Option<String>,
     /// Build, restart, recovery, or log-open error. Kept until the person acts.
     error: Option<String>,
     /// Failed update check (offline or rate limit). Never blocks automatic retries.
@@ -54,20 +60,45 @@ struct State {
     retry_at: u64,
     check_gen: u64,
     confirming: bool,
+    pub(super) restarting: bool,
     show_commits: bool,
+    pub(super) build_started: Option<Instant>,
+    pub(super) elapsed_min: u64,
+    pub(super) elapsed_gen: u64,
+    pub(super) elapsed_task: Option<Task<()>>,
+    pub(super) view_window: Option<WindowId>,
+    pub(super) close_watch: Option<Subscription>,
+}
+impl State {
+    fn canceling(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Acquire))
+    }
+    pub(super) fn actively_building(&self) -> bool {
+        self.cancel.is_some() && !self.canceling()
+    }
 }
 impl Global for State {}
-struct View {
+pub(super) struct View {
     scroll: ScrollHandle,
     scrollbar: ScrollbarState,
     last_zoom: f32,
+    _vis: Subscription,
 }
 impl View {
-    fn new(zoom: f32) -> Self {
+    fn new(zoom: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let _vis = cx.observe_window_visibility(window, |_, vis, w, cx| {
+            if cx.has_global::<State>() {
+                sync_elapsed_timer(Some(vis.is_visible()), cx);
+            }
+            w.refresh();
+        });
         Self {
             scroll: ScrollHandle::new(),
             scrollbar: ScrollbarState::default(),
             last_zoom: zoom,
+            _vis,
         }
     }
 }
@@ -109,35 +140,6 @@ fn schedule_check(delay: Duration, cx: &mut App) {
     })
     .detach();
 }
-fn has_status_note(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    lower.contains("not changed")
-        || lower.contains("nothing was changed")
-        || lower.contains("unchanged")
-        || lower.contains("restored")
-        || lower.contains("kept both copies")
-}
-fn unchanged_note(error: String) -> String {
-    let trimmed = error.trim();
-    if has_status_note(trimmed) {
-        trimmed.to_owned()
-    } else {
-        let dot = if trimmed.ends_with(['.', '!', '?']) {
-            ""
-        } else {
-            "."
-        };
-        format!("{trimmed}{dot} Your installed Hermes Wings was not changed.")
-    }
-}
-fn recovery_note(error: String) -> String {
-    let trimmed = error.trim();
-    if has_status_note(trimmed) {
-        trimmed.to_owned()
-    } else {
-        "The update could not be installed. Your installed Hermes Wings was not changed or was restored. Choose Open log for details.".to_owned()
-    }
-}
 fn fail(state: &mut State, error: String) {
     if error == super::install::CHANGED {
         state.seal = None;
@@ -145,6 +147,7 @@ fn fail(state: &mut State, error: String) {
     state.error = Some(unchanged_note(error));
     state.checking = false;
     state.confirming = false;
+    state.restarting = false;
 }
 fn send(event: Event) -> bool {
     EVENTS.get().is_some_and(|tx| tx.try_send(event).is_ok())
@@ -187,6 +190,8 @@ pub fn start(cx: &mut App) {
         }
     }
     cx.set_global(state);
+    ensure_close_watch(cx);
+    sync_bar_state(false, cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = rx.recv().await {
             cx.update(|cx| handle(event, cx));
@@ -217,12 +222,16 @@ pub(crate) fn sync_zoom(factor: f32, cx: &mut App) {
 }
 
 fn show(cx: &mut App) {
+    ensure_close_watch(cx);
     let zoom = crate::bootstrap::window_zoom::refresh_factor(cx);
     wings_ui::scale::set_interface_scale(zoom);
     for window in cx.windows() {
         if let Some(view) = window.downcast::<View>() {
             sync_zoom(zoom, cx);
             if view.update(cx, |_, w, _| w.activate_window()).is_ok() {
+                cx.global_mut::<State>().view_window = Some(window.window_id());
+                sync_elapsed_timer(None, cx);
+                sync_bar_state(false, cx);
                 return;
             }
         }
@@ -244,11 +253,21 @@ fn show(cx: &mut App) {
         w.set_window_title("Hermes Wings");
         w.set_rem_size(crate::bootstrap::window_zoom::rem_size_for(zoom));
         w.activate_window();
-        cx.new(|_| View::new(zoom))
+        cx.new(|cx| View::new(zoom, w, cx))
     });
     cx.spawn(async move |cx| {
-        let _ = task.await;
-        cx.update(|cx| cx.global_mut::<State>().opening = false);
+        let opened = task.await.ok().map(|h| h.window_id());
+        cx.update(|cx| {
+            let live = opened.filter(|id| cx.windows().iter().any(|w| w.window_id() == *id));
+            let s = cx.global_mut::<State>();
+            s.opening = false;
+            if let Some(id) = live {
+                s.view_window = Some(id);
+            }
+            sync_elapsed_timer(None, cx);
+            sync_bar_state(false, cx);
+            refresh_view(cx);
+        });
     })
     .detach();
 }
@@ -273,6 +292,7 @@ fn start_check(manual: bool, cx: &mut App) {
     }
 }
 fn handle(event: Event, cx: &mut App) {
+    let now = cx.background_executor().now();
     let state = cx.global_mut::<State>();
     match event {
         Event::Open => {
@@ -322,14 +342,7 @@ fn handle(event: Event, cx: &mut App) {
             }
             state.status = status;
             let delay = next_check_delay(state, now_secs());
-            for window in cx.windows() {
-                if let Some(view) = window.downcast::<WingsWorkspace>() {
-                    let _ = view.update(cx, |ws, _, cx| {
-                        super::project(&mut ws.shell.status_bar);
-                        cx.notify();
-                    });
-                }
-            }
+            sync_bar_state(true, cx);
             schedule_check(delay, cx);
         }
         Event::Build(authorized) => {
@@ -358,7 +371,9 @@ fn handle(event: Event, cx: &mut App) {
             }
             let cancel = Arc::new(AtomicBool::new(false));
             state.cancel = Some(cancel.clone());
-            state.step = "Preparing the update".into();
+            state.step = BuildStep::default();
+            state.build_started = Some(now);
+            state.elapsed_min = 0;
             state.error = None;
             state.check_error = None;
             state.retry_at = 0;
@@ -384,29 +399,47 @@ fn handle(event: Event, cx: &mut App) {
                 .is_err()
             {
                 state.cancel = None;
+                stop_elapsed_timer(state);
                 state.error = Some(unchanged_note("Could not start the build.".into()));
             }
+            sync_elapsed_timer(None, cx);
+            sync_bar_state(false, cx);
         }
-        Event::Step(step) => state.step = step,
+        Event::Step(step) => {
+            if state.actively_building() && state.step != step {
+                state.step = step;
+                sync_bar_state(false, cx);
+                refresh_view(cx);
+            }
+            return;
+        }
         Event::Done(result) => {
             state.cancel = None;
+            stop_elapsed_timer(state);
             match result {
                 Ok(seal) => state.seal = Some(seal),
                 Err(error) => state.error = Some(unchanged_note(error)),
             }
+            sync_bar_state(false, cx);
         }
-        Event::Failed(error) => fail(state, error),
+        Event::Failed(error) => {
+            fail(state, error);
+            sync_bar_state(false, cx);
+        }
         Event::ToggleCommits => state.show_commits = !state.show_commits,
         Event::Restart => {
             if let Some(seal) = state.seal.clone()
                 && !state.confirming
+                && !state.restarting
             {
                 state.confirming = true;
+                state.restarting = true;
+                sync_bar_state(false, cx);
                 confirm(seal, cx);
             }
         }
     }
-    cx.refresh_windows();
+    refresh_view(cx);
 }
 
 fn confirm_public(target: String, cx: &mut App) {
@@ -575,7 +608,8 @@ fn confirm(seal: String, cx: &mut App) {
         Ok(rows) => rows,
         Err(reason) => {
             fail(cx.global_mut::<State>(), reason);
-            cx.refresh_windows();
+            sync_bar_state(false, cx);
+            refresh_view(cx);
             return;
         }
     };
@@ -613,8 +647,11 @@ fn confirm(seal: String, cx: &mut App) {
                 };
                 if !yes {
                     cx.update(|cx| {
-                        cx.global_mut::<State>().confirming = false;
-                        cx.refresh_windows();
+                        let s = cx.global_mut::<State>();
+                        s.confirming = false;
+                        s.restarting = false;
+                        sync_bar_state(false, cx);
+                        refresh_view(cx);
                     });
                     return;
                 }
@@ -639,10 +676,14 @@ fn confirm(seal: String, cx: &mut App) {
                 helper.proceed().map_err(|e| e.to_string())
             })();
             match result {
-                Ok(()) => crate::bootstrap::quit_app(cx),
+                Ok(()) => {
+                    refresh_view(cx);
+                    crate::bootstrap::quit_app(cx);
+                }
                 Err(e) => {
                     fail(cx.global_mut::<State>(), e);
-                    cx.refresh_windows();
+                    sync_bar_state(false, cx);
+                    refresh_view(cx);
                 }
             }
         });
@@ -673,7 +714,10 @@ fn log(cx: &mut App) {
 }
 
 impl Render for View {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let paused = !window.is_visible() || cx.reduce_motion();
+        let fps = anim::display_indicator_fps(window.refresh_interval(cx));
+        anim::set_window_paused(window, paused, cx);
         let theme = *cx.global::<Theme>();
         let state = cx.global::<State>();
         let show_log = (state.cancel.is_some() || state.error.is_some() || state.seal.is_some())
@@ -681,11 +725,14 @@ impl Render for View {
         let props = view_body::OfferProps {
             status: &state.status,
             step: &state.step,
+            elapsed_min: state.elapsed_min,
             error: state.error.as_deref(),
             check_error: state.check_error.as_deref(),
             checking: state.checking,
             confirming: state.confirming,
+            restarting: state.restarting,
             building: state.cancel.is_some(),
+            canceling: state.canceling(),
             ready: state.seal.is_some(),
             show_commits: state.show_commits,
             show_log,
@@ -700,11 +747,7 @@ impl Render for View {
             on_build: |_| {
                 send(Event::Build(None));
             },
-            on_cancel: |cx| {
-                if let Some(c) = &cx.global::<State>().cancel {
-                    c.store(true, Ordering::Release);
-                }
-            },
+            on_cancel: cancel_build,
             on_restart: |_| {
                 send(Event::Restart);
             },
@@ -713,10 +756,15 @@ impl Render for View {
                 send(Event::ToggleCommits);
             },
         };
-        view_body::render_window(props, cb, &self.scroll, &self.scrollbar, &theme)
+        anim::with_scope(paused, fps, || {
+            view_body::render_window(props, cb, &self.scroll, &self.scrollbar, &theme)
+        })
     }
 }
 
+#[cfg(test)]
+#[path = "spinner_tests.rs"]
+mod spinner_tests;
 #[cfg(test)]
 #[path = "view_tests.rs"]
 mod tests;

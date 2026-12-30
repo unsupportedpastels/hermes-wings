@@ -14,7 +14,7 @@ use gpui::{
     StyleRefinement, Styled, Subscription, WeakEntity, Window, div,
 };
 use wings_protocol::core::Phase;
-use wings_shell::model::{ShellState, StatusBarModel};
+use wings_shell::model::{ClientUpdateState, ShellState, StatusBarModel};
 use wings_shell::status_bar::{STATUS_BAR_BAND_HEIGHT, render_status_bar_band_for_state};
 use wings_shell::status_order::StatusLift;
 use wings_sidebar::group_chat_section::GroupChatSidebarState;
@@ -70,6 +70,8 @@ struct StatusBarDrawn {
     scale: (u32, u16, u32, TextDirection),
     viewport_w: u32,
     rail_w: u32,
+    anim_paused: bool,
+    anim_fps_bits: u32,
 }
 
 /// What the sidebar shows.
@@ -101,6 +103,7 @@ pub(crate) struct Pane {
     drawn: Drawn,
     /// It was told to draw again, so its last drawing is not used.
     due: bool,
+    vis_sub: Option<Subscription>,
 }
 
 impl Render for Pane {
@@ -111,10 +114,35 @@ impl Render for Pane {
         }
         self.due = false;
         if matches!(self.drawn, Drawn::StatusBar(_)) {
+            if self.vis_sub.is_none() {
+                self.vis_sub = Some(cx.observe_window_visibility(window, |pane, _, window, cx| {
+                    let now_paused = !window.is_visible()
+                        || cx.reduce_motion()
+                        || pane
+                            .ws
+                            .read_with(cx, |ws, _| ws.image_lightbox.is_open())
+                            .unwrap_or(false);
+                    let needs_redraw = matches!(
+                        &pane.drawn,
+                        Drawn::StatusBar(prev)
+                            if (prev.model.client_update_state == ClientUpdateState::Updating
+                                || prev.model.running_timer.is_some())
+                                && prev.anim_paused != now_paused
+                    );
+                    if needs_redraw {
+                        pane.due = true;
+                        cx.notify();
+                    }
+                }));
+            }
             let built = self.ws.update(cx, |ws, cx| {
-                let now = snapshot_status_bar(&ws.shell, ws.theme, window);
+                let paused = status_bar_anim_paused(ws, window, cx);
+                let fps = wings_ui::anim::display_indicator_fps(window.refresh_interval(cx));
+                let now = snapshot_status_bar(&ws.shell, ws.theme, (paused, fps.to_bits()), window);
                 let sh = action_handler(bind_cb(cx, WingsWorkspace::handle_shell_action));
-                let el = render_status_bar_band_for_state(&ws.shell, &now.theme, &sh);
+                let el = wings_ui::anim::with_scope(paused, fps, || {
+                    render_status_bar_band_for_state(&ws.shell, &now.theme, &sh)
+                });
                 (now, el)
             });
             if let Ok((now, el)) = built {
@@ -183,6 +211,7 @@ impl CachedPanes {
                 ws,
                 drawn: Drawn::Nothing,
                 due: false,
+                vis_sub: None,
             })
         };
         let panes = Self {
@@ -512,7 +541,16 @@ pub(crate) fn notify_status_bar_if_changed(
     }
 }
 
-fn snapshot_status_bar(shell: &ShellState, theme: Theme, window: &Window) -> StatusBarDrawn {
+fn status_bar_anim_paused(ws: &Ws, window: &Window, cx: &gpui::App) -> bool {
+    !window.is_visible() || ws.image_lightbox.is_open() || cx.reduce_motion()
+}
+
+fn snapshot_status_bar(
+    shell: &ShellState,
+    theme: Theme,
+    (anim_paused, anim_fps_bits): (bool, u32),
+    window: &Window,
+) -> StatusBarDrawn {
     StatusBarDrawn {
         model: visible_status_bar(&shell.status_bar, &shell.hidden_items),
         hidden: shell.hidden_items.clone(),
@@ -523,12 +561,16 @@ fn snapshot_status_bar(shell: &ShellState, theme: Theme, window: &Window) -> Sta
         scale: cache_key(),
         viewport_w: design(window.viewport_size().width).to_bits(),
         rail_w: shell.docked_rail_width().to_bits(),
+        anim_paused,
+        anim_fps_bits,
     }
 }
 
 /// The bottom status-bar chip band, kept cached whenever none of its inputs changed.
 pub(crate) fn status_bar(ws: &Ws, window: &Window, cx: &mut Context<Ws>) -> AnyElement {
-    let now = snapshot_status_bar(&ws.shell, ws.theme, window);
+    let paused = status_bar_anim_paused(ws, window, cx);
+    let fps = wings_ui::anim::display_indicator_fps(window.refresh_interval(cx));
+    let now = snapshot_status_bar(&ws.shell, ws.theme, (paused, fps.to_bits()), window);
     let kept = {
         let pane = ws.panes.status_bar.read(cx);
         !pane.due && matches!(&pane.drawn, Drawn::StatusBar(was) if **was == now)

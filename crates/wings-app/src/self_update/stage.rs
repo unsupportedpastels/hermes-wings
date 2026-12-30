@@ -1,5 +1,6 @@
 //! Work done only after the native Update click. Never run Git in the user's checkout.
 use super::install::{Layout, private_dir};
+use super::step::{self, BuildStep, DEFAULT_STEP, StepTracker};
 use std::{
     env,
     fs::{self, File},
@@ -118,28 +119,12 @@ fn git(layout: &Layout, args: &[&str]) -> Command {
     command
 }
 
-fn notice(log: &mut File, show: &mut impl FnMut(String)) -> io::Result<()> {
-    let mut text = String::new();
-    log.take(16384).read_to_string(&mut text)?;
-    let mut latest = None;
-    for line in text.lines().filter(|l| l.starts_with("install: ")) {
-        let title = if line.ends_with("/app.log") {
-            "Building Hermes Wings"
-        } else if line.ends_with("/pages.log") {
-            "Building the settings pages"
-        } else if line.ends_with("/download.log") {
-            "Downloading the settings pages"
-        } else if line.starts_with("install: [") {
-            line.trim_start_matches("install: ")
-        } else {
-            continue;
-        };
-        latest = Some(title);
-    }
-    if let Some(title) = latest {
-        show(title.to_owned());
-    }
-    Ok(())
+fn notice(
+    log: &mut File,
+    tracker: &mut StepTracker,
+    show: &mut impl FnMut(BuildStep),
+) -> io::Result<()> {
+    step::read_new_step(log, tracker, show)
 }
 
 fn read_log_since(file: &Path, start: u64) -> String {
@@ -221,7 +206,7 @@ fn run(
     mut command: Command,
     file: &Path,
     cancel: &AtomicBool,
-    show: &mut impl FnMut(String),
+    show: &mut impl FnMut(BuildStep),
 ) -> io::Result<()> {
     if cancel.load(Ordering::Acquire) {
         return Err(Error::other(STOP));
@@ -229,11 +214,17 @@ fn run(
     let dest = File::options().append(true).open(file)?;
     let start = dest.metadata().map(|m| m.len()).unwrap_or(0);
     let mut reader = File::open(file)?;
+    let _ = reader.seek(SeekFrom::Start(start));
+    let mut tracker = StepTracker::default();
     let mut child = command.stdout(dest.try_clone()?).stderr(dest).spawn()?;
     let mut canceled = false;
     loop {
-        let _ = notice(&mut reader, show);
+        let _ = notice(&mut reader, &mut tracker, show);
         if let Some(status) = child.try_wait()? {
+            let _ = notice(&mut reader, &mut tracker, show);
+            if let Some(step) = tracker.flush() {
+                show(step);
+            }
             if canceled || cancel.load(Ordering::Acquire) {
                 return Err(Error::other(STOP));
             }
@@ -343,7 +334,7 @@ pub(super) fn prepare(
     base: Option<&str>,
     target: &str,
     cancel: &AtomicBool,
-    mut show: impl FnMut(String),
+    mut show: impl FnMut(BuildStep),
     origin: &str,
 ) -> io::Result<String> {
     if (!cfg!(test) && origin != ORIGIN) || !object_id(target) {
@@ -354,7 +345,7 @@ pub(super) fn prepare(
     layout.check_destination()?;
     let log = layout.log();
     writeln!(File::create(&log)?, "Hermes Wings update to {target}")?;
-    show("Checking Git and the installation folder".into());
+    show(BuildStep::plain("Checking Git and the installation folder"));
     private_dir(&layout.root.join("home"))?;
     let src = layout.root.join("source");
     let cache = layout.root.join("build");
@@ -376,7 +367,7 @@ pub(super) fn prepare(
             "Install Git with your package manager, for example: sudo apt install git"
         }));
     }
-    show("Downloading Hermes Wings".into());
+    show(BuildStep::plain("Downloading Hermes Wings"));
     run(
         git(&["init", "--quiet", "--template="]),
         &log,
@@ -399,7 +390,7 @@ pub(super) fn prepare(
     if !head.status.success() || String::from_utf8_lossy(&head.stdout).trim() != target {
         return Err(Error::other(AGAIN));
     }
-    show("Verifying the update history".into());
+    show(BuildStep::plain("Verifying the update history"));
     let is_ancestor = |id: &str| {
         object_id(id)
             && git(&["merge-base", "--is-ancestor", id, target])
@@ -443,16 +434,18 @@ pub(super) fn prepare(
         fs::rename(cache, src.join("target"))?;
     }
     remove(&layout.destination())?;
-    show("Checking tools and free disk space".into());
+    show(BuildStep::plain("Checking tools and free disk space"));
     let dry_start = fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
     run(installer(layout, target, true), &log, cancel, &mut show)?;
     if log_requests_clear(&log, dry_start) {
-        show("Clearing the cached build folder to free disk space".into());
+        show(BuildStep::plain(
+            "Clearing the cached build folder to free disk space",
+        ));
         remove(&src.join("target"))?;
     }
-    show("Preparing the settings pages".into());
+    show(BuildStep::plain(DEFAULT_STEP));
     run(installer(layout, target, false), &log, cancel, &mut show)?;
-    show("Verifying the new app".into());
+    show(BuildStep::plain("Checking the new version"));
     let seal = bundle_digest(&layout.staged())?;
     let mut budget = 8_u64 << 30;
     let target_dir = src.join("target");
@@ -477,10 +470,14 @@ fn notice_coalesces_a_burst_to_the_latest_step() {
     }
     drop(writer);
     let mut reader = File::open(&path).unwrap();
+    let mut tracker = StepTracker::default();
     let mut seen = Vec::new();
-    notice(&mut reader, &mut |step| seen.push(step)).unwrap();
+    notice(&mut reader, &mut tracker, &mut |step| {
+        seen.push(step.plain_text())
+    })
+    .unwrap();
     let _ = fs::remove_file(&path);
-    assert_eq!(seen, vec!["[50/50] working"]);
+    assert_eq!(seen, vec!["Building the update · Step 50 of 50"]);
 }
 
 #[cfg(test)]
@@ -562,4 +559,101 @@ fn disk_space_failure_returns_one_sentence_with_free_needed_and_where() {
     assert!(fractional.contains("6 "), "{fractional}");
     assert!(fractional.contains("C:\\upd"), "{fractional}");
     assert!(!fractional.contains("cached for reuse"), "{fractional}");
+}
+
+#[cfg(test)]
+#[test]
+fn notice_reads_plain_steps_from_macos_windows_and_linux_lines() {
+    crate::install_test_guards();
+    let trace = |lines: &[&str]| {
+        let mut tracker = StepTracker::default();
+        let mut seen = Vec::new();
+        for line in lines {
+            if let Some(step) = tracker.push_bytes(line.as_bytes()) {
+                seen.push(step.plain_text());
+            }
+        }
+        seen
+    };
+    // Exact line shapes from tools/install.sh (macOS).
+    let mac = trace(&[
+        "install: macOS 15.0, darwin-arm64, Rust 1.85.0: everything needed is there.\n",
+        "install: [1/5] downloading hermes-agent at 584faaea58 (one commit, no sign-in)\n",
+        "install: output: /tmp/upd/source/target/install/download.log\n",
+        "install: [2/5] downloading Node.js 22.14.0 and pnpm 10.6.0 into the build folder\n",
+        "install: [3/5] building the pages (several minutes)\n",
+        "install: output: /tmp/upd/source/target/install/pages.log\n",
+        "install: [4/5] building the app (several minutes)\n",
+        "install: output: /tmp/upd/source/target/install/app.log\n",
+        "install: [5/5] installing to /tmp/upd/staged/Hermes Wings.app\n",
+        "install: Staged: /tmp/upd/staged/Hermes Wings.app\n",
+    ]);
+    assert_eq!(
+        mac,
+        vec![
+            "Downloading · Step 1 of 5",
+            "Downloading build tools · Step 2 of 5",
+            "Building the pages · Step 3 of 5",
+            "Building the app · Step 4 of 5",
+            "Checking the new version · Step 5 of 5",
+        ]
+    );
+    // Exact line shapes from tools/install.ps1 (Windows, CRLF + backslashes).
+    let win = trace(&[
+        "install: [1/5] pages: already built for hermes-agent 584faaea58\r\n",
+        "install: [3/5] building the pages (several minutes)\r\n",
+        "install: output: C:\\upd\\source\\target\\install\\patch.log\r\n",
+        "install: output: C:\\upd\\source\\target\\install\\pages.log\r\n",
+        "install: [4/5] building the app (several minutes)\r\n",
+        "install: output: C:\\upd\\source\\target\\install\\app.log\r\n",
+        "install: [5/5] installing to C:\\upd\\staged\\Hermes Wings\r\n",
+        "install: Staged: C:\\upd\\staged\\Hermes Wings\r\n",
+    ]);
+    assert_eq!(
+        win,
+        vec![
+            "Pages already built · Step 1 of 5",
+            "Building the pages · Step 3 of 5",
+            "Building the app · Step 4 of 5",
+            "Checking the new version · Step 5 of 5",
+        ]
+    );
+    // Exact line shapes from tools/install-linux.sh (no [N/5] steps emitted).
+    let linux = trace(&[
+        "install: Build folder: /tmp/upd/source/target/install-linux\n",
+        "install: Dry run: nothing changed.\n",
+        "install: Output: /tmp/upd/source/target/install-linux/download.log\n",
+        "install: Output: /tmp/upd/source/target/install-linux/pages.log\n",
+        "install: Output: /tmp/upd/source/target/install-linux/app.log\n",
+        "install: Staged: /tmp/upd/staged\n",
+    ]);
+    assert_eq!(
+        linux,
+        vec![
+            "Downloading",
+            "Building the pages",
+            "Building the app",
+            "Checking the new version",
+        ]
+    );
+    // Unknown output and invalid step markers stay at the plain fallback without Step N of M.
+    assert!(
+        trace(&[
+            "Compiling foo v0.1.0\n",
+            "install: [0/5] bad\n",
+            "install: [6/5] bad\n",
+            "install: [a/b] bad\n",
+            "install: outpütä: /tmp/app.log\n",
+            "install: DISK_SPACE free_kb=1 reusable_kb=0 needed_kb=2 path=/tmp\n",
+        ])
+        .is_empty()
+    );
+    assert_eq!(BuildStep::default().display_label(), "Building the update");
+    // A line split across two reads still parses cleanly.
+    let mut split = StepTracker::default();
+    assert_eq!(split.push_bytes(b"install: [4/5] build"), None);
+    let done = split
+        .push_bytes(b"ing the app (several minutes)\n")
+        .expect("complete line");
+    assert_eq!(done.plain_text(), "Building the app · Step 4 of 5");
 }
