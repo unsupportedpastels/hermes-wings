@@ -686,3 +686,74 @@ fn declined_close_leaves_window_and_saved_tabs_intact(cx: &mut TestAppContext) {
     assert_eq!(on_disk[0].tabs.len(), 2);
     clear_globals(cx);
 }
+
+/// Update restart checkpoint writes every tab of every window once, synchronously,
+/// including after a transient gateway disconnect, without duplicating on quit flush,
+/// and without overwriting saved tabs after an explicit disconnect.
+#[gpui::test]
+fn update_checkpoint_writes_every_window_tab_once_including_when_disconnected(
+    cx: &mut TestAppContext,
+) {
+    let rig = launch(
+        cx,
+        "upd-ckpt-disc",
+        vec![saved(&["a", "b"], 0, &[0]), saved(&["c"], 0, &[])],
+        true,
+    );
+    let second = others(cx, rig.main)[0];
+    let path = rig.dir.join("wings-tabs.json");
+    cx.update(flush);
+
+    // Add a new tab without flushing yet (only debounced in memory).
+    cx.update_global::<Pcg, _>(|g, _| g.0.open_session("d"));
+    sync(cx, rig.main);
+    sync(cx, second);
+    let before: Vec<Vec<String>> = read_gateway(&path, GATEWAY)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|w| w.tabs.into_iter().map(|t| t.chat).collect())
+        .collect();
+    assert_eq!(before, vec![vec!["a", "b"], vec!["c"]]);
+
+    // Transient gateway disconnect before clicking Restart to update.
+    cx.update_global::<Pcg, _>(|g, _| g.0.event(Event::Disconnected("drop".into())));
+    sync(cx, rig.main);
+    sync(cx, second);
+
+    cx.update(|cx| crate::self_update::checkpoint_for_test(cx).unwrap());
+    let after: Vec<Vec<String>> = read_gateway(&path, GATEWAY)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|w| w.tabs.into_iter().map(|t| t.chat).collect())
+        .collect();
+    let expected = vec![vec!["a", "b", "d"], vec!["c"]];
+    assert_eq!(
+        after, expected,
+        "checkpoint must flush every tab of every window immediately even when disconnected"
+    );
+
+    // Subsequent quit flush must be a no-op (written once, no duplicate).
+    assert!(cx.update(to_write).is_none(), "quit flush would rewrite");
+    cx.update(flush);
+
+    // Explicit disconnect (resume_last_session = None) + checkpoint + quit_app must not wipe saved tabs.
+    rig.main.update(cx, |ws, _, cx| ws.disconnect(cx)).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        cx.on_app_quit(|cx| {
+            flush(cx);
+            async {}
+        })
+        .detach();
+        crate::self_update::checkpoint_for_test(cx).unwrap();
+        crate::bootstrap::quit_app(cx);
+    });
+    cx.run_until_parked();
+    let kept: Vec<Vec<String>> = read_gateway(&path, GATEWAY)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|w| w.tabs.into_iter().map(|t| t.chat).collect())
+        .collect();
+    assert_eq!(kept, expected);
+    clear_globals(cx);
+}

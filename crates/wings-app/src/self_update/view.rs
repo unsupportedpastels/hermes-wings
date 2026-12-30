@@ -483,10 +483,15 @@ fn checkpoint(cx: &mut App) -> Result<(), String> {
                 .map_err(|_| "Could not save every window. Try again.")?;
         }
     }
+    crate::window_tabs::flush(cx);
     if !crate::unsent_glue::save_for_restart(cx) {
         return Err("Could not save your messages. Check free space and folder permissions, then try again.".into());
     }
     Ok(())
+}
+#[cfg(test)]
+pub(crate) fn checkpoint_for_test(cx: &mut App) -> Result<(), String> {
+    checkpoint(cx)
 }
 #[cfg(test)]
 pub(crate) fn try_test_restart(cx: &mut App) {
