@@ -25,6 +25,16 @@ fn peer_turns() -> Vec<Value> {
     chat
 }
 
+/// A chat on a machine with two agents.
+fn two_agents(cx: &mut TestAppContext) -> Rig {
+    let agent = |name: &str, first: bool| {
+        json!({"name":name,"is_default":first,"last_session":null,
+            "canonical_session":null,"worker_session":null})
+    };
+    let agents = json!({"profiles":[agent(PROFILE, true), agent("second-agent", false)]});
+    Rig::with_agents(cx, turns(16, 6), 20, Some(agents))
+}
+
 impl Rig {
     /// Opens a second chat with the same row ids in a new tab, in front.
     fn open_peer(&mut self, peer: Peer) {
@@ -167,7 +177,7 @@ impl Rig {
 #[gpui::test]
 fn first_click_after_switching_reaches_the_chat_in_front(cx: &mut TestAppContext) {
     for peer in [Peer::Chat, Peer::Agent, Peer::Machine] {
-        let mut rig = Rig::new(cx, turns(16, 6));
+        let mut rig = two_agents(cx);
         rig.idle(20);
         rig.open_peer(peer);
         rig.click_of("peer ", 5);
@@ -183,7 +193,7 @@ fn first_click_after_switching_reaches_the_chat_in_front(cx: &mut TestAppContext
 #[gpui::test]
 fn a_window_whose_agent_is_parked_reads_from_its_own_machine(cx: &mut TestAppContext) {
     for peer in [Peer::Agent, Peer::Machine] {
-        let mut rig = Rig::new(cx, turns(16, 6));
+        let mut rig = two_agents(cx);
         rig.open_peer(peer);
         rig.client(|c| c.select(0));
         rig.show();
@@ -202,7 +212,7 @@ fn a_window_whose_agent_is_parked_reads_from_its_own_machine(cx: &mut TestAppCon
 #[gpui::test]
 fn switching_away_during_the_read_leaves_the_other_chat_alone(cx: &mut TestAppContext) {
     for peer in [Peer::Chat, Peer::Agent, Peer::Machine] {
-        let mut rig = Rig::new(cx, turns(16, 6));
+        let mut rig = two_agents(cx);
         rig.open_peer(peer);
         rig.script(|s| s.slow = Duration::from_millis(80));
         rig.click(5, 16);

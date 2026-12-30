@@ -62,6 +62,17 @@ pub(super) fn open_live_with_tail(
     total: u64,
     win_size: (f32, f32),
 ) -> (TcpListener, Win, VisualTestContext, Commands) {
+    open_live_with_agents(cx, tail, total, win_size, None)
+}
+
+/// `agents` answers the agent list the client asks for when it connects.
+pub(super) fn open_live_with_agents(
+    cx: &mut TestAppContext,
+    tail: Vec<Value>,
+    total: u64,
+    win_size: (f32, f32),
+    agents: Option<Value>,
+) -> (TcpListener, Win, VisualTestContext, Commands) {
     install_test_guards();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -83,20 +94,14 @@ pub(super) fn open_live_with_tail(
     c.event(Event::Connected);
     c.list_settled = true;
     c.resume_last_session = Some(false);
-    for (id, method, _) in drain_rpcs(&mut rx) {
-        if method == "profiles.list" {
-            let agent = |name: &str, first: bool| {
-                json!({"name":name,"is_default":first,"last_session":null,
-                    "canonical_session":null,"worker_session":null})
-            };
-            let agents = json!({"profiles":[agent(PROFILE, true), agent("second-agent", false)]});
-            c.event(Event::Result {
-                id,
-                result: Ok(agents),
-            });
-        }
+    let asked = drain_rpcs(&mut rx);
+    if let Some(agents) = agents {
+        let list = asked.iter().find(|r| r.1 == "profiles.list");
+        let id = list.expect("agent list").0;
+        let result = Ok(agents);
+        c.event(Event::Result { id, result });
+        drain_rpcs(&mut rx);
     }
-    drain_rpcs(&mut rx);
     c.open_session_in_place(SID);
     let (id, _, _) = drain_rpcs(&mut rx)
         .into_iter()

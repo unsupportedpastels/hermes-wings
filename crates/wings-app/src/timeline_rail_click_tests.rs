@@ -1,5 +1,5 @@
 //! Real pointer presses on the timeline rail: where does the reader end up?
-use super::sticky_jump::{frames, open_live_with_tail};
+use super::sticky_jump::{frames, open_live_with_agents};
 use super::*;
 use crate::live_client::{live_pump, stream_gate::Batch};
 use gpui::{MouseButton, Pixels, Point};
@@ -177,9 +177,18 @@ impl Rig {
     }
 
     fn new_idle(cx: &mut TestAppContext, chat: Vec<Value>, idle: usize) -> Self {
+        Self::with_agents(cx, chat, idle, None)
+    }
+
+    fn with_agents(
+        cx: &mut TestAppContext,
+        chat: Vec<Value>,
+        idle: usize,
+        agents: Option<Value>,
+    ) -> Self {
         let tail = chat[chat.len() - TAIL..].to_vec();
         let (listener, win, v, rx) =
-            open_live_with_tail(cx, tail, chat.len() as u64, (1280., 720.));
+            open_live_with_agents(cx, tail, chat.len() as u64, (1280., 720.), agents);
         let answers = Answers::default();
         serve(listener, chat, answers.clone());
         let mut rig = Self {
