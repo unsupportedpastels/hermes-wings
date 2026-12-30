@@ -81,6 +81,12 @@ pub(super) fn jump(ws: &mut WingsWorkspace, index: usize) {
     let Some(msg) = tr.messages.get(index) else {
         return;
     };
+    let was_pending = ws
+        .transcript_follow
+        .quote
+        .pending
+        .as_ref()
+        .is_some_and(|p| p.target.index == index && p.id == msg.id);
     ws.transcript_follow.quote.cancel();
     if !ws.shell.active_nav.is_native() || ws.show_connect() || msg.id.is_empty() {
         return;
@@ -121,7 +127,9 @@ pub(super) fn jump(ws: &mut WingsWorkspace, index: usize) {
         return;
     }
     ws.workspace.composer.scrolled_up = true;
-    if moved.is_none() || !mounted {
+    // Re-check once after layout whenever the jump moved (or replaces an unsettled jump to the
+    // same row): even a mounted row can shift `max_offset` when the jump changes viewport height.
+    if moved != Some(false) || !mounted || was_pending {
         ws.transcript_follow.quote.pending = Some(Box::new(Pending {
             generation: ws.live.connection_generation,
             session,

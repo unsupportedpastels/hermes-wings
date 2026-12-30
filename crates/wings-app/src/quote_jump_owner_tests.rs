@@ -258,3 +258,39 @@ fn hidden_transcript_cannot_replay_a_quote_when_reopened(cx: &mut TestAppContext
     );
     assert!(drain_rpcs(&mut rx).is_empty() && l.accept().is_err());
 }
+
+#[gpui::test]
+fn two_agents_quote_jump_to_last_message_reaches_bottom(cx: &mut TestAppContext) {
+    let agent = |name: &str, first: bool| {
+        json!({"name": name, "is_default": first, "last_session": null,
+            "canonical_session": null, "worker_session": null})
+    };
+    let agents = json!({"profiles": [agent(PROFILE, true), agent("second-agent", false)]});
+    let mut tail = uq_rows(170, 30);
+    tail[28]["display_metadata"] =
+        json!({"reply_to": {"author": "assistant", "row_id": 131, "excerpt": uq(131)}});
+    let (l, w, mut v, mut rx) = open_live_with_agents(cx, tail, 100, (1140., 590.), Some(agents));
+    click_quote_header_and_load_whole(&l, w, &mut v, &uq_rows(100, 70));
+    return_via_latest(&l, w, &mut v, &mut rx, &uq(199));
+    for idx in [TARGET, 0, 99] {
+        w.update(&mut v, |ws, win, cx| {
+            let id = ws.workspace.transcript.messages[idx].id.clone();
+            ws.handle_transcript_action_in(Action::JumpToReply(id.clone()), win, cx);
+            let first = ws.transcript_scroll.offset().y;
+            ws.handle_transcript_action_in(Action::JumpToReply(id), win, cx);
+            assert_eq!(first, ws.transcript_scroll.offset().y);
+        })
+        .unwrap();
+        frames(&mut v, 4);
+    }
+    w.read_with(&v, |ws, _| {
+        let actual = ws.transcript_scroll.offset().y;
+        let expected = -ws.transcript_scroll.max_offset().y;
+        assert!(
+            (actual - expected).abs() <= px(1.),
+            "index 99 (two agents): {actual:?} vs {expected:?}"
+        );
+    })
+    .unwrap();
+    assert!(drain_rpcs(&mut rx).is_empty() && l.accept().is_err());
+}
