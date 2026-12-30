@@ -76,6 +76,7 @@ impl WingsWorkspace {
         if let ShellAction::PointAtNav(page) = action {
             return crate::secondary::ahead::point_at(self, page, w, cx);
         }
+        crate::resume_last::on_shell_action(&action, cx);
         let side = match action {
             ShellAction::ToggleSidebar => Some(Side::Left),
             ShellAction::ToggleOverview => Some(Side::Right),
@@ -404,6 +405,7 @@ impl WingsWorkspace {
         {
             return;
         }
+        crate::resume_last::on_sidebar_action(&action, cx);
         let prev_edit = self.active_edit_scope();
         let chat = crate::teammate_waits_glue::agent_open::before_sidebar_action(self, &action, cx);
         self.run_sidebar_action(action, w, cx);

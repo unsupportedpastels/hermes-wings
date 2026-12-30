@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use gpui::{App, BorrowAppContext, Context, EntityId, Global, Window, WindowId};
 use wings_protocol::core::{Client, Phase};
+use wings_shell::model::ShellAction;
+use wings_sidebar::model::SidebarAction;
 
 use crate::globals::ProtocolClientGlobal;
 use crate::live_client::helpers::{focus_view_guard, restore_view_guard};
@@ -20,6 +22,14 @@ use crate::workspace::WingsWorkspace;
 use crate::workspace::draft_store::displayed_view_id;
 
 type Ws = WingsWorkspace;
+
+/// A chat opened automatically by [`on_sync`] while launch restore is still pending.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AutoOpened {
+    pub(crate) agent: String,
+    pub(crate) chat: String,
+    pub(crate) view: Option<u64>,
+}
 
 #[derive(Default)]
 struct LastChats {
@@ -31,6 +41,10 @@ struct LastChats {
     settled: bool,
     /// Opened before the gateway answered; `None` inside when nothing was to be opened.
     early: Option<Option<String>>,
+    /// Kept past `settled` so a late roster still distinguishes an automatic open from user work.
+    auto_opened: Option<AutoOpened>,
+    /// Flipped once the person selects a chat, tab, nav target or presses a non-modifier key.
+    user_acted: bool,
     saved: HashMap<String, String>,
     wanted: HashMap<String, bool>,
     /// The last chat is about to be opened.
@@ -105,13 +119,54 @@ fn judge(client: &Client, opened: &str) -> Early {
     }
 }
 
-fn open_after_sync(id: String, window: &mut Window, cx: &mut Context<Ws>) {
+fn is_blank(client: &Client) -> bool {
+    client.tabs.len() == 1
+        && client.chat.id.is_empty()
+        && client.chat.stored.is_empty()
+        && !client.has_draft()
+        && client.bot_pending().is_none()
+}
+
+fn open_after_sync(profile: String, id: String, window: &mut Window, cx: &mut Context<Ws>) {
     // This runs inside a sync, so the chat opens right after it.
-    cx.global_mut::<LastChats>().opening = true;
+    let last = cx.global_mut::<LastChats>();
+    if last.user_acted {
+        return;
+    }
+    last.opening = true;
+    last.auto_opened = Some(AutoOpened {
+        agent: profile.clone(),
+        chat: id.clone(),
+        view: None,
+    });
     cx.defer_in(window, move |ws, window, cx| {
-        cx.global_mut::<LastChats>().opening = false;
-        cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.open_session_in_place(&id));
-        ws.sync_live_after(window, cx);
+        let acted = {
+            let last = cx.global_mut::<LastChats>();
+            last.opening = false;
+            last.user_acted || last.auto_opened.is_none()
+        };
+        if acted {
+            cx.global_mut::<LastChats>().auto_opened = None;
+            return;
+        }
+        let view = cx.update_global::<ProtocolClientGlobal, _>(|g, _| {
+            if !is_blank(&g.0) || g.0.profile() != profile {
+                return None;
+            }
+            g.0.open_session_in_place(&id);
+            g.0.tabs
+                .get(g.0.selected)
+                .filter(|t| t.profile == profile && t.owns_session(&id))
+                .map(|t| t.view_id)
+        });
+        cx.global_mut::<LastChats>().auto_opened = view.map(|view| AutoOpened {
+            agent: profile,
+            chat: id,
+            view: Some(view),
+        });
+        if view.is_some() {
+            ws.sync_live_after(window, cx);
+        }
     });
 }
 
@@ -136,15 +191,80 @@ pub(crate) fn early_chat(cx: &App) -> Option<String> {
     last.early.clone().flatten()
 }
 
+/// Consumes the chat opened automatically on launch if the user has not chosen something else.
+pub(crate) fn take_auto_opened(cx: &mut App) -> Option<AutoOpened> {
+    if !cx.has_global::<LastChats>() {
+        return None;
+    }
+    let last = cx.global_mut::<LastChats>();
+    let opened = last.auto_opened.take()?;
+    (!last.user_acted).then_some(opened)
+}
+
+/// Cancels any pending automatic front-tab replacement once the person acts.
+pub(crate) fn note_user_action(cx: &mut App) {
+    let last = cx.default_global::<LastChats>();
+    last.user_acted = true;
+    last.auto_opened = None;
+}
+
+pub(crate) fn on_sidebar_action(action: &SidebarAction, cx: &mut App) {
+    use SidebarAction as Sa;
+    if matches!(
+        action,
+        Sa::SelectSession(_)
+            | Sa::OpenSessionInNewTab(_)
+            | Sa::SelectAgent(_)
+            | Sa::SelectAgentInNewTab(_)
+            | Sa::NewChat
+            | Sa::NewChatForAgent(_)
+            | Sa::NewChatTabForAgent(_)
+            | Sa::NewAgent
+            | Sa::Project(_)
+    ) {
+        note_user_action(cx);
+    }
+}
+
+pub(crate) fn on_shell_action(action: &ShellAction, cx: &mut App) {
+    use ShellAction as Sa;
+    if matches!(
+        action,
+        Sa::SelectTab(_)
+            | Sa::NewTab
+            | Sa::CloseTab(_)
+            | Sa::CloseOtherTabs(_)
+            | Sa::CloseTabsToRight(_)
+            | Sa::ReopenClosedTab
+            | Sa::SelectNav(_)
+    ) {
+        note_user_action(cx);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn reset_for_test(cx: &mut App) {
+    cx.set_global(LastChats::default());
+}
+
 /// Restores once after launch, then remembers the chat on screen.
 pub(crate) fn on_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
+    on_sync_at(ws, None, window, cx);
+}
+
+pub(crate) fn on_sync_at(
+    ws: &mut Ws,
+    path: Option<&Path>,
+    window: &mut Window,
+    cx: &mut Context<Ws>,
+) {
     if ws.options.state_preset.is_none() && ws.is_live_mode() {
         if crate::window_tabs::after_sync(ws, window, cx) {
             // The saved tabs bring the last chat with them.
             cx.default_global::<LastChats>().settled = true;
             return;
         }
-        sync_at(None, window, cx);
+        sync_at(path, window, cx);
     }
 }
 
@@ -272,7 +392,9 @@ fn sync_at(path: Option<&Path>, window: &mut Window, cx: &mut Context<Ws>) {
             Early::Wait => return,
             Early::Keep => cx.global_mut::<LastChats>().settled = true,
             Early::Close => {
-                cx.global_mut::<LastChats>().settled = true;
+                let last = cx.global_mut::<LastChats>();
+                last.settled = true;
+                last.auto_opened = None;
                 cx.defer_in(window, |ws, window, cx| {
                     cx.update_global::<ProtocolClientGlobal, _>(|g, _| g.0.drop_early_chat());
                     ws.sync_live_after(window, cx);
@@ -283,16 +405,18 @@ fn sync_at(path: Option<&Path>, window: &mut Window, cx: &mut Context<Ws>) {
     } else if pending && first {
         // With several windows open the user has moved past the launch.
         let alone = alone(cx);
-        let saved = || last_chat::load(path, &agent).filter(|_| alone);
+        let acted = cx.global::<LastChats>().user_acted;
+        let profile = cx.global::<ProtocolClientGlobal>().0.profile().to_owned();
+        let saved = || last_chat::load(path, &agent).filter(|_| alone && !acted);
         let next = restore(&cx.global::<ProtocolClientGlobal>().0, saved);
         if next == Restore::Wait {
             let dialing = cx.global::<ProtocolClientGlobal>().0.phase == Phase::Connecting;
-            if dialing && early.is_none() {
+            if dialing && early.is_none() && !acted {
                 let known = last_chat::load_wanted(path, &agent) != Some(false) && alone;
                 let id = last_chat::load(path, &agent).filter(|_| known);
                 cx.global_mut::<LastChats>().early = Some(id.clone());
                 if let Some(id) = id {
-                    open_after_sync(id, window, cx);
+                    open_after_sync(profile, id, window, cx);
                 }
             }
             return;
@@ -300,7 +424,7 @@ fn sync_at(path: Option<&Path>, window: &mut Window, cx: &mut Context<Ws>) {
         cx.global_mut::<LastChats>().settled = true;
         if let Restore::Open(id) = next {
             cx.global_mut::<LastChats>().saved.insert(agent, id.clone());
-            open_after_sync(id, window, cx);
+            open_after_sync(profile, id, window, cx);
             return;
         }
     }

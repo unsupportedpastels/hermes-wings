@@ -4,9 +4,23 @@ use super::*;
 
 /// Opens saved tabs behind the open ones, and shows the front one when `show` is set, the user
 /// has not started anything and wants the last chat back. Returns the pin and layout bindings.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn restore(
     saved: &SavedWindow,
     early: Option<&str>,
+    show: bool,
+    cx: &mut App,
+) -> splits::Restored {
+    restore_with(saved, early, None, None, show, cx)
+}
+
+/// Like [`restore`], also recognizing a chat that `resume_last` opened automatically so a
+/// different agent's saved front tab still returns unless the person acted meanwhile.
+pub(super) fn restore_with(
+    saved: &SavedWindow,
+    early: Option<&str>,
+    auto: Option<&crate::resume_last::AutoOpened>,
+    stray: Option<u64>,
     show: bool,
     cx: &mut App,
 ) -> splits::Restored {
@@ -16,8 +30,18 @@ pub(super) fn restore(
             client.settle_early_chat(id);
         }
         let first = client.tabs.get(client.selected).map(|t| t.view_id);
-        let untouched = client.chat.id.is_empty() && client.chat.stored.is_empty();
-        let untouched = untouched && !client.has_draft() && client.tabs.len() == 1;
+        let single_quiet = client.tabs.len() == 1 && !client.has_draft() && !client.chat.busy;
+        let blank = single_quiet && client.chat.id.is_empty() && client.chat.stored.is_empty();
+        let from_resume = single_quiet
+            && auto.is_some_and(|a| {
+                client.profile() == a.agent
+                    && client
+                        .tabs
+                        .get(client.selected)
+                        .is_some_and(|t| t.owns_session(&a.chat))
+                    && a.view.is_none_or(|v| first == Some(v))
+            });
+        let untouched = blank || from_resume;
         let mut views = client.restore_tabs(&saved.tabs);
         // The last chat may be open already: it goes back to its place among the others.
         let known = client.tabs.get(client.selected).and_then(|t| {
@@ -30,19 +54,22 @@ pub(super) fn restore(
             client.reorder_tabs(&[first], next);
         }
         if untouched && views.iter().any(Option::is_some) {
-            // The empty chat goes when the front tab is shown, and to the end when it is not.
+            // The empty (or unsaved speculative) chat goes when the front tab is shown; an empty
+            // chat goes to the end when it is not.
             let front = saved.front.and_then(|at| views.get(at).copied().flatten());
             let front = front.or_else(|| views.iter().copied().flatten().next());
             if show && client.resume_last_session == Some(true) {
                 if let Some(at) = front.and_then(|v| client.index_of(v)) {
                     client.select(at);
                 }
-                if client.tabs.get(client.selected).map(|t| t.view_id) != first
+                let drop_first = blank || (from_resume && known.is_none() && stray != first);
+                if drop_first
+                    && client.tabs.get(client.selected).map(|t| t.view_id) != first
                     && let Some(at) = first.and_then(|v| client.index_of(v))
                 {
-                    client.close(at);
+                    client.close_confirmed(at);
                 }
-            } else if let Some(first) = first {
+            } else if blank && let Some(first) = first {
                 client.reorder_tabs(&[first], None);
             }
         }

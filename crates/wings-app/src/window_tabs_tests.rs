@@ -635,3 +635,7 @@ fn the_chat_opened_early_takes_its_place_among_the_tabs(cx: &mut TestAppContext)
 #[cfg(test)]
 #[path = "window_tabs_close_tests.rs"]
 mod close_tests;
+
+#[cfg(test)]
+#[path = "window_tabs_front_tests.rs"]
+mod front_tests;

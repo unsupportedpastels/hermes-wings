@@ -23,7 +23,9 @@ use crate::workspace::WingsWorkspace;
 
 #[path = "window_tabs_early.rs"]
 mod saved_early;
-use saved_early::{close_views, restore, to_write};
+#[cfg(test)]
+use saved_early::restore;
+use saved_early::{close_views, restore_with, to_write};
 #[path = "window_splits.rs"]
 pub(crate) mod splits;
 
@@ -351,7 +353,9 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
             if main.is_some() || stray.is_some() {
                 let main = main.unwrap_or_default();
                 ws.flush_live_draft_now(cx);
-                let restored = restore(&main, early.as_deref(), launch, cx);
+                let auto = crate::resume_last::take_auto_opened(cx);
+                let restored =
+                    restore_with(&main, early.as_deref(), auto.as_ref(), stray, launch, cx);
                 saved_early::set_aside(stray, &main, cx);
                 restored.apply(ws);
                 ws.sync_live_after(window, cx);

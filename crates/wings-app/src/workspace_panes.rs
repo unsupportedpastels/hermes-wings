@@ -297,6 +297,12 @@ pub(crate) fn capture_key(
         return;
     }
     let key = &event.keystroke;
+    if !matches!(
+        key.key.as_str(),
+        "shift" | "control" | "alt" | "platform" | "function" | "capslock" | "super" | "meta"
+    ) {
+        crate::resume_last::note_user_action(cx);
+    }
     if key.key == "escape"
         && !key.modifiers.modified()
         && event.is_held
