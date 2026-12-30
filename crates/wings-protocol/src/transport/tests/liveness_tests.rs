@@ -333,3 +333,61 @@ fn wake_probe_closes_at_5s_idle_and_13s_busy() {
     assert!(p.on_timer(at(8), true).unwrap().is_some());
     assert_eq!(p.on_timer(at(13), true), Err(HEARTBEAT_TIMEOUT));
 }
+
+#[test]
+fn late_model_list_does_not_delay_resume_or_keep_dead_socket() {
+    let (events, rx) = mpsc::channel();
+    let ui = Ui {
+        events,
+        slot: 0,
+        wake: std::sync::Arc::new(|| {}),
+    };
+    let start = Instant::now();
+    let at = |s: u64| start + Duration::from_secs(s);
+    let mut s = make_session(&ui);
+    s.outgoing(Command::Rpc {
+        id: 10,
+        method: "model.options".into(),
+        params: json!({"explicit_only": true}),
+    })
+    .unwrap();
+    // At 31 s the model list is reported late and kept until ~121 s.
+    assert!(s.expire_pending(at(31)));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Event::Result { id: 10, result: Err(ref m) }) if m == RPC_TIMED_OUT
+    ));
+    let late_deadline = s.pending[&10].deadline;
+    assert!(s.pending[&10].late);
+    assert!(!s.pending.values().any(|p| !p.late));
+    assert!(!s.is_working());
+
+    // A slow desktop resume is not deferred behind the late model list and keeps its 25 s deadline.
+    let resume_cmd = Command::Rpc {
+        id: 11,
+        method: "session.resume".into(),
+        params: json!({"session_id": "s1", "source": "desktop", "omit_messages": true}),
+    };
+    let passed = s.put_off(resume_cmd).expect("resume leaves at once");
+    assert!(s.outgoing(passed).is_some());
+    assert!(s.pending.values().any(|p| !p.late));
+    let resume_deadline = s.pending[&11].deadline;
+    assert!(resume_deadline < late_deadline);
+    assert_eq!(s.next_deadline, Some(resume_deadline));
+
+    // Resume expires on time while the late model list stays registered.
+    assert!(s.expire_pending(resume_deadline));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Event::Result { id: 11, result: Err(ref m) }) if m == RPC_TIMED_OUT
+    ));
+    assert!(!s.pending.contains_key(&11) && s.pending.contains_key(&10));
+    assert_eq!(s.next_deadline, Some(late_deadline));
+    assert!(!s.pending.values().any(|p| !p.late));
+
+    // With only the late model list remaining, heartbeat still fails at 45 s of silence.
+    let mut h = Heartbeat::new(start);
+    h.tick(at(15)).unwrap();
+    h.tick(at(30)).unwrap();
+    assert_eq!(h.tick(at(45)), Err(HEARTBEAT_TIMEOUT));
+}

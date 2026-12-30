@@ -377,3 +377,106 @@ fn a_card_keeps_its_name_in_a_narrow_column(cx: &mut TestAppContext) {
     assert!(seen.iter().any(|(card, _)| *card < 400.0), "{seen:?}");
     assert!(seen.iter().all(|(_, name)| *name >= 88.0), "{seen:?}");
 }
+
+#[cfg(unix)]
+#[gpui::test]
+fn early_history_keeps_subagent_count_and_file_card_and_second_name_review(
+    cx: &mut TestAppContext,
+) {
+    let (gateway, dir, place) = (Gateway::start(), Dir::new(), Dir::new());
+    dir.write("notes.md", "# Early\n");
+    dir.commit_all();
+    dir.write("notes.md", "# Edited\n");
+    let short = place.path("SHORT~1");
+    std::os::unix::fs::symlink(&dir.0, &short).unwrap();
+    let root = dir.str();
+    let doc = dir.path("notes.md");
+    let (win, mut vcx) = open_window(cx, &gateway, &root);
+    let (tx, mut commands) = unbounded_channel();
+    let mut resume_id = 0u64;
+    act(&win, &mut vcx, |ws, _, cx| {
+        cx.update_global::<ProtocolClientGlobal, _>(|global, _| {
+            let mut client = Client::new(tx);
+            client.connect(gateway.connection());
+            client.phase = Phase::Online;
+            client.event(Event::Result {
+                id: 0,
+                result: Ok(json!({})),
+            });
+            client.open_session_in_place("s1");
+            resume_id = std::iter::from_fn(|| commands.try_recv().ok())
+                .find_map(|cmd| match cmd {
+                    Command::Rpc { id, method, .. } if method == "session.resume" => Some(id),
+                    _ => None,
+                })
+                .expect("resume");
+            // Early history painted before session.resume returns (no runtime id or cwd yet).
+            assert!(client.chat.id.is_empty() && client.chat.stored == "s1");
+            assert!(client.chat.cwd.is_none());
+            client.chat.rows = wings_protocol::core::chat::Chat::snapshot(&json!({
+                "messages": [{"role": "assistant", "content": format!("Here:\nMEDIA:{doc}")}]
+            }))
+            .rows;
+            client.chat.timeline_revision += 1;
+            let mut roster = wings_protocol::core::status_stack::ProfileRoster::default();
+            roster.entries = wings_protocol::core::subagents::parse_live_work_roster(
+                &json!({"sessions": [{"session_id": "s1", "subagents": 2}]}),
+            );
+            client.profile_rosters.insert("default".into(), roster);
+            assert_eq!(client.chat_subagents("default", "s1", "", &[]).count, 2);
+            global.0 = client;
+        });
+        ws.workspace
+            .sidebar
+            .cloud_connections
+            .insert(ws.workspace.connection_id.clone());
+        ws.project_client_now(cx);
+        assert!(!ws.workspace.transcript.can_review);
+        assert!(
+            !ws.workspace.transcript.messages.is_empty(),
+            "early history projected"
+        );
+        cx.notify();
+    });
+    settle(&win, &mut vcx);
+    // Delivered file card opens from early history before resume returns.
+    click(&mut vcx, "filecard-open");
+    settle(&win, &mut vcx);
+    assert!(has(&mut vcx, "file-preview-markdown"));
+
+    // Now session.resume arrives with the symlinked (second-name) folder.
+    let linked_doc = format!("{short}/notes.md");
+    act(&win, &mut vcx, |ws, _, cx| {
+        cx.update_global::<ProtocolClientGlobal, _>(|global, _| {
+            global.0.event(Event::Result {
+                id: resume_id,
+                result: Ok(json!({
+                    "session_id": "s1",
+                    "stored_session_id": "s1",
+                    "cwd": short,
+                    "messages": [{
+                        "role": "assistant",
+                        "content": format!("Here:\nMEDIA:{doc}"),
+                        "tool_calls": [{
+                            "id": "t1",
+                            "name": "write_file",
+                            "status": "done",
+                            "args_json": json!({"path": linked_doc}).to_string(),
+                            "result_json": json!({"bytes_written": 9, "resolved_path": linked_doc}).to_string(),
+                        }]
+                    }]
+                })),
+            });
+        });
+        ws.project_client_now(cx);
+        assert!(ws.workspace.transcript.can_review);
+        cx.notify();
+    });
+    settle(&win, &mut vcx);
+    // The already-open file preview survives resume setting cwd, and Hide still closes it.
+    assert_eq!(preview(&win, &mut vcx), format!("text:{doc}"));
+    assert!(has(&mut vcx, "file-preview-markdown"));
+    click(&mut vcx, "filecard-hide");
+    settle(&win, &mut vcx);
+    assert!(!has(&mut vcx, "file-preview-markdown"));
+}

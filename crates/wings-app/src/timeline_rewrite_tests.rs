@@ -187,3 +187,133 @@ fn a_compaction_while_the_click_is_served_is_no_dead_end(cx: &mut TestAppContext
     rig.at("compaction runs", 5);
     rig.close();
 }
+
+/// Starts a slow `session.resume` on `rig`'s active chat and returns its RPC id.
+fn begin_slow_resume(rig: &mut Rig) -> u64 {
+    drain_rpcs(&mut rig.rx);
+    rig.client(|c| {
+        c.force_reconnect();
+        c.event(Event::Connecting(String::new()));
+        c.event(Event::Notification {
+            method: "event".into(),
+            params: json!({"type": "gateway.ready", "payload": {
+                "session_authority": true, "resumed_handshake": true,
+            }}),
+        });
+        c.event(Event::Connected);
+    });
+    let mut rpcs = drain_rpcs(&mut rig.rx);
+    if let Some((since_id, _, _)) = rpcs.iter().find(|(_, m, _)| m == "session.events.since") {
+        let id = *since_id;
+        rig.client(|c| {
+            c.event(Event::Result {
+                id,
+                result: Ok(json!({"events": [], "reset": true})),
+            });
+        });
+        rpcs.extend(drain_rpcs(&mut rig.rx));
+    }
+    let resume = rpcs
+        .into_iter()
+        .find_map(|(id, m, _)| (m == "session.resume").then_some(id))
+        .expect("resume");
+    rig.idle(5);
+    resume
+}
+
+fn finish_resume(rig: &mut Rig, id: u64, message_count: usize) {
+    rig.client(|c| {
+        c.event(Event::Result {
+            id,
+            result: Ok(json!({
+                "session_id": "rt:chat-history",
+                "stored_session_id": SID,
+                "profile": PROFILE,
+                "subscription_id": "sub",
+                "replay_epoch": "ep",
+                "last_sequence": 1,
+                "execution_generation": 1,
+                "messages": [],
+                "messages_omitted": true,
+                "message_count": message_count,
+                "running": false,
+                "revision": 2,
+            })),
+        });
+    });
+    rig.idle(10);
+}
+
+#[gpui::test]
+fn slow_opening_and_reconnect_preserve_rail_place_ticks_and_patience(cx: &mut TestAppContext) {
+    // 1. Reconnect without a click keeps the reader's place and raises no toast.
+    let chat = turns(16, 6);
+    let mut rig = Rig::new(cx, chat.clone());
+    assert_eq!(rig.ticks().0 + rig.ticks().1, 16);
+    rig.click(12, 16);
+    rig.at("before reconnect", 12);
+    let y_before = rig
+        .win
+        .read_with(&rig.v, |ws, _| ws.transcript_scroll.offset().y)
+        .unwrap();
+    let resume = begin_slow_resume(&mut rig);
+    assert!(rig.client(|c| c.timeline_scope(c.view_id).is_none()));
+    finish_resume(&mut rig, resume, chat.len());
+    rig.idle(30);
+    assert_eq!(rig.toast(), None);
+    let y_after = rig
+        .win
+        .read_with(&rig.v, |ws, _| ws.transcript_scroll.offset().y)
+        .unwrap();
+    assert!((f32::from(y_before) - f32::from(y_after)).abs() <= 2.0);
+    // Loading the whole history leaves no double or missing ticks.
+    rig.whole();
+    let (prefix, loaded) = rig.ticks();
+    assert_eq!((prefix, loaded), (0, 16));
+    rig.close();
+
+    // 2. A click whose resume stalls past 15 s gets the timeout notice without delaying resume.
+    let mut rig = Rig::new(cx, turns(16, 6));
+    rig.script(|s| s.slow = Duration::from_secs(30));
+    rig.click(3, 16);
+    let _resume = begin_slow_resume(&mut rig);
+    assert!(rig.loading().is_some());
+    rig.client(|c| {
+        c.draft = "queued during tick wait".into();
+        assert!(c.queue_current_draft());
+    });
+    rig.v.executor().advance_clock(Duration::from_secs(16));
+    rig.idle(5);
+    assert_eq!(rig.toast().as_deref(), Some("Couldn't go to that message"));
+    assert_eq!(rig.loading(), None);
+    rig.close();
+
+    // 3. Equal texts + compaction during a slow opening land on the exact clicked prompt.
+    let chat = same_text(turns(24, 1), 2..12);
+    let mut rig = Rig::new(cx, chat.clone());
+    rig.script(|s| s.slow = Duration::from_millis(80));
+    rig.click(6, 24);
+    let resume = begin_slow_resume(&mut rig);
+    let mut after = compacted(chat, rows_of(5).start);
+    after.drain(rows_of(0).start..rows_of(3).start);
+    let after_len = after.len();
+    rig.script(|s| {
+        s.slow = Duration::ZERO;
+        s.rewritten = Some(after);
+    });
+    rig.client(|c| {
+        c.draft = "wait for resume".into();
+        assert!(c.queue_current_draft());
+    });
+    finish_resume(&mut rig, resume, after_len);
+    rig.idle(80);
+    assert_eq!(rig.toast(), None);
+    assert_eq!(answer_shown(&mut rig), Some("answer 6".into()));
+    let submitted: Vec<_> = drain_rpcs(&mut rig.rx)
+        .into_iter()
+        .filter(|(_, m, _)| m == "prompt.submit")
+        .collect();
+    assert_eq!(submitted.len(), 1);
+    assert_eq!(submitted[0].2["text"], "wait for resume");
+    rig.close();
+}
