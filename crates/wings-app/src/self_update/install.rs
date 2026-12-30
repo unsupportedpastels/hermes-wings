@@ -26,7 +26,7 @@ use wings_protocol::source_update::{bundle_digest, object_id};
 const BUSY: &str = "Another copy of Wings is updating. Finish that update first.";
 const MOVED: &str =
     "Cannot find the installed app. Reopen Hermes Wings from its installation folder.";
-const CHANGED: &str = "The staged app changed. Build the update again.";
+pub(super) const CHANGED: &str = "The staged app changed. Build the update again.";
 const HELPER: &str = if cfg!(windows) {
     "wings-swap.exe"
 } else {

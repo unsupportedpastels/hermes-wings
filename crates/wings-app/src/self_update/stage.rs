@@ -121,6 +121,7 @@ fn git(layout: &Layout, args: &[&str]) -> Command {
 fn notice(log: &mut File, show: &mut impl FnMut(String)) -> io::Result<()> {
     let mut text = String::new();
     log.take(16384).read_to_string(&mut text)?;
+    let mut latest = None;
     for line in text.lines().filter(|l| l.starts_with("install: ")) {
         let title = if line.ends_with("/app.log") {
             "Building Hermes Wings"
@@ -133,6 +134,9 @@ fn notice(log: &mut File, show: &mut impl FnMut(String)) -> io::Result<()> {
         } else {
             continue;
         };
+        latest = Some(title);
+    }
+    if let Some(title) = latest {
         show(title.to_owned());
     }
     Ok(())
@@ -372,4 +376,21 @@ pub(super) fn prepare(
     }
     layout.save_ready(&seal, target)?;
     Ok(seal)
+}
+
+#[cfg(test)]
+#[test]
+fn notice_coalesces_a_burst_to_the_latest_step() {
+    crate::install_test_guards();
+    let path = env::temp_dir().join(format!("notice-burst-{}.log", std::process::id()));
+    let mut writer = File::create(&path).unwrap();
+    for i in 1..=50 {
+        writeln!(writer, "install: [{i}/50] working").unwrap();
+    }
+    drop(writer);
+    let mut reader = File::open(&path).unwrap();
+    let mut seen = Vec::new();
+    notice(&mut reader, &mut |step| seen.push(step)).unwrap();
+    let _ = fs::remove_file(&path);
+    assert_eq!(seen, vec!["[50/50] working"]);
 }

@@ -45,8 +45,24 @@ struct State {
 }
 impl Global for State {}
 struct View;
+fn fail(state: &mut State, error: String) {
+    if error == super::install::CHANGED {
+        state.seal = None;
+    }
+    state.error = Some(error);
+    state.checking = false;
+    state.confirming = false;
+}
 fn send(event: Event) -> bool {
     EVENTS.get().is_some_and(|tx| tx.try_send(event).is_ok())
+}
+fn deliver_to(tx: &async_channel::Sender<Event>, event: Event) -> bool {
+    tx.send_blocking(event).is_ok()
+}
+fn deliver(event: Event) {
+    if let Some(tx) = EVENTS.get() {
+        let _ = deliver_to(tx, event);
+    }
 }
 pub(crate) fn open() -> bool {
     send(Event::Open)
@@ -155,11 +171,11 @@ fn handle(event: Event, cx: &mut App) {
             if std::thread::Builder::new()
                 .name("wings-check".into())
                 .spawn(|| {
-                    send(Event::Checked(check(false)));
+                    deliver(Event::Checked(check(false)));
                 })
                 .is_err()
             {
-                send(Event::Failed("Cannot start update check.".into()));
+                fail(state, "Cannot start update check.".into());
             }
         }
         Event::Checked(status) => {
@@ -220,14 +236,15 @@ fn handle(event: Event, cx: &mut App) {
                         stage::ORIGIN,
                     )
                 });
-                send(Event::Done(result.map_err(|e| e.to_string())));
+                deliver(Event::Done(result.map_err(|e| e.to_string())));
             };
             if std::thread::Builder::new()
                 .name("wings-stage".into())
                 .spawn(worker)
                 .is_err()
             {
-                send(Event::Done(Err("Could not start the build.".into())));
+                state.cancel = None;
+                state.error = Some("Could not start the build.".into());
             }
         }
         Event::Step(step) => state.step = step,
@@ -238,11 +255,7 @@ fn handle(event: Event, cx: &mut App) {
                 Err(error) => state.error = Some(error),
             }
         }
-        Event::Failed(error) => {
-            state.error = Some(error);
-            state.checking = false;
-            state.confirming = false;
-        }
+        Event::Failed(error) => fail(state, error),
         Event::Restart => {
             if let Some(seal) = state.seal.clone()
                 && !state.confirming
@@ -389,7 +402,8 @@ fn confirm(seal: String, cx: &mut App) {
     let lost = match losses(cx) {
         Ok(rows) => rows,
         Err(reason) => {
-            send(Event::Failed(reason));
+            fail(cx.global_mut::<State>(), reason);
+            cx.refresh_windows();
             return;
         }
     };
@@ -455,7 +469,8 @@ fn confirm(seal: String, cx: &mut App) {
             match result {
                 Ok(()) => crate::bootstrap::quit_app(cx),
                 Err(e) => {
-                    send(Event::Failed(e));
+                    fail(cx.global_mut::<State>(), e);
+                    cx.refresh_windows();
                 }
             }
         });
@@ -608,4 +623,54 @@ impl Render for View {
 }
 fn short(value: &Value) -> &str {
     value.as_str().and_then(|s| s.get(..9)).unwrap_or("—")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn failed_restart_clears_seal_only_when_staged_build_changed(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(State {
+                seal: Some("abc".into()),
+                confirming: true,
+                ..State::default()
+            });
+            handle(
+                Event::Failed("Another copy of Hermes Wings is open.".into()),
+                cx,
+            );
+            let s = cx.global::<State>();
+            assert_eq!(s.seal.as_deref(), Some("abc"));
+            assert!(!s.confirming);
+            assert!(s.error.is_some());
+
+            handle(Event::Failed(super::super::install::CHANGED.into()), cx);
+            let s = cx.global::<State>();
+            assert!(
+                s.seal.is_none(),
+                "stale seal must clear so user can rebuild"
+            );
+            assert!(s.error.is_some());
+        });
+    }
+
+    #[test]
+    fn terminal_worker_event_waits_for_full_channel_instead_of_dropping() {
+        crate::install_test_guards();
+        let (tx, rx) = async_channel::bounded(1);
+        tx.try_send(Event::Step("old".into())).unwrap();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let sender = std::thread::spawn(move || {
+            let ok = deliver_to(&tx, Event::Done(Ok("seal".into())));
+            let _ = done_tx.send(ok);
+        });
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(matches!(rx.recv_blocking(), Ok(Event::Step(_))));
+        let delivered = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        sender.join().unwrap();
+        assert!(delivered, "terminal worker event was dropped");
+        assert!(matches!(rx.try_recv(), Ok(Event::Done(Ok(ref s))) if s == "seal"));
+    }
 }
