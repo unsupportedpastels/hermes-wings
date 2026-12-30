@@ -4,6 +4,8 @@
 //! columns — no second layout model. When closed, [`State`] is `None` and attaches zero
 //! elements, subscriptions, or timers.
 
+#[cfg(test)]
+mod extra_tests;
 pub(crate) mod grid;
 mod grid_tree;
 pub(crate) mod presets;
@@ -99,6 +101,26 @@ pub(crate) struct State {
 
 pub(crate) fn is_open(ws: &Ws) -> bool {
     ws.live.layout_editor.is_some()
+}
+
+pub(crate) fn is_zone_open(ws: &Ws) -> bool {
+    ws.live
+        .layout_editor
+        .as_ref()
+        .is_some_and(|st| st.zone.is_some())
+}
+
+pub(crate) fn owns_input(ws: &Ws, handle: &gpui::FocusHandle, cx: &gpui::App) -> bool {
+    let Some(st) = ws.live.layout_editor.as_ref() else {
+        return false;
+    };
+    st.saving
+        .as_ref()
+        .is_some_and(|f| f.input.focus_handle(cx) == *handle)
+        || st
+            .zone
+            .as_ref()
+            .is_some_and(|z| z.name_input.focus_handle(cx) == *handle)
 }
 
 fn eligible(ws: &Ws) -> bool {
@@ -244,7 +266,15 @@ pub(super) fn delete_preset(ws: &mut Ws, id: &str, cx: &mut Context<Ws>) {
     }
 }
 
-pub(super) fn open_zone_editor(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
+pub(crate) fn open_zone_editor(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
+    if !is_open(ws) {
+        return;
+    }
+    crate::menu_gate::remember_dialog_opener(ws, Some(window), cx);
+    ws.workspace.composer.focused = false;
+    if let Some(pane) = ws.front_pane(cx) {
+        pane.update(cx, |chat, _| chat.workspace.composer.focused = false);
+    }
     let input = cx.new(|cx| {
         ComposerInput::new(s::ZONES_NAME_LAYOUT_PLACEHOLDER, true, cx).with_primary_selection()
     });
@@ -261,16 +291,16 @@ pub(super) fn open_zone_editor(ws: &mut Ws, window: &mut Window, cx: &mut Contex
             canvas_bounds: Rc::new(Cell::new(None)),
             name_input: input,
         });
-        let _ = window;
+        window.focus(&ws.focus, cx);
         cx.notify();
     }
 }
 
-pub(super) fn close_zone_editor(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
+pub(crate) fn close_zone_editor(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
     if let Some(st) = ws.live.layout_editor.as_mut() {
         st.zone = None;
     }
-    window.focus(&ws.focus, cx);
+    crate::menu_gate::restore_focus_if_clear(ws, window, cx);
     cx.notify();
 }
 
@@ -320,6 +350,7 @@ pub(super) fn save_and_apply_zone(ws: &mut Ws, window: &mut Window, cx: &mut Con
         }
         item
     };
+    crate::menu_gate::restore_focus_if_clear(ws, window, cx);
     apply_preset(ws, &preset, window, cx);
 }
 
@@ -496,8 +527,12 @@ pub(crate) fn handle_capture_key(
         }
         if input.focus_handle(cx).is_focused(window) {
             if plain && key == "escape" {
-                input.update(cx, |i, cx| i.set_text("", cx));
-                window.focus(&ws.focus, cx);
+                if input.read(cx).text().is_empty() {
+                    close_zone_editor(ws, window, cx);
+                } else {
+                    input.update(cx, |i, cx| i.set_text("", cx));
+                    window.focus(&ws.focus, cx);
+                }
                 cx.stop_propagation();
                 return true;
             }
@@ -511,6 +546,16 @@ pub(crate) fn handle_capture_key(
         if plain && key == "escape" {
             close_zone_editor(ws, window, cx);
             cx.stop_propagation();
+            return true;
+        }
+        let m = event.keystroke.modifiers;
+        if !m.control
+            && !m.platform
+            && !m.alt
+            && !matches!(key, "shift" | "control" | "alt" | "platform")
+        {
+            cx.stop_propagation();
+            window.prevent_default();
             return true;
         }
         return false;

@@ -94,6 +94,7 @@ pub(super) const ALL_REGISTRY_NAMES: &[&str] = &[
     "status_card.dialog",
     "live.folder_picker",
     "live.layout_editor",
+    "live.layout_zone_editor",
     "prompts.restore",
     "shell.guidance",
     "inline_preview",
@@ -640,12 +641,11 @@ pub(super) fn open_surface(rig: &mut FrRig, name: &str, origin: Origin) -> bool 
                 cx.notify();
             });
         }
-        "live.layout_editor" => {
-            rig.with(|ws, w, cx| {
-                crate::layout_editor::open(ws, w, cx);
-                cx.notify();
-            });
-        }
+        "live.layout_editor" => rig.with(crate::layout_editor::open),
+        "live.layout_zone_editor" => rig.with(|ws, w, cx| {
+            crate::layout_editor::open(ws, w, cx);
+            crate::layout_editor::open_zone_editor(ws, w, cx);
+        }),
         "prompts.restore" => {
             rig.with(|ws, w, cx| {
                 ws.handle_transcript_action_in(

@@ -34,6 +34,7 @@ pub(in super::super) fn close_surface(rig: &mut FrRig, name: &str, mode: &str) -
                 "rename_modal" => Some("portal-rename-modal-cancel"),
                 "open_failed" => Some("portal-open-failed-close"),
                 "live.layout_editor" => Some("portal-layout-editor-done"),
+                "live.layout_zone_editor" => Some("portal-zone-editor-cancel"),
                 "live.free_tier_check" => {
                     if let Some(card) = rig.vcx.debug_bounds("free-tier-check") {
                         rig.click_at(point(card.right() - px(24.0), card.top() + px(20.0)));
@@ -77,9 +78,8 @@ pub(in super::super) fn close_surface(rig: &mut FrRig, name: &str, mode: &str) -
             "live.error_report" => {
                 rig.with(|ws, _, cx| crate::error_report::close(ws, cx));
             }
-            "live.layout_editor" => {
-                rig.with(crate::layout_editor::close);
-            }
+            "live.layout_editor" => rig.with(crate::layout_editor::close),
+            "live.layout_zone_editor" => rig.with(crate::layout_editor::close_zone_editor),
             "open_failed" => {
                 rig.with(crate::open_failed::close);
             }
@@ -125,7 +125,7 @@ pub(in super::super) fn run_full_audit(cx: &mut TestAppContext, range: std::ops:
         reg, listed,
         "ALL_REGISTRY_NAMES drifted from menu_gate tables"
     );
-    assert_eq!(reg.len(), 61, "expected 58 workspace + 3 window entries");
+    assert_eq!(reg.len(), 62, "expected 59 workspace + 3 window entries");
 
     let mut fails = Vec::new();
     let mut tested = 0usize;

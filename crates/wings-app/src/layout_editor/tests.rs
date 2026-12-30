@@ -16,7 +16,10 @@ use wings_shell::frame::{DEFAULT_OVERVIEW_WIDTH, DEFAULT_SIDEBAR_WIDTH};
 use wings_shell::model::ShellAction;
 use wings_shell::tab_bar::CMD_VIEW_LAYOUT_EDITOR;
 
-fn open_live(cx: &mut TestAppContext, name: &str) -> (gpui::WindowHandle<Ws>, std::path::PathBuf) {
+pub(super) fn open_live(
+    cx: &mut TestAppContext,
+    name: &str,
+) -> (gpui::WindowHandle<Ws>, std::path::PathBuf) {
     install_test_guards();
     let dir = std::env::temp_dir().join(format!("wings-le-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

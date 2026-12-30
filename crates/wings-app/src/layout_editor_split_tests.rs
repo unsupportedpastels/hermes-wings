@@ -496,3 +496,57 @@ fn same_count_split_keeps_non_front_scroll_and_does_not_pause_visible_opening(
     });
     assert!(!parked, "visible pane b must not be paused on 2->2");
 }
+
+#[gpui::test]
+fn floating_card_and_zone_editor_typing_in_split_pane(cx: &mut TestAppContext) {
+    let mut rig = launch(
+        cx,
+        "le-split-type",
+        vec![divided(saved(&["a", "b"], 0, &[]), Edge::Right)],
+        true,
+    );
+    let win = rig.main;
+    resume(&mut rig, cx);
+    sync(cx, win);
+    let mut v = VisualTestContext::from_window(win.into(), cx);
+    draw(&mut v);
+    let chat_a = pane(&rig, "a", &v);
+    v.update(|w, cx| {
+        chat_a.update(cx, |ws, cx| {
+            ws.composer_input
+                .update(cx, |i, cx| i.set_text("draft-a", cx));
+            ws.workspace.composer.text = "draft-a".into();
+        });
+        w.focus(&chat_a.read(cx).composer_input.focus_handle(cx), cx);
+    });
+    win.update(&mut v, |ws, w, cx| crate::layout_editor::open(ws, w, cx))
+        .unwrap();
+    draw(&mut v);
+    // Floating card alone stays modeless: typing lands in split pane a.
+    v.simulate_input(" +");
+    v.run_until_parked();
+    assert_eq!(
+        pane(&rig, "a", &v).read_with(&v, |ws, cx| ws.composer_input.read(cx).text().to_owned()),
+        "draft-a +"
+    );
+    // Zone editor blocks same-frame and next-frame typing and Enter (no prompt.submit).
+    while rig.wire.try_recv().is_ok() {}
+    win.update(&mut v, |ws, w, cx| {
+        crate::layout_editor::open_zone_editor(ws, w, cx)
+    })
+    .unwrap();
+    v.simulate_input("oops");
+    v.simulate_keystrokes("enter");
+    v.run_until_parked();
+    draw(&mut v);
+    v.simulate_keystrokes("x enter");
+    v.run_until_parked();
+    assert_eq!(
+        pane(&rig, "a", &v).read_with(&v, |ws, cx| ws.composer_input.read(cx).text().to_owned()),
+        "draft-a +"
+    );
+    let submits: usize = std::iter::from_fn(|| rig.wire.try_recv().ok())
+        .filter(|c| matches!(c, Command::Rpc { method, .. } if method == "prompt.submit"))
+        .count();
+    assert_eq!(submits, 0);
+}

@@ -498,17 +498,14 @@ pub(super) fn toggle_overlay(
                 ws.live.error_report.dialog = None;
             }
         }
-        "live.folder_picker" => {
-            if on {
-                crate::folder_picker::open(ws, None, w, cx);
-            } else {
-                ws.live.folder_picker = None;
-            }
+        "live.folder_picker" if on => crate::folder_picker::open(ws, None, w, cx),
+        "live.folder_picker" => ws.live.folder_picker = None,
+        "live.layout_editor" | "live.layout_zone_editor" if !on => ws.live.layout_editor = None,
+        "live.layout_editor" => crate::layout_editor::open(ws, w, cx),
+        "live.layout_zone_editor" => {
+            crate::layout_editor::open(ws, w, cx);
+            crate::layout_editor::open_zone_editor(ws, w, cx);
         }
-        "live.layout_editor" => match on {
-            true => crate::layout_editor::open(ws, w, cx),
-            false => ws.live.layout_editor = None,
-        },
         "transcript.reaction_picker" => {
             wings_transcript::set_reaction_picker_open("msg-0-react", on, w, cx);
         }
@@ -610,6 +607,7 @@ const OVERLAY_LIST: &[&str] = &[
     "live.error_report",
     "live.folder_picker",
     "live.layout_editor",
+    "live.layout_zone_editor",
     "transcript.reaction_picker",
     "ui.field_menu",
     "device_consent",
