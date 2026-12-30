@@ -14,8 +14,34 @@ use super::grid::GridNode;
 pub(crate) const FILE_NAME: &str = "wings-layout-presets.json";
 const VERSION: u64 = 1;
 const MAX_BYTES: u64 = 1 << 18;
-const MAX_PRESETS: usize = 32;
+pub(crate) const MAX_PRESETS: usize = 32;
 const MAX_NAME_CHARS: usize = 80;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnreadableReason {
+    NewerVersion,
+    Damaged,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoadStatus {
+    Ok,
+    Missing,
+    Unreadable(UnreadableReason),
+}
+
+#[derive(Debug)]
+pub(crate) struct Loaded {
+    pub(crate) presets: Vec<LayoutPreset>,
+    pub(crate) status: LoadStatus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SaveError {
+    TooMany,
+    Unreadable(UnreadableReason),
+    Io,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LayoutPreset {
@@ -167,25 +193,43 @@ fn parse_preset(value: &Value) -> Option<LayoutPreset> {
     })
 }
 
+#[cfg(test)]
 pub(crate) fn load_from(path: &Path) -> Vec<LayoutPreset> {
-    let Ok((file, len)) = open_regular_readonly(path) else {
-        return Vec::new();
+    load_with_status(path).presets
+}
+
+pub(crate) fn load_with_status(path: &Path) -> Loaded {
+    let bad = |reason| Loaded {
+        presets: Vec::new(),
+        status: LoadStatus::Unreadable(reason),
+    };
+    let (file, len) = match open_regular_readonly(path) {
+        Ok(pair) => pair,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Loaded {
+                presets: Vec::new(),
+                status: LoadStatus::Missing,
+            };
+        }
+        Err(_) => return bad(UnreadableReason::Damaged),
     };
     if len > MAX_BYTES {
-        return Vec::new();
+        return bad(UnreadableReason::Damaged);
     }
     let mut bytes = Vec::with_capacity(len as usize);
     if file.take(MAX_BYTES + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_BYTES {
-        return Vec::new();
+        return bad(UnreadableReason::Damaged);
     }
     let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
-        return Vec::new();
+        return bad(UnreadableReason::Damaged);
     };
-    if root.get("version").and_then(Value::as_u64) != Some(VERSION) {
-        return Vec::new();
+    match root.get("version").and_then(Value::as_u64) {
+        Some(v) if v == VERSION => {}
+        Some(v) if v > VERSION => return bad(UnreadableReason::NewerVersion),
+        _ => return bad(UnreadableReason::Damaged),
     }
     let Some(Value::Array(items)) = root.get("presets") else {
-        return Vec::new();
+        return bad(UnreadableReason::Damaged);
     };
     let mut out = Vec::new();
     for item in items.iter().take(MAX_PRESETS) {
@@ -195,12 +239,21 @@ pub(crate) fn load_from(path: &Path) -> Vec<LayoutPreset> {
             out.push(parsed);
         }
     }
-    out
+    Loaded {
+        presets: out,
+        status: LoadStatus::Ok,
+    }
 }
 
-pub(crate) fn save_to(path: &Path, presets: &[LayoutPreset]) -> io::Result<()> {
+pub(crate) fn save_to(path: &Path, presets: &[LayoutPreset]) -> Result<(), SaveError> {
+    if presets.len() > MAX_PRESETS {
+        return Err(SaveError::TooMany);
+    }
+    if let LoadStatus::Unreadable(reason) = load_with_status(path).status {
+        return Err(SaveError::Unreadable(reason));
+    }
     if let Some(parent) = path.parent() {
-        ensure_private_dir(parent).map_err(io::Error::other)?;
+        ensure_private_dir(parent).map_err(|_| SaveError::Io)?;
     }
     let list: Vec<Value> = presets
         .iter()
@@ -218,6 +271,6 @@ pub(crate) fn save_to(path: &Path, presets: &[LayoutPreset]) -> io::Result<()> {
         })
         .collect();
     let payload = json!({ "version": VERSION, "presets": list });
-    let bytes = serde_json::to_vec_pretty(&payload).map_err(io::Error::other)?;
-    atomic_write_0600(path, &bytes)
+    let bytes = serde_json::to_vec_pretty(&payload).map_err(|_| SaveError::Io)?;
+    atomic_write_0600(path, &bytes).map_err(|_| SaveError::Io)
 }

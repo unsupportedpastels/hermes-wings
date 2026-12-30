@@ -97,6 +97,7 @@ pub(crate) struct State {
     pub(super) saving: Option<NameField>,
     pub(super) zone: Option<ZoneEditorState>,
     path: Option<PathBuf>,
+    file_unreadable: Option<presets::UnreadableReason>,
 }
 
 pub(crate) fn is_open(ws: &Ws) -> bool {
@@ -143,7 +144,7 @@ pub(crate) fn open(ws: &mut Ws, _window: &mut Window, cx: &mut Context<Ws>) {
     ws.shell.tab_menu_open = false;
     ws.shell.command_palette_open = false;
     let path = presets::default_path();
-    let custom = path.as_deref().map(presets::load_from).unwrap_or_default();
+    let (custom, file_unreadable) = load_state(path.as_deref());
     let pos = cx.try_global::<LastCardPos>().and_then(|p| p.0);
     ws.live.layout_editor = Some(Box::new(State {
         custom,
@@ -153,6 +154,7 @@ pub(crate) fn open(ws: &mut Ws, _window: &mut Window, cx: &mut Context<Ws>) {
         saving: None,
         zone: None,
         path,
+        file_unreadable,
     }));
     cx.notify();
 }
@@ -178,10 +180,64 @@ pub(crate) fn toggle(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) -> 
     is_open(ws)
 }
 
+fn load_state(
+    path: Option<&std::path::Path>,
+) -> (Vec<LayoutPreset>, Option<presets::UnreadableReason>) {
+    let Some(path) = path else {
+        return (Vec::new(), None);
+    };
+    let loaded = presets::load_with_status(path);
+    let unreadable = match loaded.status {
+        presets::LoadStatus::Unreadable(reason) => Some(reason),
+        presets::LoadStatus::Ok | presets::LoadStatus::Missing => None,
+    };
+    (loaded.presets, unreadable)
+}
+
+fn persist_custom(ws: &mut Ws, deleted: bool, cx: &mut Context<Ws>) {
+    let res = {
+        let Some(st) = ws.live.layout_editor.as_ref() else {
+            return;
+        };
+        let Some(path) = st.path.as_deref() else {
+            return;
+        };
+        if let Some(reason) = st.file_unreadable {
+            Err(presets::SaveError::Unreadable(reason))
+        } else {
+            presets::save_to(path, &st.custom)
+        }
+    };
+    let msg = match (res, deleted) {
+        (Ok(()), _) => return,
+        (Err(presets::SaveError::TooMany), _) => {
+            "You can save up to 32 layouts — delete one first to add another."
+        }
+        (Err(presets::SaveError::Unreadable(presets::UnreadableReason::NewerVersion)), false) => {
+            "This layout works until you quit, but it was not saved so your newer layouts file stays safe."
+        }
+        (Err(presets::SaveError::Unreadable(_)), false) => {
+            "This layout works until you quit, but it was not saved because your layouts file could not be read."
+        }
+        (Err(presets::SaveError::Unreadable(_)), true) => {
+            "That change lasts until you quit because your layouts file could not be read."
+        }
+        (Err(presets::SaveError::Io), false) => {
+            "This layout works until you quit, but it could not be saved."
+        }
+        (Err(presets::SaveError::Io), true) => {
+            "That change lasts until you quit because it could not be saved."
+        }
+    };
+    ws.toast(msg, None, Tone::Warning, cx);
+}
+
 #[cfg(test)]
 pub(super) fn set_path_for_test(ws: &mut Ws, path: Option<PathBuf>) {
     if let Some(st) = ws.live.layout_editor.as_mut() {
-        st.custom = path.as_deref().map(presets::load_from).unwrap_or_default();
+        let (custom, file_unreadable) = load_state(path.as_deref());
+        st.custom = custom;
+        st.file_unreadable = file_unreadable;
         st.path = path;
     }
 }
@@ -233,6 +289,20 @@ pub(super) fn commit_save_current(ws: &mut Ws, window: &mut Window, cx: &mut Con
     let sidebar_open = ws.shell.sidebar_open;
     let right_open = right_panel_visible(ws);
     let flipped = ws.shell.panes_flipped;
+    let at_limit = ws
+        .live
+        .layout_editor
+        .as_ref()
+        .is_some_and(|st| st.custom.len() >= presets::MAX_PRESETS);
+    if at_limit {
+        ws.toast(
+            "You can save up to 32 layouts — delete one first to add another.",
+            None,
+            Tone::Warning,
+            cx,
+        );
+        return;
+    }
     if let Some(st) = ws.live.layout_editor.as_mut() {
         let id = presets::make_user_id(&name, &st.custom);
         st.custom.push(LayoutPreset {
@@ -245,10 +315,8 @@ pub(super) fn commit_save_current(ws: &mut Ws, window: &mut Window, cx: &mut Con
         });
         st.active_preset = Some(id);
         st.saving = None;
-        if let Some(path) = st.path.as_deref() {
-            let _ = presets::save_to(path, &st.custom);
-        }
     }
+    persist_custom(ws, false, cx);
     window.focus(&ws.focus, cx);
     cx.notify();
 }
@@ -259,11 +327,11 @@ pub(super) fn delete_preset(ws: &mut Ws, id: &str, cx: &mut Context<Ws>) {
         if st.active_preset.as_deref() == Some(id) {
             st.active_preset = None;
         }
-        if let Some(path) = st.path.as_deref() {
-            let _ = presets::save_to(path, &st.custom);
-        }
-        cx.notify();
+    } else {
+        return;
     }
+    persist_custom(ws, true, cx);
+    cx.notify();
 }
 
 pub(crate) fn open_zone_editor(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
@@ -329,6 +397,20 @@ pub(super) fn save_and_apply_zone(ws: &mut Ws, window: &mut Window, cx: &mut Con
     };
     let name = presets::clean_name(&raw);
     let right_open = right_panel_visible(ws);
+    let at_limit = ws
+        .live
+        .layout_editor
+        .as_ref()
+        .is_some_and(|st| st.custom.len() >= presets::MAX_PRESETS);
+    if at_limit {
+        ws.toast(
+            "You can save up to 32 layouts — delete one first to add another.",
+            None,
+            Tone::Warning,
+            cx,
+        );
+        return;
+    }
     let preset = {
         let Some(st) = ws.live.layout_editor.as_mut() else {
             return;
@@ -345,11 +427,9 @@ pub(super) fn save_and_apply_zone(ws: &mut Ws, window: &mut Window, cx: &mut Con
         st.custom.push(item.clone());
         st.active_preset = Some(id);
         st.zone = None;
-        if let Some(path) = st.path.as_deref() {
-            let _ = presets::save_to(path, &st.custom);
-        }
         item
     };
+    persist_custom(ws, false, cx);
     crate::menu_gate::restore_focus_if_clear(ws, window, cx);
     apply_preset(ws, &preset, window, cx);
 }
