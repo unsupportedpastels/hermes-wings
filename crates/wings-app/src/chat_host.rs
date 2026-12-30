@@ -647,6 +647,15 @@ pub(crate) fn tick(root: &Ws, w: &mut Window, cx: &mut Context<Ws>) {
     }
 }
 
+/// At a start the window's own editor has the keys before its panes are back.
+/// It is hidden behind them, so what is typed next must go to the front one.
+pub(crate) fn hand_over_focus(ws: &mut Ws, w: &mut Window, cx: &mut Context<Ws>) {
+    let hidden = gpui::Focusable::focus_handle(&ws.composer_input, cx).is_focused(w);
+    if hidden && ws.front_pane(cx).is_some() {
+        ws.focus_composer(w, cx);
+    }
+}
+
 /// As often as the busiest chat on screen needs.
 pub(crate) fn tick_interval(root: &Ws, cx: &App) -> std::time::Duration {
     use crate::live_project_rows::subagent_delegate_sync::tick_interval as of;
