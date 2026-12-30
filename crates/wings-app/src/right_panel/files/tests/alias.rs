@@ -221,17 +221,28 @@ fn second_name_listings_accept_single_resolved_parent_and_reject_escapes() {
     ]);
     assert!(list().is_empty());
 
-    // Name/path mismatch and dot-dot entries are dropped without discarding valid siblings.
+    // Name/path mismatch, empty name, NUL, and dot-dot entries are dropped without discarding
+    // valid siblings (including control-char filenames like macOS `Icon\r` or `a\nb.txt`).
     answer(vec![
         ("kept.txt", "/dir/sub/kept.txt".into()),
+        ("Icon\r", "/dir/sub/Icon\r".into()),
+        ("a\nb.txt", "/dir/sub/a\nb.txt".into()),
+        ("", "/dir/sub".into()),
         ("liar", "/dir/sub/other".into()),
         ("up", "/dir/sub/../up".into()),
         ("a/b", "/dir/sub/a/b".into()),
+        ("a\0b", "/dir/sub/a\0b".into()),
         ("..", "/dir/sub/..".into()),
+        ("..\n", "/dir/sub/..\n".into()),
+        (".\r", "/dir/sub/.\r".into()),
     ]);
     assert_eq!(
         list(),
-        vec![("kept.txt".into(), format!("{root}/kept.txt"))]
+        vec![
+            ("kept.txt".into(), format!("{root}/kept.txt")),
+            ("Icon\r".into(), format!("{root}/Icon\r")),
+            ("a\nb.txt".into(), format!("{root}/a\nb.txt")),
+        ]
     );
 
     // Strict descendant or strict ancestor alone cannot pose as a resolved alias of `root`.
@@ -240,16 +251,148 @@ fn second_name_listings_accept_single_resolved_parent_and_reject_escapes() {
     answer(vec![("parent", "/place/parent".into())]);
     assert!(list().is_empty());
 
-    // When a direct child of `root` is present, foreign paths stay dropped.
+    // When a direct child of `root` is present, foreign paths and the empty folder-self row drop.
     answer(vec![
+        ("", root.into()),
         ("ok", format!("{root}/ok")),
+        ("Icon\r", format!("{root}/Icon\r")),
         ("passwd", "/etc/passwd".into()),
     ]);
-    assert_eq!(list(), vec![("ok".into(), format!("{root}/ok"))]);
+    assert_eq!(
+        list(),
+        vec![
+            ("ok".into(), format!("{root}/ok")),
+            ("Icon\r".into(), format!("{root}/Icon\r")),
+        ]
+    );
 
     // Even a single foreign-parent entry is never placed at a path outside `root`.
     answer(vec![("only", "/etc/only".into())]);
     for (_, path) in list() {
         assert!(api::relative_to(root, &path).is_some(), "escaped: {path}");
     }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn control_char_names_list_open_and_stay_one_line_plain_and_linked(cx: &mut TestAppContext) {
+    let icon = "Icon\r";
+    let nl = "a\nb.txt";
+    for linked in [false, true] {
+        let (gateway, dir, place) = (Gateway::start(), Dir::new(), Dir::new());
+        dir.write("sub/plain.txt", "ok\n");
+        dir.write(&format!("sub/{icon}"), "mac-icon\n");
+        dir.write(&format!("sub/{nl}"), "two-lines\n");
+        let root = if linked {
+            let short = place.path("SHORT~1");
+            std::os::unix::fs::symlink(dir.path("sub"), &short).unwrap();
+            resolve_links(&gateway);
+            short
+        } else {
+            dir.path("sub")
+        };
+
+        let (win, mut vcx) = open_window(cx, &gateway, &root);
+        act(&win, &mut vcx, |ws, w, cx| open(ws, Tool::Files, w, cx));
+        wait(&win, &mut vcx, "control-char listing", |ws| {
+            state(ws).files.listings.contains_key(&root)
+        });
+        settle(&win, &mut vcx);
+
+        let mut names = act(&win, &mut vcx, |ws, _, _| state(ws).files.names());
+        names.sort();
+        let mut want = vec![icon.to_owned(), nl.to_owned(), "plain.txt".to_owned()];
+        want.sort();
+        assert_eq!(names, want, "linked={linked}");
+
+        act(&win, &mut vcx, |ws, _, _| {
+            assert_eq!(entry(ws, icon).label(), "Icon\u{fffd}");
+            assert_eq!(entry(ws, nl).label(), "a\u{fffd}b.txt");
+        });
+        let plain_h = vcx
+            .debug_bounds("file-row-plain.txt")
+            .expect("plain row")
+            .size
+            .height;
+        assert_eq!(
+            vcx.debug_bounds("file-row-Icon\r")
+                .expect("icon row")
+                .size
+                .height,
+            plain_h,
+            "linked={linked}"
+        );
+        assert_eq!(
+            vcx.debug_bounds("file-row-a\nb.txt")
+                .expect("nl row")
+                .size
+                .height,
+            plain_h,
+            "linked={linked}"
+        );
+        assert_eq!(plain_h, wings_ui::scale::px(28.0));
+
+        for (name, body) in [(icon, "mac-icon\n"), (nl, "two-lines\n")] {
+            gateway.forget();
+            act(&win, &mut vcx, |ws, _, cx| {
+                let target = entry(ws, name);
+                assert_eq!(target.path, format!("{root}/{name}"));
+                activate(ws, &target, cx);
+            });
+            settle(&win, &mut vcx);
+            assert_eq!(
+                gateway.seen("/api/fs/read-text")[0].query["path"],
+                format!("{root}/{name}"),
+                "linked={linked}"
+            );
+            let text = act(&win, &mut vcx, |ws, _, _| {
+                match &state(ws).files.preview.as_ref().expect("preview").content {
+                    preview::Content::Text { doc, .. } => doc.text().to_owned(),
+                    _ => panic!("expected text preview"),
+                }
+            });
+            assert_eq!(text, body, "linked={linked}");
+            act(&win, &mut vcx, |ws, _, cx| close_preview(ws, cx));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_subfolder_in_normal_project_anchors_entries_and_rejects_ancestor_cycle() {
+    let (gateway, proj, ext) = (Gateway::start(), Dir::new(), Dir::new());
+    proj.write("top.txt", "top\n");
+    ext.write("inside.txt", "ext\n");
+    let sublink = proj.path("sublink");
+    let cycle = proj.path("cycle");
+    std::os::unix::fs::symlink(&ext.0, &sublink).unwrap();
+    std::os::unix::fs::symlink(&proj.0, &cycle).unwrap();
+    resolve_links(&gateway);
+
+    let target = gateway.target();
+    let got: Vec<_> = api::list_dir(
+        &target,
+        &proj.str(),
+        &sublink,
+        true,
+        &mut IgnoreCache::default(),
+    )
+    .expect("linked subfolder listing")
+    .into_iter()
+    .map(|e| (e.name, e.path))
+    .collect();
+    assert_eq!(
+        got,
+        vec![("inside.txt".into(), format!("{sublink}/inside.txt"))]
+    );
+
+    let looped = api::list_dir(
+        &target,
+        &proj.str(),
+        &cycle,
+        true,
+        &mut IgnoreCache::default(),
+    )
+    .expect("cycle listing");
+    assert!(looped.is_empty());
 }

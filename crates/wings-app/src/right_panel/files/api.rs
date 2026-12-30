@@ -129,9 +129,16 @@ pub(crate) fn rebase(from: &str, to: &str, path: &str) -> Option<String> {
     Some(join(to, &rel.replace('/', sep)))
 }
 
+/// Returns `true` when `name` is one path segment. Control characters such as `\r` (macOS
+/// `Icon\r`) and `\n` stay allowed so linked folders match unlinked listings; without separators,
+/// NUL, `.`, or `..` (and trimmed `.`/`..` rejected by `relative_to`), `join(dir, name)` stays in `dir`.
+fn is_child_name(name: &str) -> bool {
+    !name.is_empty() && !matches!(name, "." | "..") && !name.contains(['/', '\\', '\0'])
+}
+
 /// Returns the parent folder when `path` is a direct child named `name` with no `.`/`..` parts.
 fn split_direct_child<'a>(path: &'a str, name: &str) -> Option<&'a str> {
-    if !is_valid_name(name) {
+    if !is_child_name(name) {
         return None;
     }
     let trimmed = path.trim_end_matches(['/', '\\']);
@@ -159,7 +166,7 @@ fn parse_entries(dir: &str, value: &Value) -> (Vec<Entry>, Option<String>) {
             continue;
         };
         let is_dir = row["isDirectory"].as_bool() == Some(true);
-        if is_valid_name(name) && relative_to(dir, path).as_deref() == Some(name) {
+        if !name.is_empty() && relative_to(dir, path).as_deref() == Some(name) {
             direct.push(Entry {
                 name: name.to_owned(),
                 path: path.to_owned(),
