@@ -62,8 +62,8 @@ fn split_jump_notice_clears_per_pane_and_on_close(cx: &mut TestAppContext) {
         })
         .unwrap();
     let (a, b) = (pane(&rig, "a", cx), pane(&rig, "b", cx));
-    a.update(cx, |ws, cx| rail::wanted::gone(ws, cx));
-    b.update(cx, |ws, cx| rail::wanted::gone(ws, cx));
+    a.update(cx, rail::wanted::gone);
+    b.update(cx, rail::wanted::gone);
     cx.run_until_parked();
     assert_eq!(
         toast_ids(&rig, cx),
@@ -152,7 +152,7 @@ fn split_jump_notice_clears_on_connection_generation_bump(cx: &mut TestAppContex
     sync(cx, rig.main);
     let va = view_of(cx, "a");
     let ja = format!("timeline-jump-{va}");
-    pane(&rig, "a", cx).update(cx, |ws, cx| rail::wanted::gone(ws, cx));
+    pane(&rig, "a", cx).update(cx, rail::wanted::gone);
     cx.run_until_parked();
     assert!(toast_ids(&rig, cx).contains(&ja));
     rig.main
