@@ -58,6 +58,46 @@ const CHECKS: &str = r###"
 })().catch(e => { console.error(e); process.exit(1); });
 "###;
 
+const COALESCE_CHECKS: &str = r###"
+(async () => {
+  state.profile = "alpha";
+  let asked = 0;
+  const resolvers = [];
+  const api = sharedReads(() => {
+    asked += 1;
+    return new Promise(resolve => resolvers.push(resolve));
+  });
+  // Varying priority, timeoutMs, and implicit vs explicit matching connectionId/profile share one read.
+  const p1 = api({ path: "/api/config" });
+  const p2 = api({ path: "/api/config", connectionId: "c1", profile: "alpha" });
+  const p3 = api({ path: "/api/config", connectionId: "c1", timeoutMs: 60000 });
+  const p4 = api({ path: "/api/config", priority: "foreground" });
+  // Read-only POSTs must not wipe in-flight GETs.
+  api({ path: "/api/auth/ws-ticket", method: "POST" });
+  api({ path: "/api/webapp/experiments/evaluate", method: "POST" });
+  const p5 = api({ path: "/api/config", priority: "foreground" });
+  // Distinct agent or machine must NOT share the read.
+  const pBeta = api({ path: "/api/config", profile: "beta" });
+  const pOther = api({ path: "/api/config", connectionId: "c2" });
+  assert.equal(asked, 5, "1 shared config + 2 read-only POSTs + beta + c2");
+  // Read-only WS calls match READ_CALL so they do not wipe openReads.
+  for (const [method, reads] of [["model.options", true], ["billing.state", true], ["config.get", true], ["config.set", false], ["session.send", false]]) {
+    assert.equal(READ_CALL.test(JSON.stringify({ jsonrpc: "2.0", id: 1, method })), reads, method);
+  }
+  resolvers[0]({ ok: 1 });
+  assert.deepEqual(await Promise.all([p1, p2, p3, p4, p5]), [{ ok: 1 }, { ok: 1 }, { ok: 1 }, { ok: 1 }, { ok: 1 }]);
+  resolvers[3]({ ok: 2 }); assert.deepEqual(await pBeta, { ok: 2 });
+  resolvers[4]({ ok: 3 }); assert.deepEqual(await pOther, { ok: 3 });
+  // A mutating POST DOES wipe in-flight GETs.
+  asked = 0;
+  api({ path: "/api/config" });
+  api({ path: "/api/env", method: "POST" });
+  api({ path: "/api/config" });
+  assert.equal(asked, 3);
+  console.log("coalesce ok"); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
+"###;
+
 /// The page that only starts the web process must not start the bridge, which would report it ready.
 #[test]
 fn the_empty_start_page_is_empty_and_the_script_does_nothing_there() {
@@ -102,4 +142,18 @@ fn a_page_skips_what_it_does_not_show_and_reads_the_rest_once() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{err}");
     assert!(String::from_utf8_lossy(&out.stdout).contains("lean ok"));
+}
+
+#[test]
+fn shared_reads_ignore_transport_hints_and_read_only_posts() {
+    let source = format!("{HARNESS}\n{LEAN_JS}\n{COALESCE_CHECKS}");
+    let out = Command::new("node")
+        .arg("-e")
+        .arg(source)
+        .stdin(Stdio::null())
+        .output()
+        .expect("node must be installed");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("coalesce ok"));
 }

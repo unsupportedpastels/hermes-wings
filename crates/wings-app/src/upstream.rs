@@ -42,6 +42,8 @@ mod defaults;
 pub mod library_index;
 #[path = "upstream_machine.rs"]
 mod machine;
+#[path = "upstream_settings_cache.rs"]
+pub(crate) mod settings_cache;
 #[path = "upstream_ws_auth.rs"]
 mod ws_auth;
 #[cfg(test)]
@@ -93,6 +95,7 @@ pub struct GatewayPortalUpstream {
     oauth_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     window_closed: Arc<AtomicBool>,
     defaults: Arc<defaults::KeptDefaults>,
+    pub(crate) settings_cache: Arc<settings_cache::SettingsCache>,
     pub(crate) library_index: library_index::LibraryIndexHandle,
 }
 impl Default for GatewayPortalUpstream {
@@ -130,6 +133,7 @@ impl GatewayPortalUpstream {
             oauth_cancel: Arc::new(Mutex::new(None)),
             window_closed: Arc::default(),
             defaults: Arc::default(),
+            settings_cache: Arc::default(),
             library_index: library_index::LibraryIndexHandle::default(),
         }
     }
@@ -438,28 +442,7 @@ impl PortalUpstream for GatewayPortalUpstream {
                 body: br#"{"code":"local_only"}"#.to_vec(),
             });
         }
-        let (kept, slot) = if own {
-            self.defaults.find(&request)
-        } else {
-            Default::default()
-        };
-        if let Some(kept) = kept {
-            return Ok(kept);
-        }
-        let response = client.forward_passthrough(&request);
-        let (method, owner) = (request.method.as_str(), Some(&*client.connection().url));
-        crate::device_consent::after_answer(method, trimmed_path, owner, &response);
-        wings_protocol::secret::wipe_body(trimmed_path, &mut request.body);
-        let response = response.map_err(map_proxy_error)?;
-        let mut resp_headers = vec![("content-type".to_owned(), response.content_type)];
-        resp_headers.extend(response.extra_headers);
-        let reply = UpstreamResponse {
-            status: response.status,
-            headers: resp_headers,
-            body: response.body,
-        };
-        self.defaults.keep(slot, &reply);
-        Ok(reply)
+        self.send_api_request(&client, own, trimmed_path, request)
     }
 
     fn mint_ws_ticket(&self, target: &WsTicketTarget) -> Result<UpstreamWsTicket, UpstreamError> {

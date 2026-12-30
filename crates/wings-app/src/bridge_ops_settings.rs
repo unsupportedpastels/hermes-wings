@@ -39,6 +39,9 @@ pub(super) fn handle(up: &Up, method: &str, args: &[Value]) -> Option<Value> {
         "library.start" | "library.poll" | "library.leave" | "library.snapshot" => {
             return crate::upstream::library_index::handle_bridge(up, method, args);
         }
+        "settings.preview" | "settings.prefetch" => {
+            return up.handle_settings_cache_bridge(method, args);
+        }
         "fetchLinkTitle" => {
             let url = arg_str(args, 0).unwrap_or("").to_owned();
             let title = wings_protocol::marketplace::fetch_link_title_async(url);

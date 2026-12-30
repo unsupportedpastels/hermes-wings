@@ -81,6 +81,33 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   document.addEventListener("visibilitychange", function () { schedulePresence(0); });
 }
 
+if (typeof nativeListeners === "object" && nativeListeners) {
+  (nativeListeners["wings.settingsCacheUpdated"] = nativeListeners["wings.settingsCacheUpdated"] || []).push(function (detail) {
+    try {
+      if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new CustomEvent("wings:settings-cache-updated", { detail: detail || {} }));
+      }
+    } catch (_) {}
+  });
+}
+Object.defineProperty(window, "__wingsSettings", {
+  value: {
+    preview: function (path, profile, connectionId) {
+      var arg = { path: String(path || ""), profile: profile == null ? null : String(profile), connectionId: connectionId == null ? null : String(connectionId) };
+      return bridgeCall("settings.preview", [arg], 500).then(function (r) {
+        return r && typeof r === "object" && r.ok === true && "data" in r ? r.data : null;
+      }, function () { return null; });
+    },
+    prefetch: function (route, profile, connectionId) {
+      var arg = { route: String(route || ""), profile: profile == null ? null : String(profile), connectionId: connectionId == null ? null : String(connectionId) };
+      return bridgeCall("settings.prefetch", [arg], 500).catch(function () { return null; });
+    }
+  },
+  configurable: true,
+  writable: false,
+  enumerable: false
+});
+
 function buildSettingsBridge() {
   return {
     contextMenuEdit: function (command) {

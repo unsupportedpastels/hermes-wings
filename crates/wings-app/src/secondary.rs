@@ -349,6 +349,15 @@ impl SecondarySurfaceHost {
         {
             self.context_origin = gw.to_owned();
         }
+        if !self.ahead.making && valid_webapp.is_some() {
+            crate::settings_fast_glue::prepare_open(
+                &self.upstream,
+                &route,
+                profile,
+                &self.context_connection_id,
+                cx,
+            );
+        }
         let mut embed_config = build_embed_config(
             valid_webapp.unwrap_or_else(|| Path::new("")),
             resolved_theme,

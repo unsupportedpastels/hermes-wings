@@ -7,7 +7,7 @@ use super::super::{PortalEmbedConfig, build_at_document_start_script};
 const HARNESS: &str = r##"
 const a = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
 const src = fs.readFileSync(process.argv[2], "utf8");
-const answers = {}, sent = [], listeners = {};
+const answers = {}, sent = [], listeners = {}, dispatched = [];
 let now = 1000000, timers = [], visible = "visible";
 class FakeDate extends Date { static now() { return now; } }
 const ctx = {
@@ -16,7 +16,8 @@ const ctx = {
   clearTimeout(t) { timers = timers.filter(x => x !== t); },
   setInterval() { return 0; }, clearInterval() {},
   addEventListener(type, fn, capture) { (listeners[type] = listeners[type] || []).push({ fn, capture }); },
-  removeEventListener() {}, dispatchEvent() { return true; },
+  removeEventListener() {}, dispatchEvent(ev) { dispatched.push(ev); return true; },
+  CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
   localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
   sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
   navigator: { platform: "Linux", userAgent: "x" },
@@ -172,6 +173,29 @@ fn presence_uses_the_system_clock_slowly_and_stops_when_hidden() {
   a.equal(sent.length, hidden + 1);
   off(); await tick(60000);
   a.equal(sent.length, hidden + 1, "unsubscribed: no reads");
+"##,
+    );
+}
+
+#[test]
+fn settings_fast_bridge_helper_and_cache_updated_event() {
+    run(
+        "settings-fast",
+        r##"
+  a.equal(Object.keys(d).includes("__wingsSettings"), false, "not on hermesDesktop");
+  const desc = Object.getOwnPropertyDescriptor(ctx, "__wingsSettings");
+  a.ok(desc && desc.enumerable === false && desc.writable === false, "non-enumerable on window");
+  answers["settings.preview"] = { ok: true, data: { delegation: { provider: "nous" } } };
+  a.deepEqual(await ctx.__wingsSettings.preview("/api/config", "default", "local"), { delegation: { provider: "nous" } });
+  answers["settings.preview"] = { ok: false };
+  a.equal(await ctx.__wingsSettings.preview("/api/config", "beta", "local"), null);
+  answers["settings.prefetch"] = { ok: true };
+  await ctx.__wingsSettings.prefetch("/settings?tab=config:model&page=delegation", "default", "local");
+  a.ok(sent.some(([m]) => m === "settings.prefetch"));
+  ctx.__wingsRecv({ type: "host.nativeEvent", payload: { name: "wings.settingsCacheUpdated", detail: { path: "/api/config/schema", profile: "default" } } });
+  a.equal(dispatched.length, 1);
+  a.equal(dispatched[0].type, "wings:settings-cache-updated");
+  a.equal(dispatched[0].detail.path, "/api/config/schema");
 "##,
     );
 }

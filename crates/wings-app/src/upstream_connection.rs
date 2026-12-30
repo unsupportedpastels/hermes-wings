@@ -30,6 +30,7 @@ impl GatewayPortalUpstream {
         self.library_index
             .on_connection_change(prev.as_ref(), nc.as_ref());
         self.end_connection();
+        self.settings_cache.set_connection(nc.as_ref());
     }
     /// The network is gone, not the account: sends nothing more, but keeps the stored replies,
     /// so that the same account only asks what changed when it is back.
@@ -50,9 +51,11 @@ impl GatewayPortalUpstream {
         self.ws_tunnels.cancel_all();
         lock_or(&self.connection_store).loaded = false;
         self.forget_defaults();
+        self.settings_cache.forget();
     }
     pub(crate) fn set_own_connection_id(&self, id: &str) {
         self.defaults.set_own_id(id);
+        self.settings_cache.set_own_id(id);
     }
     /// Call when the gateway went away: it may come back as another version.
     pub(crate) fn forget_defaults(&self) {

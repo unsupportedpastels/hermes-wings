@@ -133,6 +133,7 @@ mod secret_prompt_modal;
 pub mod self_update;
 pub(crate) mod server_label;
 mod session_switcher;
+pub(crate) mod settings_fast_glue;
 #[cfg(test)]
 mod settings_truth_tests;
 mod settings_windows;

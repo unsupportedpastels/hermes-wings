@@ -376,7 +376,10 @@ pub(super) fn try_handle_inline_bridge_call(
     upstream: &dyn PortalUpstream,
 ) -> Option<PortalBridgeFromWeb> {
     if payload.len() > MAX_BRIDGE_PAYLOAD_BYTES
-        || (!payload.contains("getProfileRoutes") && !payload.contains("\\u00"))
+        || (!payload.contains("getProfileRoutes")
+            && !payload.contains("settings.preview")
+            && !payload.contains("settings.prefetch")
+            && !payload.contains("\\u00"))
     {
         return None;
     }
@@ -389,7 +392,10 @@ pub(super) fn try_handle_inline_bridge_call(
     else {
         return None;
     };
-    if method != "getProfileRoutes" {
+    if !matches!(
+        method.as_str(),
+        "getProfileRoutes" | "settings.preview" | "settings.prefetch"
+    ) {
         return None;
     }
     let result = upstream.bridge_call(method, args)?;

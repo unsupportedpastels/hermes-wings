@@ -2,8 +2,8 @@
 //!
 //! `/api/config/defaults` is a constant of the running gateway: it changes only when the gateway
 //! starts again, which drops the connection and with it what is kept here. The settings *schema* is
-//! not kept: the gateway builds it for each request from the plugins it finds on disk, so an old one
-//! could show settings the gateway no longer has.
+//! not kept here (it is cached stale-while-revalidate in `upstream_settings_cache.rs` so plugin
+//! changes refresh in the background on reopen).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -176,7 +176,7 @@ mod tests {
             }));
         };
         let visit = || {
-            for path in [PATH, "/api/config/schema", "/api/config"] {
+            for path in [PATH, "/api/config/issues", "/api/config"] {
                 let reply = up.api_request("GET", path, None, &[], &[]).unwrap();
                 assert_eq!(reply.body, b"{}");
             }
