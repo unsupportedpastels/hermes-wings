@@ -146,3 +146,28 @@ fn auto_check_skips_when_unread_error_and_records_check_error_separately(
         assert_eq!(s.retry_at, 0);
     });
 }
+
+#[test]
+fn failure_notes_state_installed_version_status_without_raw_swap_errors() {
+    crate::install_test_guards();
+    assert!(
+        unchanged_note("Another copy of Wings is updating.".into())
+            .ends_with("Your installed Hermes Wings was not changed.")
+    );
+    assert_eq!(
+        unchanged_note("Update canceled. Your installed app is unchanged.".into()),
+        "Update canceled. Your installed app is unchanged."
+    );
+    assert_eq!(
+        recovery_note("The update was interrupted. Restored your previous Hermes Wings.".into()),
+        "The update was interrupted. Restored your previous Hermes Wings."
+    );
+    assert_eq!(
+        recovery_note("Cannot verify the previous Hermes Wings. Kept both copies.".into()),
+        "Cannot verify the previous Hermes Wings. Kept both copies."
+    );
+    let swap_err = recovery_note("Update failed. Access is denied (os error 5)".into());
+    assert!(swap_err.contains("not changed or was restored"));
+    assert!(swap_err.contains("Open log"));
+    assert!(!swap_err.contains("os error 5"));
+}

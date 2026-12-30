@@ -114,7 +114,10 @@ chmod +x "$3/hermes-wings"
     fs::write(&script, working).unwrap();
     let forced = commit();
     git(&repo, &["branch", "-M", "main"]);
-    assert!(build(&forced).unwrap_err().to_string().contains("ancestor"));
+    let hist_err = build(&forced).unwrap_err().to_string();
+    assert!(hist_err.contains("public update history"));
+    assert!(hist_err.contains("Nothing was changed"));
+    assert!(hist_err.contains("README"));
     if option_env!("WINGS_PUBLIC_BUILD").is_none() {
         stage::prepare(
             &layout,

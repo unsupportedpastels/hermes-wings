@@ -3,7 +3,7 @@ use super::install::{Layout, private_dir};
 use std::{
     env,
     fs::{self, File},
-    io::{self, Error, Read, Seek, SeekFrom, Write},
+    io::{self, Error, Read, Write},
     path::Path,
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
@@ -15,7 +15,7 @@ use wings_protocol::source_update::{bundle_digest, object_id};
 pub(super) const ORIGIN: &str = "https://github.com/unsupportedpastels/hermes-wings.git";
 const AGAIN: &str = "A newer version was published. Check again before updating.";
 const STOP: &str = "Update canceled. Your installed app is unchanged.";
-const HISTORY: &str = "The installed version is not a verified ancestor of main. Nothing was installed. Check the repository history before updating manually.";
+const HISTORY: &str = "This installed version does not belong to the public update history. Nothing was changed. To update, follow the install instructions in the README.";
 
 fn clean(cmd: &mut Command, root: &Path) {
     cmd.env_clear().stdin(Stdio::null());
@@ -153,7 +153,6 @@ fn run(
     }
     let dest = File::options().append(true).open(file)?;
     let mut reader = File::open(file)?;
-    let start = reader.seek(SeekFrom::End(0))?;
     let mut child = command.stdout(dest.try_clone()?).stderr(dest).spawn()?;
     let mut canceled = false;
     loop {
@@ -165,14 +164,12 @@ fn run(
             if status.success() {
                 return Ok(());
             }
-            let end = reader.seek(SeekFrom::End(0))?;
-            reader.seek(SeekFrom::Start(start.max(end.saturating_sub(1800))))?;
-            let mut bytes = Vec::new();
-            reader.read_to_end(&mut bytes)?;
-            return Err(Error::other(format!(
-                "Update failed. {}",
-                String::from_utf8_lossy(&bytes).trim()
-            )));
+            if let Ok(mut log) = File::options().append(true).open(file) {
+                let _ = writeln!(log, "install: command exited with {status}");
+            }
+            return Err(Error::other(
+                "The update could not finish. Your installed Hermes Wings was not changed. Choose Open log for the full details.",
+            ));
         }
         if !canceled && cancel.load(Ordering::Acquire) {
             canceled = true;
@@ -393,4 +390,40 @@ fn notice_coalesces_a_burst_to_the_latest_step() {
     notice(&mut reader, &mut |step| seen.push(step)).unwrap();
     let _ = fs::remove_file(&path);
     assert_eq!(seen, vec!["[50/50] working"]);
+}
+
+#[cfg(test)]
+#[test]
+fn failed_command_returns_plain_sentence_while_keeping_raw_output_in_log() {
+    crate::install_test_guards();
+    let path = env::temp_dir().join(format!("stage-fail-{}.log", std::process::id()));
+    File::create(&path).unwrap();
+    let cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd.exe");
+        c.args(["/C", "echo RAW_COMPILER_TAIL_TOKEN 1>&2 & exit /B 7"]);
+        c
+    } else {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", "echo RAW_COMPILER_TAIL_TOKEN >&2; exit 7"]);
+        c
+    };
+    let cancel = AtomicBool::new(false);
+    let err = run(cmd, &path, &cancel, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    let log = fs::read_to_string(&path).unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(
+        err.contains("not changed"),
+        "missing unchanged reassurance: {err}"
+    );
+    assert!(err.contains("Open log"), "missing Open log hint: {err}");
+    assert!(
+        !err.contains("RAW_COMPILER_TAIL_TOKEN"),
+        "raw command tail leaked into UI error: {err}"
+    );
+    assert!(
+        log.contains("RAW_COMPILER_TAIL_TOKEN"),
+        "raw output missing from log: {log}"
+    );
 }

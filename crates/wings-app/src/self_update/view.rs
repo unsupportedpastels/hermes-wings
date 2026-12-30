@@ -24,6 +24,13 @@ pub(crate) const ROUTE: &str = "/settings?tab=about&page=wings-update";
 const INITIAL_CHECK: Duration = Duration::from_secs(15);
 const DAILY_CHECK: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY_CHECK: Duration = Duration::from_secs(60 * 60);
+const DISK_SPACE: &str = if cfg!(windows) {
+    "6 GB"
+} else if cfg!(target_os = "macos") {
+    "8 GB"
+} else {
+    "8 GiB"
+};
 
 enum Event {
     Open,
@@ -84,11 +91,40 @@ fn schedule_check(delay: Duration, cx: &mut App) {
     })
     .detach();
 }
+fn has_status_note(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("not changed")
+        || lower.contains("nothing was changed")
+        || lower.contains("unchanged")
+        || lower.contains("restored")
+        || lower.contains("kept both copies")
+}
+fn unchanged_note(error: String) -> String {
+    let trimmed = error.trim();
+    if has_status_note(trimmed) {
+        trimmed.to_owned()
+    } else {
+        let dot = if trimmed.ends_with(['.', '!', '?']) {
+            ""
+        } else {
+            "."
+        };
+        format!("{trimmed}{dot} Your installed Hermes Wings was not changed.")
+    }
+}
+fn recovery_note(error: String) -> String {
+    let trimmed = error.trim();
+    if has_status_note(trimmed) {
+        trimmed.to_owned()
+    } else {
+        "The update could not be installed. Your installed Hermes Wings was not changed or was restored. Choose Open log for details.".to_owned()
+    }
+}
 fn fail(state: &mut State, error: String) {
     if error == super::install::CHANGED {
         state.seal = None;
     }
-    state.error = Some(error);
+    state.error = Some(unchanged_note(error));
     state.checking = false;
     state.confirming = false;
 }
@@ -127,7 +163,7 @@ pub fn start(cx: &mut App) {
         }
         let reason = layout.root.join("error.txt");
         if let Ok(error) = std::fs::read_to_string(&reason) {
-            state.error = Some(error);
+            state.error = Some(recovery_note(error));
             let _ = std::fs::remove_file(reason);
             open();
         }
@@ -299,7 +335,7 @@ fn handle(event: Event, cx: &mut App) {
                 .is_err()
             {
                 state.cancel = None;
-                state.error = Some("Could not start the build.".into());
+                state.error = Some(unchanged_note("Could not start the build.".into()));
             }
         }
         Event::Step(step) => state.step = step,
@@ -307,7 +343,7 @@ fn handle(event: Event, cx: &mut App) {
             state.cancel = None;
             match result {
                 Ok(seal) => state.seal = Some(seal),
-                Err(error) => state.error = Some(error),
+                Err(error) => state.error = Some(unchanged_note(error)),
             }
         }
         Event::Failed(error) => fail(state, error),
@@ -398,6 +434,12 @@ fn losses(cx: &mut App) -> Result<Vec<Risk>, String> {
     let (count, titles) = crate::bootstrap::quit_guard_glue::collect_active_work(None, cx);
     if count > 0 {
         common.push(format!("Active chats ({count}): {}", titles.join(", ")));
+        common.push(
+            "Chats keep running on the gateway (local commands stop). Drafts and messages are kept."
+                .into(),
+        );
+    } else if !common.is_empty() {
+        common.push("Drafts and waiting messages are kept.".into());
     }
     if !common.is_empty() {
         let target = cx
@@ -409,7 +451,7 @@ fn losses(cx: &mut App) -> Result<Vec<Risk>, String> {
     }
     for win in cx.windows() {
         if let Some(handle) = win.downcast::<WingsWorkspace>() {
-            let rows = handle
+            let mut rows = handle
                 .update(cx, |ws, _, cx| {
                     let mut rows = vec![];
                     for file in crate::right_panel::files::edit::unsaved(ws) {
@@ -422,6 +464,7 @@ fn losses(cx: &mut App) -> Result<Vec<Risk>, String> {
                 })
                 .map_err(|_| "Could not check all windows. Try again.")?;
             if !rows.is_empty() {
+                rows.push("Drafts and waiting messages are kept.".into());
                 risks.push((win, rows));
             }
         }
@@ -633,6 +676,21 @@ impl Render for View {
                     .text_color(theme.text_danger())
                     .pb(px(12.))
                     .child(error.to_owned()),
+            );
+        }
+        if status["updateAvailable"] == true
+            && state.seal.is_none()
+            && state.cancel.is_none()
+            && !state.checking
+            && !state.confirming
+        {
+            body = body.child(
+                div()
+                    .text_color(theme.text_secondary())
+                    .pb(px(12.))
+                    .child(format!(
+                        "Wings downloads the source and builds it on this computer (needs at least {DISK_SPACE} of free disk space). It can take 20 minutes or longer. You can keep working, and Wings asks before it restarts."
+                    )),
             );
         }
         if cfg!(target_os = "macos") && (state.seal.is_some() || status["updateAvailable"] == true)
