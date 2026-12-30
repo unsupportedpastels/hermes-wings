@@ -57,6 +57,12 @@ pub(crate) fn is_active(cx: &App) -> bool {
     cx.has_global::<Unsent>()
 }
 
+/// Whether the most recent journal write failed and has not yet been retried cleanly.
+pub(crate) fn write_failed(cx: &App) -> bool {
+    cx.try_global::<Unsent>()
+        .is_some_and(|s| s.failed.load(Ordering::Acquire))
+}
+
 #[cfg(test)]
 pub(crate) fn reset_for_test(cx: &mut App) {
     if cx.has_global::<Unsent>() {

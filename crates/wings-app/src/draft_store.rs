@@ -514,15 +514,15 @@ pub(crate) fn set_live_draft_snapshot(
         });
         if let Some((primary, stored, runtime, persist)) = keys {
             let disk_text = persist.as_deref().unwrap_or(text.as_str());
-            if disk_text.trim().is_empty() {
+            if unsent::persist_snapshot_clear(cx, disk_text) {
                 for extra in [stored, runtime].into_iter().flatten() {
-                    if primary.as_deref() != Some(extra.as_str()) {
+                    if disk_text.trim().is_empty() && primary.as_deref() != Some(extra.as_str()) {
                         record_and_persist(preset.as_deref(), &extra, "", true, cx);
                     }
                 }
-            }
-            if let Some(k) = primary {
-                record_and_persist(preset.as_deref(), &k, disk_text, true, cx);
+                if let Some(k) = primary {
+                    record_and_persist(preset.as_deref(), &k, disk_text, true, cx);
+                }
             }
         }
         super::sounds_glue::on_sync(ws, cx);

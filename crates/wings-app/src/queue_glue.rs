@@ -474,6 +474,7 @@ pub(crate) fn queue_live_draft(ws: &mut WingsWorkspace, cx: &mut C<'_>) {
     if let Some((prev, res)) = outcome {
         match res {
             Ok((vid, sent, next)) => {
+                crate::unsent_glue::before_clearing(cx);
                 record_input_history(ws, &sent, cx);
                 sync_after_swap(ws, vid, next, cx);
             }

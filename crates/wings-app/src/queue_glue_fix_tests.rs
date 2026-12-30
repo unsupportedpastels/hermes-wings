@@ -382,3 +382,116 @@ fn typed_steer_receipt_after_completion_queues_only_a_definite_refusal(cx: &mut 
         v.run_until_parked();
     }
 }
+
+fn opening_queue_workspace(
+    dir: &std::path::Path,
+    cx: &mut TestAppContext,
+) -> (
+    WindowHandle<WingsWorkspace>,
+    VisualTestContext,
+    UnboundedReceiver<Command>,
+) {
+    use crate::workspace::draft_store::{DRAFTS_FILE_NAME, DraftStoreGlobal};
+    use gpui::BorrowAppContext;
+    use wings_protocol::api::Connection;
+    install_test_guards();
+    let (tx, mut rx) = unbounded_channel();
+    let mut c = Client::new(tx);
+    c.connect(Connection {
+        url: "https://one.test".into(),
+        token: "tok".into(),
+        profile: "default".into(),
+        oauth: false,
+    });
+    cx.update(|cx| {
+        register_globals(cx, RuntimeOptions::default(), None);
+        cx.set_global(Pcg(c));
+        cx.set_global(DraftStoreGlobal::for_path(dir.join(DRAFTS_FILE_NAME)));
+        crate::unsent_glue::start_at(dir.join("wings-unsent"), cx);
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.event(Event::Connecting(String::new()));
+            g.0.event(Event::Connected);
+            while rx.try_recv().is_ok() {}
+            g.0.open_session("waiting");
+        });
+    });
+    let win = cx.add_window(|w, cx| {
+        let mut ws = WingsWorkspace::new_for_options(RuntimeOptions::default(), w, cx);
+        ws.connection_mode = ConnectionMode::Connected;
+        ws.project_client_now(cx);
+        ws
+    });
+    let vcx = VisualTestContext::from_window(win.into(), cx);
+    (win, vcx, rx)
+}
+
+#[gpui::test]
+fn queue_live_draft_writes_opening_journal_before_clearing_draft(cx: &mut TestAppContext) {
+    use crate::unsent_disk::tests::Dir;
+    use crate::workspace::draft_store::{DRAFTS_FILE_NAME, DraftStore};
+    let dir = Dir::new("queue-live-open");
+    let (win, mut vcx, _rx) = opening_queue_workspace(&dir.0, cx);
+    win.update(&mut vcx, |ws, _, cx| {
+        ws.workspace.composer.text = "queued via shortcut".into();
+        ws.flush_live_draft_now(cx);
+        crate::unsent_glue::finish_writes(cx);
+    })
+    .unwrap();
+    let drafts = || DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME));
+    assert_eq!(drafts().get("default:waiting"), Some("queued via shortcut"));
+    win.update(&mut vcx, |ws, _, cx| {
+        super::queue_live_draft(ws, cx);
+    })
+    .unwrap();
+    // Without draining background writes, the journal row must already be on disk.
+    let journal_files = std::fs::read_dir(dir.0.join("wings-unsent"))
+        .unwrap()
+        .flatten()
+        .filter_map(|d| std::fs::read_dir(d.path()).ok())
+        .flatten()
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
+        .count();
+    assert_eq!(
+        journal_files, 1,
+        "opening journal row not flushed synchronously"
+    );
+    assert_eq!(drafts().get("default:waiting"), None);
+    cx.update(crate::unsent_glue::reset_for_test);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn queue_live_draft_keeps_saved_draft_when_opening_journal_write_fails(cx: &mut TestAppContext) {
+    use crate::unsent_disk::tests::Dir;
+    use crate::workspace::draft_store::{DRAFTS_FILE_NAME, DraftStore};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("queue-live-fail");
+    let (win, mut vcx, _rx) = opening_queue_workspace(&dir.0, cx);
+    win.update(&mut vcx, |ws, _, cx| {
+        ws.workspace.composer.text = "keep me on failure".into();
+        ws.flush_live_draft_now(cx);
+        crate::unsent_glue::finish_writes(cx);
+    })
+    .unwrap();
+    let sub = std::fs::read_dir(dir.0.join("wings-unsent"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.path().is_dir())
+        .unwrap()
+        .path();
+    std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o500)).unwrap();
+    win.update(&mut vcx, |ws, _, cx| {
+        super::queue_live_draft(ws, cx);
+        crate::unsent_glue::finish_writes(cx);
+    })
+    .unwrap();
+    std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let drafts = DraftStore::load_from(&dir.0.join(DRAFTS_FILE_NAME));
+    assert_eq!(
+        drafts.get("default:waiting"),
+        Some("keep me on failure"),
+        "saved draft must stay on disk when journal write fails"
+    );
+    cx.update(crate::unsent_glue::reset_for_test);
+}

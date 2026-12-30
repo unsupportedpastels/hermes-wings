@@ -1,6 +1,10 @@
 //! What `unsent_glue` needs from the file of drafts.
 use super::*;
 
+pub(super) fn persist_snapshot_clear(cx: &App, text: &str) -> bool {
+    !text.trim().is_empty() || !crate::unsent_glue::write_failed(cx)
+}
+
 /// A failed final write must not silently close the editor.
 pub(crate) fn restart_saved(cx: &mut App) -> bool {
     flush_sync_on_quit(cx);
