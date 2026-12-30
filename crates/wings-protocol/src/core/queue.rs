@@ -748,15 +748,6 @@ impl Client {
         }
     }
 
-    pub fn toggle_queued_expand(&mut self, id: &str) {
-        self.invalidate_pane();
-        if let Some(entry) = self.queue.entries.iter_mut().find(|e| e.id == id) {
-            entry.expanded = !entry.expanded;
-        } else {
-            self.queue.canonical.toggle_expand(id);
-        }
-    }
-
     /// Explicit Resume authorizes retrying every unconfirmed local Steer.
     pub fn resume_queue(&mut self) {
         self.queue.unconfirmed_steers.clear();

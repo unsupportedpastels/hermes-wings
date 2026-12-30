@@ -41,6 +41,25 @@ impl Tab {
 }
 
 impl Client {
+    pub fn toggle_queued_expand(&mut self, id: &str) {
+        self.invalidate_pane();
+        if let Some(entry) = self.queue.entries.iter_mut().find(|e| e.id == id) {
+            entry.expanded = !entry.expanded;
+        } else {
+            self.queue.canonical.toggle_expand(id);
+        }
+    }
+
+    pub(in crate::core) fn in_scope(&self, p: &Value) -> bool {
+        p.get("profile")
+            .is_none_or(|profile| profile == self.profile())
+    }
+    pub(in crate::core) fn info_in_scope(&self, v: &Value) -> bool {
+        self.in_scope(v)
+            && self.in_scope(&v["usage"])
+            && self.in_scope(&v["info"])
+            && self.in_scope(&v["info"]["usage"])
+    }
     /// Pauses every opening queue on `slot` when the user moves to another agent or machine.
     /// A chat that is still on screen next to the new one was not left.
     pub(in crate::core) fn pause_opening_slot(&mut self, slot: u64) {

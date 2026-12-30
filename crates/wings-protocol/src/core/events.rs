@@ -93,16 +93,6 @@ impl Client {
         chat.busy = true;
         chat.queued_submission = false;
     }
-    pub(super) fn in_scope(&self, p: &Value) -> bool {
-        p.get("profile")
-            .is_none_or(|profile| profile == self.profile())
-    }
-    pub(super) fn info_in_scope(&self, v: &Value) -> bool {
-        self.in_scope(v)
-            && self.in_scope(&v["usage"])
-            && self.in_scope(&v["info"])
-            && self.in_scope(&v["info"]["usage"])
-    }
     fn apply_session_title_event(&mut self, params: &Value) {
         let payload = &params["payload"];
         let sid = match field(payload, "session_id") {
