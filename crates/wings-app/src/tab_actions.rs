@@ -225,11 +225,15 @@ fn close_views(
         } else {
             None
         };
+        let was_split = ws.showing_split();
         ws.sync_live_after(w, cx);
         if saved.is_some() {
             cx.update_global::<Pcg, _>(|g, _| {
                 crate::live_client::helpers::restore_view_guard(&mut g.0, saved)
             });
+        }
+        if was_split && ws.shell.active_nav.is_native() && (closing_active || !ws.showing_split()) {
+            ws.focus_composer(w, cx);
         }
     }
     closed_any

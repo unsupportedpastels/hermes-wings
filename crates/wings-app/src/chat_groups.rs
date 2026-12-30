@@ -45,6 +45,9 @@ fn close(ws: &mut Ws, pane: PaneId, window: &mut Window, cx: &mut Context<Ws>) {
         super::work::sync(ws, cx);
         ws.sync_live_draft(cx);
     }
+    if ws.shell.active_nav.is_native() && !ws.showing_split() {
+        ws.focus_composer(window, cx);
+    }
     window_tabs::keep(ws, window, cx);
     cx.notify();
 }

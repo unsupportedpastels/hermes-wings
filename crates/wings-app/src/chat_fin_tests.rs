@@ -238,3 +238,64 @@ fn closing_waiting_pane_to_flat_pauses_its_opening_chat(cx: &mut TestAppContext)
         .count();
     assert_eq!(sent, 0, "parked chat must not submit");
 }
+
+#[gpui::test]
+fn closing_a_pane_keeps_focus_and_typing_in_remaining_chat(cx: &mut TestAppContext) {
+    // 1. 2-pane split -> close right pane -> flat composer focused and accepts input.
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "fin-close-focus-1", vec![window], true);
+    resume(&mut rig, cx);
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    click_close_group(&mut v);
+    assert!(
+        rig.main
+            .read_with(&v, |ws, _| ws.live.splits.is_none())
+            .unwrap()
+    );
+    let focused = rig
+        .main
+        .update(&mut v, |ws, w, cx| {
+            ws.composer_input.focus_handle(cx).is_focused(w)
+        })
+        .unwrap();
+    assert!(
+        focused,
+        "flat composer must be focused after closing right pane"
+    );
+    v.simulate_input("after close");
+    v.run_until_parked();
+    let text = rig
+        .main
+        .read_with(&v, |ws, cx| ws.composer_input.read(cx).text().to_owned())
+        .unwrap();
+    assert_eq!(text, "after close");
+}
+
+#[gpui::test]
+fn closing_last_tab_of_pane_keeps_focus_in_remaining_chat(cx: &mut TestAppContext) {
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "fin-close-focus-2", vec![window], true);
+    resume(&mut rig, cx);
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let b_chat = pane(&rig, "b", &v);
+    v.update(|w, cx| w.focus(&b_chat.read(cx).composer_input.focus_handle(cx), cx));
+    act(&mut v, rig.main, Act::CloseTab("b".into()));
+    v.run_until_parked();
+    assert!(
+        rig.main
+            .read_with(&v, |ws, _| ws.live.splits.is_none())
+            .unwrap()
+    );
+    let focused = rig
+        .main
+        .update(&mut v, |ws, w, cx| {
+            ws.composer_input.focus_handle(cx).is_focused(w)
+        })
+        .unwrap();
+    assert!(
+        focused,
+        "flat composer must be focused after CloseTab collapses split"
+    );
+}

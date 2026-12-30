@@ -290,12 +290,16 @@ pub(super) fn dock(
     if !tree.place_block(&tabs, target, &place) {
         return;
     }
+    let was_split = ws.showing_split();
     ws.handle_shell_action(
         wings_shell::model::ShellAction::SelectTab(front.clone()),
         window,
         cx,
     );
     crate::workspace::chat_host::sync(ws, cx);
+    if was_split && ws.shell.active_nav.is_native() && !ws.showing_split() {
+        ws.focus_composer(window, cx);
+    }
     keep(ws, window, cx);
     cx.notify();
 }
