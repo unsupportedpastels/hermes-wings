@@ -44,6 +44,11 @@ fn now() -> u64 {
 }
 
 impl History {
+    /// Unix timestamp (seconds) until which rate-limited checks should wait, or `0`.
+    pub fn retry_at(&self) -> u64 {
+        self.retry_at
+    }
+
     /// Run on a worker. The endpoint is not a bridge argument or a preference.
     pub fn check(&mut self, commit: &str, tree: &str) -> Result<Value, &'static str> {
         self.fetch(HISTORY, commit, tree)
@@ -280,6 +285,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(history.fetch(&url, "private", ""), Err(LIMITED));
         }
+        assert!(history.retry_at() >= now());
         server.join().unwrap();
     }
 }

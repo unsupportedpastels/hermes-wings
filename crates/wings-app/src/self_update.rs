@@ -38,14 +38,15 @@ pub(crate) fn check(denied: bool) -> Value {
     let mut status = json!({"supported":true,"mechanism":mechanism,"branch":"main",
         "currentVersion":crate::live_project::live_project_glue::version_status::client_app_version(),"currentSha":COMMIT.unwrap_or_default(),
         "prestageSupported":false,"prestageStatus":"idle"});
-    let result = if denied {
-        Err("Checking is disabled in this session.")
+    let (result, retry_at) = if denied {
+        (Err("Checking is disabled in this session."), 0)
     } else {
         let mut history = HISTORY
             .get_or_init(Mutex::default)
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        history.check(COMMIT.unwrap_or_default(), TREE.unwrap_or_default())
+        let res = history.check(COMMIT.unwrap_or_default(), TREE.unwrap_or_default());
+        (res, history.retry_at())
     };
     match result {
         Ok(Value::Object(fields)) => {
@@ -63,6 +64,9 @@ pub(crate) fn check(denied: bool) -> Value {
         Err(message) => {
             status["error"] = json!("check-failed");
             status["message"] = json!(message);
+            if retry_at > 0 {
+                status["retryAt"] = json!(retry_at);
+            }
         }
     }
     status

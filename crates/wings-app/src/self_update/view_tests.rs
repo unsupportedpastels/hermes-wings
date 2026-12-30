@@ -1,0 +1,148 @@
+use super::*;
+
+#[gpui::test]
+fn failed_restart_clears_seal_only_when_staged_build_changed(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(State {
+            seal: Some("abc".into()),
+            confirming: true,
+            ..State::default()
+        });
+        handle(
+            Event::Failed("Another copy of Hermes Wings is open.".into()),
+            cx,
+        );
+        let s = cx.global::<State>();
+        assert_eq!(s.seal.as_deref(), Some("abc"));
+        assert!(!s.confirming);
+        assert!(s.error.is_some());
+
+        handle(Event::Failed(super::super::install::CHANGED.into()), cx);
+        let s = cx.global::<State>();
+        assert!(
+            s.seal.is_none(),
+            "stale seal must clear so user can rebuild"
+        );
+        assert!(s.error.is_some());
+    });
+}
+
+#[test]
+fn terminal_worker_event_waits_for_full_channel_instead_of_dropping() {
+    crate::install_test_guards();
+    let (tx, rx) = async_channel::bounded(1);
+    tx.try_send(Event::Step("old".into())).unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let sender = std::thread::spawn(move || {
+        let ok = deliver_to(&tx, Event::Done(Ok("seal".into())));
+        let _ = done_tx.send(ok);
+    });
+    std::thread::sleep(Duration::from_millis(40));
+    assert!(matches!(rx.recv_blocking(), Ok(Event::Step(_))));
+    let delivered = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    sender.join().unwrap();
+    assert!(delivered, "terminal worker event was dropped");
+    assert!(matches!(rx.try_recv(), Ok(Event::Done(Ok(ref s))) if s == "seal"));
+}
+
+#[gpui::test]
+fn failed_check_does_not_set_build_error_or_open_window(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(State::default());
+        handle(
+            Event::Checked(json!({
+                "error": "check-failed",
+                "message": "Could not reach GitHub.",
+                "retryAt": 5000
+            })),
+            cx,
+        );
+        assert!(cx.global::<State>().error.is_none());
+        assert!(cx.windows().is_empty());
+    });
+}
+
+#[gpui::test]
+fn checked_event_does_not_overwrite_unread_build_or_recovery_error(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(State {
+            error: Some("The update was interrupted. Restored your previous Hermes Wings.".into()),
+            ..State::default()
+        });
+        handle(
+            Event::Checked(json!({"error": "check-failed", "message": "offline"})),
+            cx,
+        );
+        assert_eq!(
+            cx.global::<State>().error.as_deref(),
+            Some("The update was interrupted. Restored your previous Hermes Wings.")
+        );
+        handle(Event::Checked(json!({"updateAvailable": false})), cx);
+        assert_eq!(
+            cx.global::<State>().error.as_deref(),
+            Some("The update was interrupted. Restored your previous Hermes Wings.")
+        );
+    });
+}
+
+#[test]
+fn next_check_delay_retries_sooner_and_respects_retry_at() {
+    crate::install_test_guards();
+    let mut s = State::default();
+    assert_eq!(next_check_delay(&s, 1_000), DAILY_CHECK);
+
+    s.check_error = Some("offline".into());
+    assert!(can_auto_check(&s));
+    assert_eq!(next_check_delay(&s, 1_000), RETRY_CHECK);
+
+    s.retry_at = 1_000 + 60;
+    assert_eq!(next_check_delay(&s, 1_000), RETRY_CHECK);
+
+    s.retry_at = 1_000 + 7_200;
+    assert_eq!(next_check_delay(&s, 1_000), Duration::from_secs(7_200));
+
+    s.error = Some("build failed".into());
+    assert!(!can_auto_check(&s));
+}
+
+#[gpui::test]
+fn auto_check_skips_when_unread_error_and_records_check_error_separately(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(|cx| {
+        cx.set_global(State {
+            error: Some("Build failed. Your installed Hermes Wings was not changed.".into()),
+            ..State::default()
+        });
+        handle(Event::AutoCheck, cx);
+        let s = cx.global::<State>();
+        assert!(!s.checking);
+        assert_eq!(
+            s.error.as_deref(),
+            Some("Build failed. Your installed Hermes Wings was not changed.")
+        );
+
+        cx.set_global(State::default());
+        handle(
+            Event::Checked(json!({
+                "error": "check-failed",
+                "message": "GitHub is limiting requests.",
+                "retryAt": 9_000
+            })),
+            cx,
+        );
+        let s = cx.global::<State>();
+        assert!(s.error.is_none());
+        assert_eq!(
+            s.check_error.as_deref(),
+            Some("GitHub is limiting requests.")
+        );
+        assert_eq!(s.retry_at, 9_000);
+        assert!(can_auto_check(s));
+
+        handle(Event::Checked(json!({"updateAvailable": false})), cx);
+        let s = cx.global::<State>();
+        assert!(s.check_error.is_none());
+        assert_eq!(s.retry_at, 0);
+    });
+}

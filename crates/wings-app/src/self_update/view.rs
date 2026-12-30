@@ -21,10 +21,14 @@ use wings_ui::{Theme, scale::px};
 
 static EVENTS: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
 pub(crate) const ROUTE: &str = "/settings?tab=about&page=wings-update";
+const INITIAL_CHECK: Duration = Duration::from_secs(15);
+const DAILY_CHECK: Duration = Duration::from_secs(24 * 60 * 60);
+const RETRY_CHECK: Duration = Duration::from_secs(60 * 60);
 
 enum Event {
     Open,
     Check,
+    AutoCheck,
     Checked(Value),
     Build(Option<String>),
     Step(String),
@@ -40,11 +44,46 @@ struct State {
     step: String,
     cancel: Option<Arc<AtomicBool>>,
     seal: Option<String>,
+    /// Build, restart, recovery, or log-open error. Kept until the person acts.
     error: Option<String>,
+    /// Failed update check (offline or rate limit). Never blocks automatic retries.
+    check_error: Option<String>,
+    retry_at: u64,
+    check_gen: u64,
     confirming: bool,
 }
 impl Global for State {}
 struct View;
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+fn can_auto_check(state: &State) -> bool {
+    state.error.is_none() && !state.checking && state.cancel.is_none() && state.seal.is_none()
+}
+fn next_check_delay(state: &State, now: u64) -> Duration {
+    if state.check_error.is_some() {
+        RETRY_CHECK.max(Duration::from_secs(state.retry_at.saturating_sub(now)))
+    } else {
+        DAILY_CHECK
+    }
+}
+fn schedule_check(delay: Duration, cx: &mut App) {
+    let state = cx.global_mut::<State>();
+    state.check_gen = state.check_gen.wrapping_add(1);
+    let generation = state.check_gen;
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(delay).await;
+        cx.update(|cx| {
+            if cx.global::<State>().check_gen == generation {
+                handle(Event::AutoCheck, cx);
+            }
+        });
+    })
+    .detach();
+}
 fn fail(state: &mut State, error: String) {
     if error == super::install::CHANGED {
         state.seal = None;
@@ -100,22 +139,7 @@ pub fn start(cx: &mut App) {
         }
     })
     .detach();
-    cx.spawn(async move |cx| {
-        cx.background_executor()
-            .timer(Duration::from_secs(15))
-            .await;
-        loop {
-            cx.update(|cx| {
-                if cx.global::<State>().error.is_none() {
-                    send(Event::Check);
-                }
-            });
-            cx.background_executor()
-                .timer(Duration::from_secs(24 * 60 * 60))
-                .await;
-        }
-    })
-    .detach();
+    schedule_check(INITIAL_CHECK, cx);
 }
 
 fn show(cx: &mut App) {
@@ -146,6 +170,26 @@ fn show(cx: &mut App) {
     })
     .detach();
 }
+fn start_check(manual: bool, cx: &mut App) {
+    let state = cx.global_mut::<State>();
+    state.checking = true;
+    state.check_error = None;
+    state.retry_at = 0;
+    if manual {
+        state.error = None;
+    }
+    if std::thread::Builder::new()
+        .name("wings-check".into())
+        .spawn(|| {
+            deliver(Event::Checked(check(false)));
+        })
+        .is_err()
+    {
+        state.checking = false;
+        state.check_error = Some("Cannot start update check.".into());
+        schedule_check(RETRY_CHECK, cx);
+    }
+}
 fn handle(event: Event, cx: &mut App) {
     let state = cx.global_mut::<State>();
     match event {
@@ -166,25 +210,33 @@ fn handle(event: Event, cx: &mut App) {
             if state.checking || state.cancel.is_some() || state.seal.is_some() {
                 return;
             }
-            state.checking = true;
-            state.error = None;
-            if std::thread::Builder::new()
-                .name("wings-check".into())
-                .spawn(|| {
-                    deliver(Event::Checked(check(false)));
-                })
-                .is_err()
-            {
-                fail(state, "Cannot start update check.".into());
+            start_check(true, cx);
+        }
+        Event::AutoCheck => {
+            if !can_auto_check(state) {
+                if !state.checking {
+                    schedule_check(DAILY_CHECK, cx);
+                }
+                return;
             }
+            start_check(false, cx);
         }
         Event::Checked(status) => {
             state.checking = false;
-            state.error = status["message"]
-                .as_str()
-                .filter(|_| status["error"].is_string())
-                .map(str::to_owned);
+            if status["error"].is_string() {
+                state.check_error = Some(
+                    status["message"]
+                        .as_str()
+                        .unwrap_or("Could not check for updates.")
+                        .to_owned(),
+                );
+                state.retry_at = status["retryAt"].as_u64().unwrap_or(0);
+            } else {
+                state.check_error = None;
+                state.retry_at = 0;
+            }
             state.status = status;
+            let delay = next_check_delay(state, now_secs());
             for window in cx.windows() {
                 if let Some(view) = window.downcast::<WingsWorkspace>() {
                     let _ = view.update(cx, |ws, _, cx| {
@@ -193,6 +245,7 @@ fn handle(event: Event, cx: &mut App) {
                     });
                 }
             }
+            schedule_check(delay, cx);
         }
         Event::Build(authorized) => {
             if state.checking
@@ -223,6 +276,8 @@ fn handle(event: Event, cx: &mut App) {
             state.cancel = Some(cancel.clone());
             state.step = "Preparing the update".into();
             state.error = None;
+            state.check_error = None;
+            state.retry_at = 0;
             let worker = move || {
                 let result = Layout::current().and_then(|layout| {
                     stage::prepare(
@@ -572,12 +627,12 @@ impl Render for View {
         {
             actions = actions.child(button("Open log", log));
         }
-        if let Some(error) = &state.error {
+        if let Some(error) = state.error.as_deref().or(state.check_error.as_deref()) {
             body = body.child(
                 div()
                     .text_color(theme.text_danger())
                     .pb(px(12.))
-                    .child(error.clone()),
+                    .child(error.to_owned()),
             );
         }
         if cfg!(target_os = "macos") && (state.seal.is_some() || status["updateAvailable"] == true)
@@ -624,51 +679,5 @@ fn short(value: &Value) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[gpui::test]
-    fn failed_restart_clears_seal_only_when_staged_build_changed(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            cx.set_global(State {
-                seal: Some("abc".into()),
-                confirming: true,
-                ..State::default()
-            });
-            handle(
-                Event::Failed("Another copy of Hermes Wings is open.".into()),
-                cx,
-            );
-            let s = cx.global::<State>();
-            assert_eq!(s.seal.as_deref(), Some("abc"));
-            assert!(!s.confirming);
-            assert!(s.error.is_some());
-
-            handle(Event::Failed(super::super::install::CHANGED.into()), cx);
-            let s = cx.global::<State>();
-            assert!(
-                s.seal.is_none(),
-                "stale seal must clear so user can rebuild"
-            );
-            assert!(s.error.is_some());
-        });
-    }
-
-    #[test]
-    fn terminal_worker_event_waits_for_full_channel_instead_of_dropping() {
-        crate::install_test_guards();
-        let (tx, rx) = async_channel::bounded(1);
-        tx.try_send(Event::Step("old".into())).unwrap();
-        let (done_tx, done_rx) = std::sync::mpsc::channel();
-        let sender = std::thread::spawn(move || {
-            let ok = deliver_to(&tx, Event::Done(Ok("seal".into())));
-            let _ = done_tx.send(ok);
-        });
-        std::thread::sleep(Duration::from_millis(40));
-        assert!(matches!(rx.recv_blocking(), Ok(Event::Step(_))));
-        let delivered = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        sender.join().unwrap();
-        assert!(delivered, "terminal worker event was dropped");
-        assert!(matches!(rx.try_recv(), Ok(Event::Done(Ok(ref s))) if s == "seal"));
-    }
-}
+#[path = "view_tests.rs"]
+mod tests;
