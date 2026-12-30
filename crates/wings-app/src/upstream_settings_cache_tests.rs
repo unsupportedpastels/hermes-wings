@@ -414,12 +414,15 @@ fn never_returns_stale_config_or_routing_from_api_request_and_drops_on_write() {
         br#"{"v":2}"#
     );
 
-    // Read-only POST does NOT drop cached schema or previews.
+    // Read-only / session-housekeeping POSTs do NOT drop cached schema or previews.
     let _ = up
         .api_request("POST", "/api/auth/ws-ticket", None, &[], &[])
         .unwrap();
     let _ = up
         .api_request("POST", "/api/webapp/experiments/evaluate", None, &[], b"{}")
+        .unwrap();
+    let _ = up
+        .api_request("POST", "/api/sessions/owner-backfill", None, &[], b"{}")
         .unwrap();
     assert_eq!(
         up.api_request("GET", "/api/config/schema", None, &[], &[])

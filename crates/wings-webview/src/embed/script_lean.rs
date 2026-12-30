@@ -42,7 +42,7 @@ function isSparePreload(task) {
 // sends in between may change it, so a question asked after that goes out for itself.
 var openReads = Object.create(null);
 var READ_CALL = /"method":"(?:client\.\w+|gateway\.ping|[\w.]+\.(?:get|list|list_all|active_list|status|state|tree|info|catalog|accounts|languages|roster|describe|options))"/;
-var READ_ONLY_POST = /^\/api\/(?:webapp\/(?:experiments\/evaluate|socket-ticket)|auth\/ws-ticket|metrics(?:\/|$))(?:[?#]|$)/;
+var READ_ONLY_POST = /^\/api\/(?:webapp\/(?:experiments\/evaluate|socket-ticket)|auth\/ws-ticket|sessions\/owner-backfill|metrics(?:\/|$))(?:[?#]|$)/;
 
 function forgetOpenReads() { openReads = Object.create(null); }
 

@@ -141,8 +141,11 @@ pub(super) fn is_read_only_write(method: &str, path: &str) -> bool {
             "/api/webapp/experiments/evaluate"
                 | "/api/webapp/socket-ticket"
                 | "/api/auth/ws-ticket"
+                | "/api/sessions/owner-backfill"
                 | "/api/metrics"
-        ) || path.starts_with("/api/metrics/"))
+        ) || path.starts_with("/api/metrics/")
+            || path.starts_with("/api/sessions/")
+            || path.starts_with("/api/profiles/sessions/"))
 }
 
 pub(super) fn has_no_store(headers: &[(String, String)]) -> bool {
