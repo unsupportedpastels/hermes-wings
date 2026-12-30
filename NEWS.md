@@ -2,6 +2,15 @@
 
 Newest first. Add a new numbered section when publishing changes under `crates/`.
 
+## Update 8 — 2026-12-30
+
+- You can now open the layout editor from the View menu, from the command palette, or by pressing Cmd+Shift+\ on macOS (Ctrl+Shift+\ on Windows and Linux).
+- The floating Layouts card can be dragged around to switch between Simple and Advanced modes, show or hide the chats sidebar, right panel, and status bar, flip sidebar sides, pick a built-in layout, or save and delete your own templates.
+- Choose New grid layout to split, merge, and resize zones on a grid canvas and apply the arrangement to your open chats; interlocking layouts that cannot be made from nested splits are flagged before saving.
+- Press Reset in the Layouts card or run Reset layout from the command palette to collapse splits back to one pane and restore default panel visibility and widths without closing your chats or losing drafts.
+- Narrow trailing split panes keep their tab names readable by placing Windows window buttons in a dedicated band above split headers and moving sidebar and overview toggles into the View menu when a trailing pane is narrow.
+- Restarting with tabs from multiple agents brings back the chat that was in front instead of switching to the start agent's last chat, unless you chose another chat while connecting.
+
 ## Update 7 — 2026-12-30
 
 - The update window now tells you what is new in plain words; the technical list is one click away under Show all changes.
