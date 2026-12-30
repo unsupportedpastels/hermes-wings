@@ -22,10 +22,10 @@ mod body;
 #[path = "hud/geometry.rs"]
 mod geometry;
 #[cfg(test)]
-#[path = "hud/socket.rs"]
+#[path = "hud/socket_tests.rs"]
 mod socket;
 #[cfg(test)]
-#[path = "hud/split.rs"]
+#[path = "hud/split_tests.rs"]
 mod split;
 
 struct Active {
