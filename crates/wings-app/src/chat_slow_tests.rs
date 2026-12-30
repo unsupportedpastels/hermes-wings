@@ -168,3 +168,34 @@ fn a_waiting_chat_that_leaves_the_screen_is_paused(cx: &mut TestAppContext) {
     answer(&rig, cx, "a", &mut held);
     assert_eq!(traffic(&mut rig).1, []);
 }
+
+/// The jump a reader asked for in one pane outlasts a move to a pane whose chat
+/// still opens, and never turns up there.
+#[gpui::test]
+fn a_wanted_message_stays_with_its_own_pane(cx: &mut TestAppContext) {
+    use crate::workspace::workspace_scroll::timeline_glue::navigation as rail;
+    let window = divided(saved(&["a", "b"], 0, &[]), Edge::Right);
+    let mut rig = launch(cx, "wanted-pair", vec![window], true);
+    sync(cx, rig.main);
+    let (mut held, _) = traffic(&mut rig);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    act(&mut v, rig.main, Act::SelectTab("a".into()));
+    let (more, _) = traffic(&mut rig);
+    held.extend(more);
+    let (id, _) = held.iter().find(|(_, chat)| chat == "a").unwrap();
+    let long = json!({"session_id": "rt:a", "stored_session_id": "a", "message_count": 50,
+        "messages_omitted": true, "messages": [{"row_id": 41, "role": "user", "content": "Late"}]});
+    let result = Ok(long);
+    events(&rig, cx, vec![Event::Result { id: *id, result }]);
+    sync(cx, rig.main);
+    let (a, b) = (pane(&rig, "a", cx), pane(&rig, "b", cx));
+    a.update(cx, |ws, cx| rail::want_for_test(ws, 7, cx));
+    let wanted =
+        |cx: &TestAppContext| [&a, &b].map(|p| p.read_with(cx, |ws, _| rail::wanted_for_test(ws)));
+    assert_eq!(wanted(cx), [true, false]);
+    for front in ["b", "a", "b"] {
+        act(&mut v, rig.main, Act::SelectTab(front.into()));
+        sync(cx, rig.main);
+        assert_eq!(wanted(cx), [true, false], "{front} in front");
+    }
+}

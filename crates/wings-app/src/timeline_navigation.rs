@@ -434,6 +434,16 @@ pub(super) fn edge(ws: &mut Ws, dy: f32, cx: &mut Context<Ws>) {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn want_for_test(ws: &mut Ws, row: u64, cx: &mut Context<Ws>) {
+    wanted::want(ws, row, cx);
+}
+
+#[cfg(test)]
+pub(crate) fn wanted_for_test(ws: &Ws) -> bool {
+    ws.timeline.wanted.is_some()
+}
+
 /// Every click ends at the message, at a loading tick, or at a notice why not.
 pub(super) fn click(ws: &mut Ws, owner: Option<&Owner>, id: &str, cx: &mut Context<Ws>) {
     wanted::clear_notice(ws, cx);
