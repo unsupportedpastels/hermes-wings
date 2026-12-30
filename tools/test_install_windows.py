@@ -292,9 +292,9 @@ class InstallWindowsTests(unittest.TestCase):
         ok = self.install("-DryRun", WINGS_TEST_FREE_GB="3", WINGS_TEST_REUSABLE_GB="4")
         self.assertEqual(ok.returncode, 0, ok.stderr)
 
-        staged = self.root / "staged"
+        self.dest = self.root / "staged"
         clear = self.install(
-            "-StageOnly", "-Dest", str(staged), "-DryRun",
+            "-StageOnly", "-DryRun",
             WINGS_TEST_FREE_GB="0", WINGS_TEST_REUSABLE_GB="7",
         )
         self.assertEqual(clear.returncode, 0, clear.stderr)
