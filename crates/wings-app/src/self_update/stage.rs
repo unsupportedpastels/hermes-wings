@@ -13,7 +13,7 @@ use std::{
 use wings_protocol::source_update::{bundle_digest, object_id};
 
 pub(super) const ORIGIN: &str = "https://github.com/unsupportedpastels/hermes-wings.git";
-const AGAIN: &str = "The public branch moved. Check again before updating.";
+const AGAIN: &str = "A newer version was published. Check again before updating.";
 const STOP: &str = "Update canceled. Your installed app is unchanged.";
 const HISTORY: &str = "The installed version is not a verified ancestor of main. Nothing was installed. Check the repository history before updating manually.";
 
@@ -298,7 +298,7 @@ pub(super) fn prepare(
             "Install Git with your package manager, for example: sudo apt install git"
         }));
     }
-    show("Downloading Hermes Wings from main".into());
+    show("Downloading Hermes Wings".into());
     run(
         git(&["init", "--quiet", "--template="]),
         &log,

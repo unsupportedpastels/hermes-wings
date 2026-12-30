@@ -611,11 +611,9 @@ impl Render for View {
             .font_family(wings_ui::faces::body())
             .text_size(px(14.))
             .child(div().text_size(px(21.)).child("Hermes Wings"))
-            .child(
-                div()
-                    .text_color(theme.text_tertiary())
-                    .child(format!("Installed: {installed}  {date}     main: {latest}")),
-            )
+            .child(div().text_color(theme.text_tertiary()).child(format!(
+                "Installed: {installed}  {date}     Latest: {latest}"
+            )))
             .child(div().text_size(px(16.)).child(title.to_owned()))
             .child(body)
             .child(actions)
