@@ -116,11 +116,26 @@ pub(super) fn header(
             }
         });
     });
-    let right = ws.shell.shows(wings_shell::narrow::Side::Right);
+    let beside = column_at_end(ws);
     Some((
-        render_chat_group(&state, right, &ws.theme, &on_action, Some(info)),
+        render_chat_group(&state, beside, &ws.theme, &on_action, Some(info)),
         bounds,
     ))
+}
+
+/// Whether a side column lies between the chats and the window's end. It then
+/// makes room for the window buttons, otherwise the last strip has to.
+pub(crate) fn column_at_end(ws: &Ws) -> bool {
+    use crate::workspace_actions::browser_pane::RightPaneMode;
+    use wings_shell::narrow::Side;
+    if ws.shell.mirrored_dock() {
+        return ws.shell.shows(Side::Left);
+    }
+    let pane = &ws.browser_pane;
+    ws.shell.docks(Side::Right)
+        && (ws.shell.overview_open
+            || pane.tools.front().is_some()
+            || pane.mode != RightPaneMode::Closed)
 }
 
 /// A key first tries the strip under the pointer, then the selected one and

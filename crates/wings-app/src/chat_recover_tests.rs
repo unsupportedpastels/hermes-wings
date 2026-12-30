@@ -558,3 +558,47 @@ fn a_file_card_in_a_pane_opens_the_windows_panel(cx: &mut TestAppContext) {
         "the card does not say that its file is shown"
     );
 }
+
+/// Windows and Linux draw their window buttons over the last strip. It has to
+/// know whether a panel is there, not whether one could be.
+#[gpui::test]
+fn the_last_strip_leaves_room_for_the_window_buttons(cx: &mut TestAppContext) {
+    use crate::workspace::chat_host::groups::column_at_end;
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "split-buttons", vec![window], true);
+    resume(&mut rig, cx);
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let mut seen = std::collections::HashSet::new();
+    for (overview, tool, flipped, list) in [
+        (false, false, false, true),
+        (true, false, false, true),
+        (false, true, false, true),
+        (false, false, true, true),
+        (false, false, true, false),
+    ] {
+        rig.main
+            .update(&mut v, |ws, w, cx| {
+                ws.shell.overview_open = overview;
+                ws.shell.panes_flipped = flipped;
+                ws.shell.sidebar_open = list;
+                let files = crate::right_panel::Tool::Files;
+                if tool {
+                    crate::right_panel::open(ws, files, w, cx);
+                } else {
+                    crate::right_panel::close(ws, files, w, cx);
+                }
+                cx.notify();
+            })
+            .unwrap();
+        v.run_until_parked();
+        let chats = v.debug_bounds("portal-center-slot").unwrap();
+        let end = v.debug_bounds("portal-workspace-frame").unwrap();
+        let drawn = end.right() - chats.right() > gpui::px(20.);
+        let says = rig.main.read_with(&v, |ws, _| column_at_end(ws)).unwrap();
+        let case = (overview, tool, flipped, list);
+        assert_eq!(says, drawn, "{case:?}");
+        seen.insert(drawn);
+    }
+    assert_eq!(seen.len(), 2);
+}
