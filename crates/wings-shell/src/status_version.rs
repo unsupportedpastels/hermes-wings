@@ -22,6 +22,13 @@ const UPDATE_ROUTE: &str = "/settings?tab=about&page=wings-update";
 const VERSION_ICON_SIZE: f32 = 12.0;
 const UPDATING_LABEL: &str = "Updating";
 const RESTART_SHORT_LABEL: &str = "Restart";
+/// Coarse step cap for the main-window status bar spinner during long background builds.
+pub(crate) const UPDATING_SPINNER_MAX_FPS: f32 = 4.0;
+
+pub(crate) fn with_updating_spinner_scope<R>(paused: bool, f: impl FnOnce() -> R) -> R {
+    let fps = anim::indicator_fps().min(UPDATING_SPINNER_MAX_FPS);
+    anim::with_scope(paused, fps, f)
+}
 
 /// Background update state shown on the client version chip when the native
 /// update window is closed or an update is staged and waiting for restart.
@@ -133,7 +140,9 @@ pub(crate) fn build_client_version_chip(
                                 "portal-status-bar-client-update-spinner-still".to_owned()
                             })
                         })
-                        .child(spinner(VERSION_ICON_SIZE, fg)),
+                        .child(with_updating_spinner_scope(still, || {
+                            spinner(VERSION_ICON_SIZE, fg)
+                        })),
                 );
             (mark, "Hermes Wings updating", UPDATING_LABEL)
         }

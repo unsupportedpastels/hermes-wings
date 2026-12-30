@@ -208,3 +208,47 @@ fn updating_and_ready_never_push_other_entries_out_of_narrow_status_bar(cx: &mut
         }
     }
 }
+
+#[gpui::test]
+fn updating_spinner_caps_fps_for_this_entry_only(cx: &mut TestAppContext) {
+    let inner_20 = anim::with_scope(false, 20.0, || {
+        let capped = super::with_updating_spinner_scope(false, anim::indicator_fps);
+        assert_eq!(anim::indicator_fps(), 20.0);
+        capped
+    });
+    assert_eq!(inner_20, super::UPDATING_SPINNER_MAX_FPS);
+    assert_eq!(inner_20, 4.0);
+
+    let inner_24 = anim::with_scope(false, 24.0, || {
+        super::with_updating_spinner_scope(false, anim::indicator_fps)
+    });
+    assert_eq!(inner_24, 4.0);
+
+    // A stricter outer limit and paused state remain intact.
+    let (inner_2, inner_paused) = anim::with_scope(true, 2.0, || {
+        super::with_updating_spinner_scope(anim::is_paused(), || {
+            (anim::indicator_fps(), anim::is_paused())
+        })
+    });
+    assert_eq!(inner_2, 2.0);
+    assert!(inner_paused);
+
+    // Rendering the full Updating status bar leaves sibling scope FPS untouched.
+    let handler: ShellActionHandler = Rc::new(|_, _, _| {});
+    let mut state = ShellState::default();
+    state.status_bar = full_model(ClientUpdateState::Updating);
+    anim::with_scope(false, 20.0, || {
+        let _ = render_status_bar_band_for_state(&state, &Theme::dark(), &handler);
+        assert_eq!(anim::indicator_fps(), 20.0);
+        assert!(!anim::is_paused());
+    });
+
+    // Spinner still renders when active and switches to still when paused.
+    let (_, _, _, _, mut active) =
+        open_bar(cx, 800.0, full_model(ClientUpdateState::Updating), false);
+    assert!(active.debug_bounds(SPINNER_SEL).is_some());
+    assert!(active.debug_bounds(SPINNER_STILL_SEL).is_none());
+    let (_, _, _, _, mut paused) =
+        open_bar(cx, 800.0, full_model(ClientUpdateState::Updating), true);
+    assert!(paused.debug_bounds(SPINNER_STILL_SEL).is_some());
+}
