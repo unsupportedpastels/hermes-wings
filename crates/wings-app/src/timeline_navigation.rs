@@ -195,6 +195,7 @@ fn rebuild(ws: &mut Ws, owner: &Owner, cx: &App) {
 }
 
 pub(crate) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
+    wanted::sync_notice(ws, cx);
     let eligible = super::super::can_auto_scroll(ws)
         && !ws.workspace.transcript.hide_timeline
         && ws.workspace.transcript.has_older
@@ -348,6 +349,7 @@ pub(super) fn start(
                     ws.transcript_follow
                         .jump_to_offset(&ws.transcript_scroll, 0.0);
                     ws.timeline.landing = Some(ws.transcript_scroll.offset().y);
+                    wanted::clear_notice(ws, cx);
                 }
                 Ok(Reply::Detail(row)) => {
                     if let Some(mut shown) =
@@ -434,6 +436,7 @@ pub(super) fn edge(ws: &mut Ws, dy: f32, cx: &mut Context<Ws>) {
 
 /// Every click ends at the message, at a loading tick, or at a notice why not.
 pub(super) fn click(ws: &mut Ws, owner: Option<&Owner>, id: &str, cx: &mut Context<Ws>) {
+    wanted::clear_notice(ws, cx);
     if owner.is_some_and(|o| ws.workspace.active_session_id.as_ref() != Some(&o.scope.session)) {
         return wanted::elsewhere(ws, cx);
     }

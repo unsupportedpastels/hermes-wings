@@ -247,3 +247,93 @@ fn ticks_work_beside_an_open_side_panel(cx: &mut TestAppContext) {
         rig.close();
     }
 }
+
+#[gpui::test]
+fn jump_notice_clears_on_click_arrival_and_chat_change_only(cx: &mut TestAppContext) {
+    use wings_shell::model::{ToastItem, ToastTone};
+    let mut rig = two_agents(cx);
+    let ids = |rig: &mut Rig| -> Vec<String> {
+        rig.win
+            .read_with(&rig.v, |ws, _| {
+                ws.shell.toasts.iter().map(|t| t.id.clone()).collect()
+            })
+            .unwrap()
+    };
+    rig.win
+        .update(&mut rig.v, |ws, _, _| {
+            ws.shell.push_toast(ToastItem::new(
+                "keep-me",
+                "Other warning",
+                ToastTone::Warning,
+            ));
+        })
+        .unwrap();
+
+    // A refused jump shows the warning toast; matching the pin (defaultDuration('warning') = 0),
+    // advancing the clock alone leaves both warning toasts on screen.
+    rig.script(|s| s.refuse = Some(500));
+    rig.click(5, 16);
+    rig.idle(60);
+    assert_eq!(ids(&mut rig), ["keep-me", "timeline-jump"]);
+    rig.v.executor().advance_clock(Duration::from_secs(60));
+    rig.idle(3);
+    assert_eq!(ids(&mut rig), ["keep-me", "timeline-jump"]);
+
+    // 1. A new click on a marker removes `timeline-jump` right away while keeping `keep-me`.
+    rig.script(|s| {
+        s.refuse = None;
+        s.slow = Duration::from_millis(400);
+    });
+    rig.click(3, 16);
+    assert!(rig.loading().is_some(), "jump 3 should still be in flight");
+    assert_eq!(ids(&mut rig), ["keep-me"], "cleared on new marker click");
+
+    // 2. When a jump arrives, any `timeline-jump` notice present is cleared (keeping `keep-me`).
+    rig.win
+        .update(&mut rig.v, |ws, _, cx| {
+            let mut t = ToastItem::new(
+                "timeline-jump",
+                "Couldn't go to that message",
+                ToastTone::Warning,
+            );
+            t.message = Some("stale".into());
+            ws.shell.push_toast(t);
+            cx.notify();
+        })
+        .unwrap();
+    for _ in 0..120 {
+        rig.idle(2);
+        if rig.loading().is_none() && there(rig.place("ask 3")) {
+            break;
+        }
+    }
+    assert!(there(rig.place("ask 3")), "{:?}", rig.place("ask 3"));
+    assert_eq!(ids(&mut rig), ["keep-me"], "cleared on jump arrival");
+
+    // 3. Changing chats (and agents with the same session id) removes `timeline-jump` only,
+    // while a reconnect in the same chat keeps it.
+    rig.script(|s| s.slow = Duration::ZERO);
+    rig.win
+        .update(&mut rig.v, |ws, _, cx| {
+            navigation::latest(ws);
+            navigation::wanted::gone(ws, cx);
+            ws.live.connection_generation += 1;
+        })
+        .unwrap();
+    rig.show();
+    assert_eq!(ids(&mut rig), ["keep-me", "timeline-jump"]);
+    rig.open_peer(Peer::Chat);
+    rig.show();
+    assert_eq!(ids(&mut rig), ["keep-me"], "cleared on chat change");
+
+    rig.win
+        .update(&mut rig.v, |ws, _, cx| {
+            navigation::wanted::gone(ws, cx);
+        })
+        .unwrap();
+    assert_eq!(ids(&mut rig), ["keep-me", "timeline-jump"]);
+    rig.open_peer(Peer::Agent);
+    rig.show();
+    assert_eq!(ids(&mut rig), ["keep-me"], "cleared on agent change");
+    rig.close();
+}

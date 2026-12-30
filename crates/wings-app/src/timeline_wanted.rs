@@ -16,10 +16,32 @@ const PATIENCE: Duration = Duration::from_secs(15);
 /// Layouts a jump may take: rows that were never drawn have estimated heights.
 const LAYOUTS: u8 = 8;
 
+const TOAST_ID: &str = "timeline-jump";
 const TITLE: &str = "Couldn't go to that message";
 const SLOW: &str = "It took too long to load. Try again.";
 const GONE: &str = "It is no longer in this chat, or it could not be loaded.";
 const ELSEWHERE: &str = "Another chat is open now.";
+
+/// Chat identity when the `timeline-jump` notice was shown (excludes `connection_generation` so
+/// a reconnect to the same chat keeps it, while switching chats/agents/machines clears it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in super::super) struct NoticeChat {
+    connection_id: String,
+    profile: String,
+    view: Option<u64>,
+    session: Option<String>,
+}
+
+impl NoticeChat {
+    fn capture(ws: &Ws) -> Self {
+        Self {
+            connection_id: ws.workspace.connection_id.clone(),
+            profile: ws.workspace.active_profile.clone(),
+            view: ws.live.last_timeline_rev.map(|r| r.0),
+            session: ws.workspace.active_session_id.clone(),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(in super::super) struct Wanted {
@@ -50,10 +72,34 @@ fn displayed(ws: &Ws) -> Option<(u64, &str)> {
 }
 
 pub(super) fn say(ws: &mut Ws, why: &str, cx: &mut Context<Ws>) {
-    let mut toast = ToastItem::new("timeline-jump", TITLE, ToastTone::Warning);
+    // Warning toasts stay until dismissed, matching the pin (`defaultDuration('warning') = 0`).
+    let mut toast = ToastItem::new(TOAST_ID, TITLE, ToastTone::Warning);
     toast.message = Some(why.to_owned());
     ws.shell.push_toast(toast);
+    ws.timeline.notice_chat = Some(NoticeChat::capture(ws));
     cx.notify();
+}
+
+/// Removes only the `timeline-jump` notice, leaving every other toast untouched.
+pub(crate) fn clear_notice(ws: &mut Ws, cx: &mut Context<Ws>) {
+    ws.timeline.notice_chat = None;
+    if ws.shell.dismiss_toast(TOAST_ID) {
+        cx.notify();
+    }
+}
+
+/// Drops `timeline-jump` once the window displays a different chat.
+pub(super) fn sync_notice(ws: &mut Ws, cx: &mut Context<Ws>) {
+    let Some(shown_in) = ws.timeline.notice_chat.as_ref() else {
+        return;
+    };
+    if !ws.shell.toasts.iter().any(|t| t.id == TOAST_ID) {
+        ws.timeline.notice_chat = None;
+        return;
+    }
+    if *shown_in != NoticeChat::capture(ws) {
+        clear_notice(ws, cx);
+    }
 }
 
 pub(super) fn elsewhere(ws: &mut Ws, cx: &mut Context<Ws>) {
@@ -249,6 +295,7 @@ fn find(mark: &Mark, fresh: &[Mark], whole: bool, old: &[Mark]) -> Option<u64> {
 
 /// Goes to a message of the shown rows and stays with it until its real place is known.
 pub(super) fn land(ws: &mut Ws, id: String, cx: &mut Context<Ws>) {
+    clear_notice(ws, cx);
     let left = LAYOUTS;
     step(ws, &id, cx);
     ws.timeline.landing_on = Some(Landing {
@@ -291,11 +338,14 @@ pub(crate) fn settle(ws: &mut Ws, cx: &mut Context<Ws>) -> bool {
     }) && !ws.transcript_follow.is_following_bottom();
     if there && landing.steady && has_mounted_message_blocks(tr, index) {
         ws.timeline.landing = Some(ws.transcript_scroll.offset().y);
+        clear_notice(ws, cx);
         return true;
     }
     if landing.left == 0 {
         if top.is_none() {
             gone(ws, cx);
+        } else {
+            clear_notice(ws, cx);
         }
         return false;
     }

@@ -174,6 +174,7 @@ pub(crate) struct TimelineController {
     navigation: navigation::Navigation,
     wanted: Option<navigation::wanted::Wanted>,
     landing_on: Option<navigation::wanted::Landing>,
+    notice_chat: Option<navigation::wanted::NoticeChat>,
 }
 
 impl TimelineController {

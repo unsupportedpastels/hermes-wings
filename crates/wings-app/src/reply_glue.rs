@@ -627,12 +627,14 @@ pub(crate) fn jump_to_reply(ws: &mut WingsWorkspace, target_id: &str, cx: &mut C
         find_reply_target_index(msgs, &format!("row-{key}"))
     });
     if let Some(idx) = resolved {
+        workspace_scroll::timeline_glue::navigation::wanted::clear_notice(ws, cx);
         clear_stale_message_tops_in(ws, cx);
         workspace_scroll::scroll_to_message_index(ws, idx);
         let resolved_id = ws.workspace.transcript.messages[idx].id.clone();
         let _ = selection_glue::pulse_reply_target(ws, &resolved_id, cx);
         cx.notify();
     } else if ws.workspace.transcript.has_older {
+        workspace_scroll::timeline_glue::navigation::wanted::clear_notice(ws, cx);
         workspace_scroll::older::load_reply(ws, target_id, cx);
     } else {
         workspace_scroll::timeline_glue::navigation::wanted::gone(ws, cx);
