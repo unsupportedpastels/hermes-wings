@@ -117,6 +117,8 @@ fn ws_req(addr: SocketAddr, path: &str, origin: &str, ticket: &str) -> String {
 fn shared_server_isolates_ws_and_plugin_tickets_and_revokes_on_drop() {
     let _lock = lock_preferred_port_range();
     let dir = make_dir("iso");
+    let marker = format!("wings-scope-marker-{}", std::process::id());
+    std::fs::write(dir.join("index.html"), format!("<!doctype html>{marker}")).unwrap();
     let plugin_file = dir.join("plugin.js");
     std::fs::write(&plugin_file, b"export default { id: 'demo' };").unwrap();
 
@@ -279,9 +281,33 @@ fn shared_server_isolates_ws_and_plugin_tickets_and_revokes_on_drop() {
     assert!(fetch_plugin(&pt2, Some(&tok2)).starts_with("HTTP/1.1 200 "));
 
     // Dropping last handle stops the listener.
+    let dropped = s2.is_dropped_probe();
+    assert!(!dropped());
     drop(s2);
+    assert!(dropped(), "ServerInner must drop when last handle drops");
+    // 41937 lies inside Linux's ephemeral port range (32768..=60999): skip TCP
+    // self-connects (local == peer) and tolerate an unrelated process grabbing it,
+    // while failing if our own server still answers.
+    let mut held_self = Vec::new();
     // wings:loopback-only
-    assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_err());
+    while let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(100)) {
+        if stream.local_addr().ok() == Some(addr) && held_self.len() < 4 {
+            held_self.push(stream);
+            continue;
+        }
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+        let req = format!("GET /index.html HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(req.as_bytes());
+        let mut buf = Vec::new();
+        let _ = stream.read_to_end(&mut buf);
+        let reply = String::from_utf8_lossy(&buf);
+        assert!(
+            !reply.contains(&marker),
+            "stopped server still answered: {reply}"
+        );
+        break;
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
 }

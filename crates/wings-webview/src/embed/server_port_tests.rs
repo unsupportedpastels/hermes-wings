@@ -7,6 +7,13 @@ use std::io::Write;
 use std::sync::Barrier;
 use std::time::Instant;
 
+impl PortalLoopbackServer {
+    pub(crate) fn is_dropped_probe(&self) -> impl Fn() -> bool {
+        let weak = Arc::downgrade(&self.inner);
+        move || weak.strong_count() == 0
+    }
+}
+
 struct BlockingWsUpstream(Arc<Barrier>, Arc<Mutex<mpsc::Receiver<()>>>);
 impl PortalUpstream for BlockingWsUpstream {
     fn api_request(
