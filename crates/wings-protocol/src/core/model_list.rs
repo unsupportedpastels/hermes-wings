@@ -223,6 +223,7 @@ impl Client {
     }
 
     fn put_model_list_away(&mut self) {
+        self.picker_usage.raw_unscoped_models.remove(&self.slot);
         let list = KeptList {
             models: std::mem::take(&mut self.models),
             catalog: std::mem::take(&mut self.model_catalog),
@@ -233,6 +234,7 @@ impl Client {
 
     /// The connection of agent `slot`, which is not in front, is given up.
     pub(super) fn keep_model_list_of(&mut self, slot: u64) {
+        self.picker_usage.raw_unscoped_models.remove(&slot);
         let Some(gone) = self.parked.get_mut(&slot) else {
             return;
         };
@@ -255,5 +257,20 @@ impl Client {
             kept: std::mem::take(&mut self.picker_usage.lists.kept),
             ..Default::default()
         }
+    }
+
+    /// Non-secret SHA-256 identity digest of the active gateway connection (origin + auth + headers).
+    pub fn active_connection_digest(&self) -> Option<[u8; 32]> {
+        self.connection
+            .as_ref()
+            .map(crate::http_proxy::connection_identity_digest)
+    }
+
+    /// Raw JSON of the latest unscoped (`session_id`-less) `model.options` reply for this slot and
+    /// active profile, along with its picker revision. Kept in memory only.
+    pub fn unscoped_model_options_json(&self) -> Option<(u64, std::sync::Arc<Vec<u8>>)> {
+        self.connection.as_ref()?;
+        let (profile, rev, bytes) = self.picker_usage.raw_unscoped_models.get(&self.slot)?;
+        (profile == self.profile()).then(|| (*rev, std::sync::Arc::clone(bytes)))
     }
 }

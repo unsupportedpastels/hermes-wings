@@ -135,6 +135,20 @@ impl Client {
             .insert(self.slot, Instant::now());
         let of_chat =
             !field(v, "session_id").is_empty() || scope.is_some_and(|s| !s.session_id.is_empty());
+        if !of_chat
+            && !self.model_catalog.is_empty()
+            && let Ok(bytes) = serde_json::to_vec(v)
+            && bytes.len() <= 2 * 1024 * 1024
+        {
+            self.picker_usage.raw_unscoped_models.insert(
+                self.slot,
+                (
+                    self.profile().to_owned(),
+                    self.picker_usage.revision,
+                    std::sync::Arc::new(bytes),
+                ),
+            );
+        }
         for row in &mut self.model_catalog {
             let mut on_demand = old.iter().filter(|p| p.is_on_demand_usage());
             let Some(prev) = on_demand.find(|p| p.slug == row.slug) else {

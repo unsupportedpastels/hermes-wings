@@ -295,3 +295,38 @@ fn a_late_answer_for_an_equal_chat_on_another_machine_is_not_taken() {
     r.dial(ONE);
     assert!(r.slugs().is_empty(), "nothing was ever known here");
 }
+
+#[test]
+fn unscoped_model_options_json_keeps_only_unscoped_answers_and_clears_on_change() {
+    let mut r = Rig::new();
+    let reads = r.reads();
+    let (_, id, _) = reads
+        .iter()
+        .find(|(_, id, _)| {
+            r.c.pending
+                .get(id)
+                .is_some_and(|p| matches!(p.action, Action::Models))
+        })
+        .expect("initial unscoped model.options");
+    let id = *id;
+    r.answer(id, Ok(list("nous")));
+    let (rev, bytes) =
+        r.c.unscoped_model_options_json()
+            .expect("unscoped snapshot kept");
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["provider"], "nous");
+    assert_eq!(parsed["providers"][0]["slug"], "nous");
+
+    // A chat-scoped answer must not overwrite the unscoped snapshot.
+    let scoped_id = open_s1(&mut r);
+    r.answer(scoped_id, Ok(json!({"session_id": "s1", "provider": "other", "providers": [{"slug": "other", "models": ["x"]}]})));
+    let (rev2, bytes2) =
+        r.c.unscoped_model_options_json()
+            .expect("unscoped snapshot kept");
+    assert_eq!(rev2, rev);
+    assert_eq!(bytes2.as_ref(), bytes.as_ref());
+
+    // Switching gateway drops the raw snapshot for the old gateway.
+    r.dial(TWO);
+    assert!(r.c.unscoped_model_options_json().is_none());
+}

@@ -77,6 +77,8 @@ pub(in crate::core) struct PickerUsageState {
     pub latest_speed_rpc: HashMap<(u64, u64, u64), u64>,
     pub confirmed_speed_rpc: HashMap<(u64, u64, u64), u64>,
     pub option_write_outcomes: Vec<ModelOptionOutcome>,
+    /// Raw JSON of the latest unscoped (`session_id`-less) `model.options` reply per slot, in memory only.
+    pub raw_unscoped_models: HashMap<u64, (String, u64, std::sync::Arc<Vec<u8>>)>,
     pub lists: super::super::model_list::ModelLists,
 }
 
@@ -125,6 +127,7 @@ impl PickerUsageState {
         self.confirmed_speed_rpc.clear();
         self.option_write_outcomes.clear();
         self.new_chat_picks.clear();
+        self.raw_unscoped_models.remove(&slot);
         self.list_line_changed(slot);
     }
 
