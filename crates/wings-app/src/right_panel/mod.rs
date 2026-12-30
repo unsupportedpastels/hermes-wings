@@ -256,6 +256,14 @@ impl Scope {
     fn same_chat(&self, other: &Self) -> bool {
         self.generation == other.generation && self.key() == other.key()
     }
+
+    /// True when `other` is the same projected view after its chat folder arrived on resume.
+    pub(super) fn same_delivery_binding(&self, other: &Self) -> bool {
+        self.same_chat(other)
+            && self.view == other.view
+            && self.cwd.is_none()
+            && other.cwd.is_some()
+    }
 }
 
 /// Per-window state of the tool panel.

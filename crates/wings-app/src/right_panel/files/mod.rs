@@ -152,6 +152,9 @@ impl FilesState {
 
 /// Prepares the tree for the shown chat; called for every frame the tool is in front.
 pub(super) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) {
+    if let Some(scope) = ws.browser_pane.tools.scope().cloned() {
+        card::adopt_folder(ws, &scope);
+    }
     card::retire(ws, cx);
     let scope = ws.browser_pane.tools.scope().cloned();
     let root = scope.as_ref().and_then(|c| c.cwd.clone());
@@ -169,7 +172,15 @@ pub(super) fn sync(ws: &mut Ws, window: &mut Window, cx: &mut Cx<'_>) {
             preview,
             ..FilesState::default()
         };
-        let left = std::mem::replace(&mut panel.files, next);
+        let mut left = std::mem::replace(&mut panel.files, next);
+        if panel.files.preview.is_none()
+            && left.root.is_empty()
+            && let Some(shown) = left
+                .preview
+                .take_if(|p| card::is_delivery_for(p, scope.as_ref()))
+        {
+            panel.files.preview = Some(shown);
+        }
         // Edits wait for their chat to come back.
         if let Some(shown) = left.preview.filter(preview::Shown::holds_edits) {
             panel.drafts.insert(left.project, shown);

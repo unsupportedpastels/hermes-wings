@@ -262,6 +262,27 @@ pub(super) fn hide(ws: &mut Ws, w: &mut Window, cx: &mut Cx<'_>) {
     }
 }
 
+/// Keeps a delivered preview bound to the same view when its chat folder arrives on resume.
+pub(super) fn adopt_folder(ws: &mut Ws, scope: &Scope) {
+    if let Some(delivery) = panel::state(ws)
+        .files
+        .preview
+        .as_mut()
+        .and_then(|p| p.delivery.as_mut())
+        && delivery.target.scope.same_delivery_binding(scope)
+    {
+        delivery.target.scope.cwd.clone_from(&scope.cwd);
+    }
+}
+
+pub(super) fn is_delivery_for(shown: &super::preview::Shown, scope: Option<&Scope>) -> bool {
+    shown
+        .delivery
+        .as_ref()
+        .zip(scope)
+        .is_some_and(|(d, s)| d.target.scope == *s)
+}
+
 pub(super) fn retire(ws: &mut Ws, cx: &App) {
     let Some(shown) = ws.browser_pane.tools.files.preview.as_ref() else {
         return;
