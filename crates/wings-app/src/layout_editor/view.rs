@@ -386,7 +386,7 @@ pub(super) fn render(
                         .text_size(px(11.0))
                         .text_color(quiet)
                         .truncate()
-                        .child(s::ZONES_EDIT_HINT),
+                        .child("Pick a layout, or drag tabs between panes."),
                 ),
         )
         .child(
@@ -599,7 +599,7 @@ pub(super) fn render(
                 .cursor_pointer()
                 .hover(|st| st.underline())
                 .on_click(cx.listener(|ws, _, w, cx| begin_save_current(ws, w, cx)))
-                .child(s::ZONES_SAVE_CURRENT_AS)
+                .child("Save current layout")
                 .into_any_element()
         };
         div()

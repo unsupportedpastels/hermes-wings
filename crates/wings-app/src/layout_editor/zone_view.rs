@@ -460,13 +460,11 @@ pub(super) fn render(
                     div()
                         .text_size(px(font_size::PORTAL_TYPE_UI_SIZE))
                         .font_weight(Theme::weight_semibold())
-                        .child(s::ZONES_ZONE_EDITOR_TITLE),
+                        .child("Draw layout"),
                 )
-                .child(div().text_size(px(11.0)).text_color(quiet).child(format!(
-                    "{}Shift{}",
-                    s::ZONES_EDITOR_HINT_PRE,
-                    s::ZONES_EDITOR_HINT_POST
-                ))),
+                .child(div().text_size(px(11.0)).text_color(quiet).child(
+                    "Click to split · Shift turns the line · Drag across panes to merge · Drag edges to resize",
+                )),
         )
         .child(
             div()
@@ -491,7 +489,7 @@ pub(super) fn render(
                 ))
                 .child(tpl(
                     "portal-zone-tpl-prio",
-                    s::ZONES_TEMPLATE_PRIORITY,
+                    "Main + side",
                     init_priority,
                 ))
                 .child(
@@ -583,16 +581,21 @@ pub(super) fn render(
                             theme.badge_error_ink()
                         })
                         .child(if expressible {
-                            format!("{zone_len} zones")
+                            if zone_len == 1 {
+                                "1 pane".to_owned()
+                            } else {
+                                format!("{zone_len} panes")
+                            }
                         } else {
-                            s::ZONES_NOT_EXPRESSIBLE.to_owned()
+                            "This shape cannot be saved — adjust it so every split runs straight across."
+                                .to_owned()
                         }),
                 )
                 .when(sel_len > 1, |el| {
                     el.child(
                         button(
                             "portal-zone-editor-merge",
-                            format!("Merge {sel_len} zones"),
+                            format!("Merge {sel_len} panes"),
                             ButtonVariant::Secondary,
                             ButtonSize::Sm,
                             theme,
