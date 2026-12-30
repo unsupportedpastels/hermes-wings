@@ -16,7 +16,7 @@ const PATIENCE: Duration = Duration::from_secs(15);
 /// Layouts a jump may take: rows that were never drawn have estimated heights.
 const LAYOUTS: u8 = 8;
 
-const TOAST_ID: &str = "timeline-jump";
+pub(crate) const TOAST_ID: &str = "timeline-jump";
 const TITLE: &str = "Couldn't go to that message";
 const SLOW: &str = "It took too long to load. Try again.";
 const GONE: &str = "It is no longer in this chat, or it could not be loaded.";
@@ -82,7 +82,22 @@ pub(super) fn say(ws: &mut Ws, why: &str, cx: &mut Context<Ws>) {
 
 /// Removes only the `timeline-jump` notice, leaving every other toast untouched.
 pub(crate) fn clear_notice(ws: &mut Ws, cx: &mut Context<Ws>) {
-    ws.timeline.notice_chat = None;
+    let had = ws.timeline.notice_chat.take().is_some();
+    if let Some(owner) = ws.chat_owner.as_ref().filter(|_| had) {
+        let (win, view, chat) = (owner.window.clone(), owner.view, cx.weak_entity());
+        ws.shell.dismiss_toast(TOAST_ID);
+        cx.defer(move |cx| {
+            if chat
+                .upgrade()
+                .is_none_or(|c| !c.read(cx).timeline.has_notice())
+            {
+                let _ = win.update(cx, |root, cx| {
+                    crate::workspace::chat_host::dismiss_jump_toast(root, view, cx);
+                });
+            }
+        });
+        return;
+    }
     if ws.shell.dismiss_toast(TOAST_ID) {
         cx.notify();
     }
@@ -93,7 +108,7 @@ pub(super) fn sync_notice(ws: &mut Ws, cx: &mut Context<Ws>) {
     let Some(shown_in) = ws.timeline.notice_chat.as_ref() else {
         return;
     };
-    if !ws.shell.toasts.iter().any(|t| t.id == TOAST_ID) {
+    if ws.chat_owner.is_none() && !ws.shell.toasts.iter().any(|t| t.id == TOAST_ID) {
         ws.timeline.notice_chat = None;
         return;
     }

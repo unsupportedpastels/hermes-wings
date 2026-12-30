@@ -717,6 +717,8 @@ fn typing_right_after_a_start_goes_to_the_front_pane(cx: &mut TestAppContext) {
     assert_eq!(texts, ["", "typed at once"]);
 }
 
+#[path = "chat_fin_tests.rs"]
+mod fin;
 #[path = "chat_slow_tests.rs"]
 mod slow;
 

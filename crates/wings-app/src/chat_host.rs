@@ -392,8 +392,12 @@ impl Slot {
                 return;
             }
             for mut item in items {
-                item.id = format!("toast-{}", root.next_toast_id);
-                root.next_toast_id += 1;
+                if item.id.is_empty() || item.id.starts_with("toast-") {
+                    item.id = format!("toast-{}", root.next_toast_id);
+                    root.next_toast_id += 1;
+                } else {
+                    item.id = format!("{}-{chat_view}", item.id);
+                }
                 root.shell.push_toast(item);
             }
             cached_panes::redraw_chrome(root, cx);
@@ -496,6 +500,9 @@ impl Host {
             }
             false
         });
+        for view in before.iter().filter(|v| !self.slots.contains_key(v)) {
+            dismiss_jump_toast(root, *view, cx);
+        }
         for view in before.iter().filter(|v| !ids.contains(v)) {
             cx.global_mut::<Pcg>().0.pane_closed(*view);
         }
@@ -556,6 +563,25 @@ impl Host {
             let page = &slot.chat.read(cx).workspace.transcript;
             page.session_loading || !page.messages.is_empty()
         });
+    }
+}
+
+fn jump_toast_id(view: u64) -> String {
+    let base = workspace_scroll::timeline_glue::navigation::wanted::TOAST_ID;
+    format!("{base}-{view}")
+}
+
+pub(crate) fn dismiss_jump_toast(root: &mut Ws, view: u64, cx: &mut Context<Ws>) {
+    if root.shell.dismiss_toast(&jump_toast_id(view)) {
+        cached_panes::redraw_chrome(root, cx);
+    }
+}
+
+pub(crate) fn clear_splits(ws: &mut Ws) {
+    if let Some(host) = ws.live.splits.take().and_then(|l| l.host) {
+        for view in host.slots.keys().copied() {
+            ws.shell.dismiss_toast(&jump_toast_id(view));
+        }
     }
 }
 

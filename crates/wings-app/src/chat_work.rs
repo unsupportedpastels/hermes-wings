@@ -109,6 +109,7 @@ pub(super) fn sync(root: &mut Ws, cx: &mut Context<Ws>) {
         return;
     };
     if let Some(host) = cache.retiring.take() {
+        let retired: Vec<u64> = host.slots.keys().copied().collect();
         for slot in host.slots.values() {
             let owner = &slot.owner;
             if owner.fit(root.live.connection_generation, cx) != Fit::Other
@@ -118,6 +119,10 @@ pub(super) fn sync(root: &mut Ws, cx: &mut Context<Ws>) {
             {
                 cache.hidden.insert(owner.view, work);
             }
+        }
+        drop(host);
+        for view in retired {
+            dismiss_jump_toast(root, view, cx);
         }
     }
     cache

@@ -178,6 +178,10 @@ pub(crate) struct TimelineController {
 }
 
 impl TimelineController {
+    pub(crate) fn has_notice(&self) -> bool {
+        self.notice_chat.is_some()
+    }
+
     /// Cancels any pending reveal timer, clears stale measured tops, and resets overlay
     /// state on scope/preset transitions while preserving `transcript.hide_timeline`.
     pub(crate) fn reset(&mut self, transcript: &TranscriptState) {
