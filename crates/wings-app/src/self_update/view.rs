@@ -61,6 +61,14 @@ struct State {
 }
 impl Global for State {}
 struct View;
+fn window_size(display: Option<gpui::Size<gpui::Pixels>>) -> gpui::Size<gpui::Pixels> {
+    let (mut w, mut h) = (px(560.), px(520.));
+    if let Some(d) = display {
+        w = w.min(d.width * 0.9);
+        h = h.min(d.height * 0.9);
+    }
+    size(w, h)
+}
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -190,13 +198,20 @@ fn show(cx: &mut App) {
         return;
     }
     cx.global_mut::<State>().opening = true;
-    let bounds = Bounds::centered(None, size(px(560.), px(490.)), cx);
+    let zoom = crate::bootstrap::window_zoom::load_factor(cx);
+    wings_ui::scale::set_interface_scale(zoom);
+    let bounds = Bounds::centered(
+        None,
+        window_size(cx.primary_display().map(|d| d.bounds().size)),
+        cx,
+    );
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         ..Default::default()
     };
-    let task = cx.open_window(options, |w, cx| {
+    let task = cx.open_window(options, move |w, cx| {
         w.set_window_title("Hermes Wings");
+        w.set_rem_size(crate::bootstrap::window_zoom::rem_size_for(zoom));
         w.activate_window();
         cx.new(|_| View)
     });

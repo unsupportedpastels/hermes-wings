@@ -171,3 +171,22 @@ fn failure_notes_state_installed_version_status_without_raw_swap_errors() {
     assert!(swap_err.contains("Open log"));
     assert!(!swap_err.contains("os error 5"));
 }
+
+#[test]
+fn update_window_size_scales_with_zoom_and_fits_display() {
+    crate::install_test_guards();
+    let prev = wings_ui::scale::interface_scale();
+    wings_ui::scale::set_interface_scale(1.0);
+    let s100 = window_size(None);
+    assert_eq!((s100.width, s100.height), (gpui::px(560.), gpui::px(520.)));
+    wings_ui::scale::set_interface_scale(1.5);
+    let s150 = window_size(Some(size(gpui::px(1920.), gpui::px(1080.))));
+    assert_eq!((s150.width, s150.height), (gpui::px(840.), gpui::px(780.)));
+    wings_ui::scale::set_interface_scale(2.0);
+    let clamped = window_size(Some(size(gpui::px(1000.), gpui::px(700.))));
+    assert_eq!(
+        (clamped.width, clamped.height),
+        (gpui::px(900.), gpui::px(630.))
+    );
+    wings_ui::scale::set_interface_scale(prev);
+}

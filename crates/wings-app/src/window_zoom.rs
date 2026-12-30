@@ -276,20 +276,31 @@ fn runtime_options(cx: &App) -> RuntimeOptions {
         .unwrap_or_default()
 }
 
-/// Resolves and applies the initial zoom level when opening a new window.
-pub(crate) fn apply_startup(options: &RuntimeOptions, window: &mut Window, cx: &mut App) {
+/// Resolves and caches the startup zoom level without touching disk if already loaded.
+pub(crate) fn load_factor(cx: &mut App) -> f32 {
+    let options = runtime_options(cx);
     let level = if options.state_preset.is_some() {
         DEFAULT_ZOOM_LEVEL
     } else if let Some(existing) = cx.try_global::<WindowZoomGlobal>() {
         existing.level
     } else {
-        let loaded = persistence_enabled_for(options)
+        let loaded = persistence_enabled_for(&options)
             .then(default_path)
             .flatten()
             .and_then(|path| read_level_from(&path))
             .unwrap_or(DEFAULT_ZOOM_LEVEL);
         cx.set_global(WindowZoomGlobal { level: loaded });
         loaded
+    };
+    zoom_level_to_factor(level)
+}
+
+/// Resolves and applies the initial zoom level when opening a new window.
+pub(crate) fn apply_startup(options: &RuntimeOptions, window: &mut Window, cx: &mut App) {
+    let level = if options.state_preset.is_some() {
+        DEFAULT_ZOOM_LEVEL
+    } else {
+        factor_to_zoom_level(load_factor(cx))
     };
     wings_ui::scale::set_interface_scale(zoom_level_to_factor(level));
     window.set_rem_size(rem_size_for(zoom_level_to_factor(level)));
