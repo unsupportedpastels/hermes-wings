@@ -249,7 +249,26 @@ impl Ws {
         self.sync_live_draft(cx);
         crate::prompt_suggestion_glue::sync_composer_input_suggestion(self, cx);
         cx.update_global::<Pcg, _>(|g, _| restore_view_guard(&mut g.0, prev));
+        self.watch_wait(cx);
         true
+    }
+    /// The window does this for its own chat alone.
+    fn watch_wait(&mut self, cx: &mut Context<Self>) {
+        use crate::workspace_actions::session_actions::connection_notice_glue as notice;
+        let Some(target) = notice::note_waiting(self, cx) else {
+            return;
+        };
+        cx.spawn(async move |weak, cx| {
+            let timer = cx.background_executor().timer(notice::PAUSED_NOTICE_DELAY);
+            timer.await;
+            let _ = weak.update(cx, |ws, cx| {
+                if notice::still_waiting(ws, &target) && ws.project_bound_pane(cx) {
+                    cached_panes::redraw_chat(ws, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
     /// A retired editor can still deliver a platform commit or mouse-up.
     pub(crate) fn chat_current(&self, cx: &App) -> bool {

@@ -28,12 +28,20 @@ fn events(rig: &Rig, cx: &mut TestAppContext, list: Vec<Event>) {
     cx.run_until_parked();
 }
 
-fn drop_and_return(rig: &mut Rig, cx: &mut TestAppContext) {
+/// The gateway goes away and is back, but has not opened any chat yet.
+fn lose_and_redial(rig: &Rig, cx: &mut TestAppContext) {
     events(rig, cx, vec![Event::Disconnected("lost".into())]);
     sync(cx, rig.main);
+    cx.update_global::<Pcg, _>(|g, _| g.0.force_reconnect());
     events(rig, cx, vec![Event::Connecting(String::new())]);
     events(rig, cx, vec![Event::Connected]);
     sync(cx, rig.main);
+    let phase = cx.read_global::<Pcg, _>(|g, _| g.0.phase);
+    assert_eq!(phase, Phase::Online);
+}
+
+fn drop_and_return(rig: &mut Rig, cx: &mut TestAppContext) {
+    lose_and_redial(rig, cx);
     // The answer to a resume can take a while. Nothing may vanish before it.
     resume(rig, cx);
     events(rig, cx, vec![]);
@@ -695,3 +703,6 @@ fn typing_right_after_a_start_goes_to_the_front_pane(cx: &mut TestAppContext) {
     });
     assert_eq!(texts, ["", "typed at once"]);
 }
+
+#[path = "chat_slow_tests.rs"]
+mod slow;

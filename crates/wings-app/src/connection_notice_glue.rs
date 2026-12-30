@@ -275,11 +275,8 @@ pub(crate) fn sync_composer_connection(
 pub(crate) const PAUSED_NOTICE_DELAY: Duration = Duration::from_secs(2);
 
 /// Starts the quiet wait when the shown chat begins to wait, and ends it when the chat is ready.
-fn watch_paused_chat(
-    ws: &mut WingsWorkspace,
-    window: &mut Window,
-    cx: &mut Context<WingsWorkspace>,
-) {
+/// Returns what a wait that has just begun is for.
+pub(crate) fn note_waiting(ws: &mut WingsWorkspace, cx: &gpui::App) -> Option<(u64, String)> {
     let c = &cx.global::<Pcg>().0;
     let displayed = crate::workspace::draft_store::displayed_view_id(ws);
     let target = crate::live_client::helpers::displayed_tab(c, displayed).and_then(|tab| {
@@ -288,18 +285,32 @@ fn watch_paused_chat(
     });
     let state = &mut ws.live.project_cache.reconnect;
     if state.waiting == target {
-        return;
+        return None;
     }
     (state.waiting, state.paused) = (target.clone(), false);
-    if target.is_none() {
+    target
+}
+
+/// Whether the wait for `target` still goes on, and is now said.
+pub(crate) fn still_waiting(ws: &mut WingsWorkspace, target: &(u64, String)) -> bool {
+    let state = &mut ws.live.project_cache.reconnect;
+    let late = state.waiting.as_ref() == Some(target) && !state.paused;
+    state.paused |= late;
+    late
+}
+
+fn watch_paused_chat(
+    ws: &mut WingsWorkspace,
+    window: &mut Window,
+    cx: &mut Context<WingsWorkspace>,
+) {
+    let Some(target) = note_waiting(ws, cx) else {
         return;
-    }
+    };
     cx.spawn_in(window, async move |weak, cx| {
         cx.background_executor().timer(PAUSED_NOTICE_DELAY).await;
         let _ = weak.update_in(cx, |ws, window, cx| {
-            let state = &mut ws.live.project_cache.reconnect;
-            if state.waiting == target && !state.paused {
-                state.paused = true;
+            if still_waiting(ws, &target) {
                 crate::live_client::live_pump::sync_for_window(ws, window, cx, false);
             }
         });
