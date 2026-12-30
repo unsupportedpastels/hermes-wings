@@ -3,6 +3,8 @@
 use super::*;
 use crate::workspace::draft_store::{DRAFTS_FILE_NAME, DraftStore, DraftStoreGlobal};
 use gpui::{AnyWindowHandle, Entity, EntityInputHandler, VisualTestContext};
+use wings_protocol::core::queue::{QueueEdit, QueuedPrompt};
+use wings_protocol::core::types::Attachment;
 use wings_shell::split_layout::Area;
 
 fn pane_of(rig: &Rig, stored: &str, cx: &impl gpui::AppContext) -> Entity<Ws> {
@@ -13,6 +15,16 @@ fn pane_of(rig: &Rig, stored: &str, cx: &impl gpui::AppContext) -> Entity<Ws> {
             host.chat(view)
         })
         .unwrap()
+}
+
+fn view_by_stored(cx: &TestAppContext, stored: &str) -> u64 {
+    cx.read_global::<Pcg, _>(|g, _| {
+        g.0.tabs
+            .iter()
+            .find(|t| t.chat.stored == stored)
+            .unwrap()
+            .view_id
+    })
 }
 
 fn init_stores(rig: &Rig, cx: &mut TestAppContext) {
@@ -258,5 +270,109 @@ fn closing_last_split_window_flushes_pending_pane_drafts(cx: &mut TestAppContext
     assert_eq!(on_disk.len(), 1);
     assert_eq!(on_disk[0].front, Some(1));
     assert_eq!(arrangement(&on_disk[0]).save(), expected_layout);
+    clear_all(cx);
+}
+
+#[gpui::test]
+fn update_losses_blocks_back_pane_work_and_routes_hidden_hud_risks(cx: &mut TestAppContext) {
+    let (window, _) = resized_two_pane(1);
+    let rig = launch(cx, "fin-upd-losses", vec![window], true);
+    init_stores(&rig, cx);
+    sync(cx, rig.main);
+    cx.update(crate::self_update::open_view_for_test);
+    cx.run_until_parked();
+    let va = view_by_stored(cx, "a");
+
+    // 1. Unfinished edit of a waiting message in back pane `a` blocks restart.
+    cx.update_global::<Pcg, _>(|g, _| {
+        let t = g.0.tabs.iter_mut().find(|t| t.view_id == va).unwrap();
+        t.queue.entries.push(QueuedPrompt {
+            id: "q1".into(),
+            text: "queued".into(),
+            ..Default::default()
+        });
+        t.queue.editing = Some(QueueEdit {
+            entry_id: "q1".into(),
+            prior_draft: "before".into(),
+            prior_files: Vec::new(),
+        });
+    });
+    let err = cx
+        .update(crate::self_update::losses_for_test)
+        .expect_err("back-pane queue edit must block restart");
+    assert!(err.contains("waiting message"), "{err}");
+    cx.update_global::<Pcg, _>(|g, _| {
+        let t = g.0.tabs.iter_mut().find(|t| t.view_id == va).unwrap();
+        t.queue.editing = None;
+        t.queue.entries.clear();
+    });
+
+    // 2. A file being read in back pane `a` blocks restart.
+    cx.executor().allow_parking();
+    cx.update_global::<Pcg, _>(|g, _| {
+        g.0.stage_files(
+            va,
+            vec![Attachment::Bytes {
+                name: "slow.txt".into(),
+                data: b"abc".to_vec(),
+            }],
+            || {},
+        );
+    });
+    let err = cx
+        .update(crate::self_update::losses_for_test)
+        .expect_err("back-pane file read must block restart");
+    assert!(err.contains("attached files"), "{err}");
+    // Drain the staged file and clear it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while cx.update_global::<Pcg, _>(|g, _| {
+        g.0.poll_files();
+        g.0.tabs.iter().any(|t| t.files.reading())
+    }) && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    // 3. Unsaved file edit + running terminal while HUD hides the owner window:
+    // every loss is named, and no prompt targets the hidden owner window.
+    rig.main
+        .update(cx, |ws, w, cx| {
+            crate::right_panel::files::edit::open_dirty_for_test(ws, "/synthetic/notes.rs", w, cx);
+            crate::right_panel::terminal::open_fake_live_tab_for_test(ws, w, cx);
+        })
+        .unwrap();
+    let _hud = open_hud(&rig, cx);
+    let risks = cx
+        .update(crate::self_update::losses_for_test)
+        .expect("risks list");
+    let flat: Vec<String> = risks.iter().flat_map(|(_, rows)| rows.clone()).collect();
+    assert!(
+        flat.iter().any(|r| r.contains("Unsaved edits: notes.rs")),
+        "{flat:?}"
+    );
+    assert!(flat.iter().any(|r| r.starts_with("Terminal:")), "{flat:?}");
+    assert!(
+        risks
+            .iter()
+            .all(|(target, _)| target.window_id() != rig.main.window_id()),
+        "prompt must not target the HUD-hidden owner window: {risks:?}"
+    );
+
+    // 4. Normal quit guard also sees the unsaved file edit on a split window
+    // and never leaves the HUD hiding its prompt target.
+    cx.update(|cx| {
+        crate::bootstrap::quit_guard_glue::set_allow_test_prompt(true, cx);
+        crate::bootstrap::quit_guard_glue::request_quit(cx);
+    });
+    cx.run_until_parked();
+    let (_, detail) = cx.pending_prompt().expect("quit guard prompt");
+    assert!(detail.contains("notes.rs"), "{detail}");
+    let hidden = cx.update(crate::hud::owns_any_for_test);
+    assert!(
+        !hidden,
+        "HUD must be dismissed/owner revealed before quit prompt"
+    );
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
     clear_all(cx);
 }

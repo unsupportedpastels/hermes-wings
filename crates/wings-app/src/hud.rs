@@ -43,6 +43,31 @@ pub(crate) fn owns(cx: &Context<Ws>) -> bool {
         .is_some_and(|a| a.owner == cx.entity_id())
 }
 
+pub(crate) fn hides(win: gpui::AnyWindowHandle, cx: &App) -> bool {
+    cx.try_global::<Active>()
+        .is_some_and(|a| a.main.window_id() == win.window_id())
+}
+
+/// Restores the owner window when the HUD is hiding it so a modal prompt is visible.
+pub(crate) fn reveal_owner(win: gpui::AnyWindowHandle, cx: &mut App) {
+    let Some((main, hud)) = cx
+        .try_global::<Active>()
+        .filter(|a| a.main.window_id() == win.window_id())
+        .map(|a| (a.main, a.hud))
+    else {
+        return;
+    };
+    if let Ok(Some(host)) = hud.read_with(cx, |h, _| h.host.clone()) {
+        let _ = main.update(cx, |_, w, _| host.visibility(w, true));
+    }
+    let _ = hud.update(cx, |_, w, _| w.remove_window());
+}
+
+#[cfg(test)]
+pub(crate) fn owns_any_for_test(cx: &App) -> bool {
+    cx.has_global::<Active>()
+}
+
 /// Never execute a tab-close or navigation command against the hidden shell.
 pub(crate) fn refuses(id: &str, w: &Window) -> bool {
     let chat = id.starts_with("composer.") || id.starts_with("conversation.");

@@ -580,6 +580,7 @@ fn schedule_prompt(
 ) {
     set_prompt_in_flight(true, cx);
     crate::tray_glue::restore(cx);
+    crate::hud::reveal_owner(target, cx);
     cx.defer(move |cx| {
         let rx = target
             .update(cx, |_, window, cx| {

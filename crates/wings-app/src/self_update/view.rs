@@ -480,7 +480,15 @@ fn losses(cx: &mut App) -> Result<Vec<Risk>, String> {
                 .map_err(|_| "Could not check all windows. Try again.")?;
             if !rows.is_empty() {
                 rows.push("Drafts and waiting messages are kept.".into());
-                risks.push((win, rows));
+                let target = if crate::hud::hides(win, cx) {
+                    cx.windows()
+                        .into_iter()
+                        .find(|w| w.downcast::<View>().is_some())
+                        .ok_or("Reopen the update window to restart.")?
+                } else {
+                    win
+                };
+                risks.push((target, rows));
             }
         }
     }
@@ -506,6 +514,18 @@ fn checkpoint(cx: &mut App) -> Result<(), String> {
 #[cfg(test)]
 pub(crate) fn checkpoint_for_test(cx: &mut App) -> Result<(), String> {
     checkpoint(cx)
+}
+#[cfg(test)]
+pub(crate) fn losses_for_test(cx: &mut App) -> Result<Vec<Risk>, String> {
+    losses(cx)
+}
+#[cfg(test)]
+pub(crate) fn open_view_for_test(cx: &mut App) {
+    cx.set_global(State {
+        seal: Some("test".into()),
+        ..State::default()
+    });
+    show(cx);
 }
 #[cfg(test)]
 pub(crate) fn try_test_restart(cx: &mut App) {

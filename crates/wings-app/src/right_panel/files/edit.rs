@@ -466,6 +466,20 @@ fn is_no_swap(code: i32) -> bool {
 pub(crate) const DISCARD_LABEL: &str = s::REDESIGN_AGENT_OVERVIEW_DISCARD_CHANGES;
 
 #[cfg(test)]
+pub(crate) fn open_dirty_for_test(ws: &mut Ws, path: &str, window: &mut Window, cx: &mut Cx<'_>) {
+    super::preview::show_text_for_test(ws, path, "base", cx);
+    begin(ws, window, cx);
+    if let Some(edit) = state(ws)
+        .files
+        .preview
+        .as_mut()
+        .and_then(|p| p.edit.as_mut())
+    {
+        edit.dirty = true;
+    }
+}
+
+#[cfg(test)]
 #[path = "edit_wrap_tests.rs"]
 mod wrap_tests;
 

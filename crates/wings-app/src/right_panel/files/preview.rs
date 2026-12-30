@@ -231,6 +231,31 @@ pub(super) fn show_image_bytes(
     show_static(ws, entry, loaded, false, cx);
 }
 
+#[cfg(test)]
+pub(super) fn show_text_for_test(ws: &mut Ws, path: &str, text: &str, cx: &mut Cx<'_>) {
+    let name = std::path::Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(path)
+        .to_owned();
+    let entry = Entry {
+        name,
+        path: path.to_owned(),
+        is_dir: false,
+    };
+    let doc = super::doc::Doc::saved(text, path, false);
+    show_static(
+        ws,
+        entry,
+        Content::Text {
+            doc,
+            truncated: false,
+        },
+        false,
+        cx,
+    );
+}
+
 impl Shown {
     /// Whether closing it would lose edits, or a save is still under way.
     pub(super) fn holds_edits(&self) -> bool {

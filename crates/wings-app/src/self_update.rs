@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 pub use view::start;
 pub(crate) use view::{ROUTE, open, request};
 #[cfg(test)]
-pub(crate) use view::{checkpoint_for_test, try_test_restart};
+pub(crate) use view::{checkpoint_for_test, losses_for_test, open_view_for_test, try_test_restart};
 use wings_protocol::source_update::History;
 
 const COMMIT: Option<&str> = option_env!("WINGS_SOURCE_COMMIT");
