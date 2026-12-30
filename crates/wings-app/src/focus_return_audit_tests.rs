@@ -78,7 +78,7 @@ pub(in super::super) fn close_surface(rig: &mut FrRig, name: &str, mode: &str) -
                 rig.with(|ws, _, cx| crate::error_report::close(ws, cx));
             }
             "live.layout_editor" => {
-                rig.with(|ws, w, cx| crate::layout_editor::close(ws, w, cx));
+                rig.with(crate::layout_editor::close);
             }
             "open_failed" => {
                 rig.with(crate::open_failed::close);

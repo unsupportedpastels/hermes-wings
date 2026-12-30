@@ -313,7 +313,7 @@ fn slow_roster_after_resume_last_settled_still_restores_saved_front(cx: &mut Tes
         &format!("{GATEWAY} default"),
         "d1"
     ));
-    cx.update(|cx| crate::resume_last::reset_for_test(cx));
+    cx.update(crate::resume_last::reset_for_test);
     connect_without_roster(&mut rig, cx);
     cx.update_global::<Pcg, _>(|g, _| {
         g.0.resume_last_session = Some(true);

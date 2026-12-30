@@ -88,12 +88,12 @@ pub(crate) fn init_grid(count: usize) -> GridLayout {
     let rows = n.div_ceil(cols);
     let mut map = vec![vec![0; cols]; rows];
     let mut next = 0;
-    for r in 0..rows {
-        for c in 0..cols {
+    for (r, row) in map.iter_mut().enumerate() {
+        for cell in row.iter_mut() {
             if r + 1 == rows && next >= n {
-                map[r][c] = n - 1;
+                *cell = n - 1;
             } else {
-                map[r][c] = next;
+                *cell = next;
                 next += 1;
             }
         }
