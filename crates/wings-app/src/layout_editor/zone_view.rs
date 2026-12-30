@@ -101,9 +101,9 @@ fn render_canvas(zone: &ZoneEditorState, theme: &Theme, cx: &Context<Ws>) -> Any
     let slot = zone.canvas_bounds.clone();
     let slot_paint = zone.canvas_bounds.clone();
     let weak = cx.weak_entity();
-    let zone_bg = theme.control().opacity(0.85);
+    let zone_bg = theme.control();
     let sel_bg = theme.focus_ring().opacity(0.24);
-    let border_col = theme.border_floating();
+    let border_col = theme.border_field();
     let ring = theme.focus_ring();
     let label_col = theme.text_primary();
     let thumb_col = theme.floating();
@@ -114,7 +114,7 @@ fn render_canvas(zone: &ZoneEditorState, theme: &Theme, cx: &Context<Ws>) -> Any
         .min_h_0()
         .w_full()
         .rounded(px(radius::PORTAL_RADIUS_FLOATING))
-        .bg(theme.canvas_fill().opacity(0.65))
+        .bg(theme.floating())
         .border_1()
         .border_color(theme.border_divider())
         .child(
@@ -646,7 +646,7 @@ pub(super) fn render(
         .text_size(px(font_size::PORTAL_TYPE_CAPTION_SIZE))
         .line_height(px(line_height_px::PORTAL_BREADCRUMB_LINE))
         .text_color(theme.text_primary())
-        .bg(theme.canvas_fill().opacity(0.82))
+        .bg(theme.canvas_fill().opacity(0.96))
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_modifiers_changed(move |ev: &ModifiersChangedEvent, _, cx| {

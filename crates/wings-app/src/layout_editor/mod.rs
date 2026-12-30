@@ -106,7 +106,7 @@ fn eligible(ws: &Ws) -> bool {
 }
 
 pub(crate) fn offer(ws: &mut Ws) {
-    if !eligible(ws) || ws.shell.narrow.width == WidthClass::Compact {
+    if !eligible(ws) || !ws.is_live_mode() || ws.shell.narrow.width == WidthClass::Compact {
         return;
     }
     let mut item = CommandItem::new(CMD_VIEW_LAYOUT_EDITOR, s::TITLEBAR_LAYOUT_EDITOR);
@@ -538,22 +538,16 @@ pub(crate) fn handle_capture_key(
     false
 }
 
-pub(crate) fn attach(
-    ws: &Ws,
-    mut root: Div,
-    theme: &Theme,
-    window: &Window,
-    cx: &Context<Ws>,
-) -> Div {
+pub(crate) fn attach(ws: &Ws, root: Div, theme: &Theme, window: &Window, cx: &Context<Ws>) -> Div {
     let Some(state) = ws.live.layout_editor.as_deref() else {
         return root;
     };
     if ws.chat_owner.is_some() {
         return root;
     }
-    root = root.child(view::render(ws, state, theme, window, cx));
     if let Some(zone) = state.zone.as_ref() {
-        root = root.child(zone_view::render(zone, theme, window, cx));
+        root.child(zone_view::render(zone, theme, window, cx))
+    } else {
+        root.child(view::render(ws, state, theme, window, cx))
     }
-    root
 }

@@ -162,7 +162,7 @@ fn preset_tile(
         .flex_col()
         .gap(px(4.0))
         .p(px(6.0))
-        .w(px(88.0))
+        .w(px(90.0))
         .rounded(px(radius::PORTAL_RADIUS_CONTROL))
         .border_1()
         .border_color(if active { ring } else { theme.border_divider() })
@@ -291,6 +291,13 @@ pub(super) fn render(
             .next()
             .unwrap_or_default()
     });
+    let shortcut = if cfg!(target_os = "macos") {
+        shortcut.replace("mod+", "Cmd+").replace("shift+", "Shift+")
+    } else {
+        shortcut
+            .replace("mod+", "Ctrl+")
+            .replace("shift+", "Shift+")
+    };
     let reset_btn = button(
         "portal-layout-editor-reset",
         s::ZONES_RESET,
@@ -527,7 +534,7 @@ pub(super) fn render(
             div()
                 .id("portal-layout-editor-new-grid")
                 .debug_selector(|| "portal-layout-editor-new-grid".to_owned())
-                .w(px(88.0))
+                .w(px(90.0))
                 .h(px(72.0))
                 .flex()
                 .flex_col()
