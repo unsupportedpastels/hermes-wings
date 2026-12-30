@@ -245,7 +245,10 @@ impl SessionControlState {
     /// (`session-control.ts` `visibleControlError`).
     pub fn visible_error(&self, busy: bool) -> Option<&str> {
         let error = self.error.as_deref()?;
-        if busy && !self.error_from_action && is_no_reply(error) {
+        if busy
+            && !self.error_from_action
+            && (is_no_reply(error) || crate::core::plain_reason::is_read_timeout(error))
+        {
             None
         } else {
             Some(error)
@@ -583,7 +586,7 @@ impl Client {
         }
         let control = &mut self.chat.status_stack.control;
         control.read_rpc = None;
-        let message = self.redact(message);
+        let raw = self.redact(message);
         let can_retry = {
             let control = &self.chat.status_stack.control;
             !control.read_retried
@@ -591,21 +594,22 @@ impl Client {
                 && control.action_rpc.is_none()
                 && !self.chat.id.is_empty()
                 && self.phase == crate::core::Phase::Online
-                && is_no_reply(&message)
+                && is_no_reply(&raw)
         };
         if can_retry && self.send_control_read_inner(true) {
             return;
         }
+        let shown = self.plain_reason(crate::core::Asked::Read, message);
         let control = &mut self.chat.status_stack.control;
         control.read_retried = false;
         control.error_from_action = false;
-        if method_missing(&message) {
+        if method_missing(&raw) {
             (control.unsupported, control.error) = (true, None);
             self.keep_control(crate::core::kept_answers::KeptControl::Unsupported);
         } else if control.save.is_none() {
-            control.error = Some(message.clone());
+            control.error = Some(shown.clone());
         }
-        self.continue_goal_save(Err(message));
+        self.continue_goal_save(Err(shown));
     }
 
     pub(in crate::core) fn control_action_receipt(&mut self, rpc: u64, binding: u64, v: &Value) {

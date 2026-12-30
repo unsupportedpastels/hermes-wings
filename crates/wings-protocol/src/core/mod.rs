@@ -67,7 +67,7 @@ mod pane_revision;
 pub use pane_revision::PaneRevision;
 mod pending_stop;
 pub mod picker_usage;
-mod plain_reason;
+pub mod plain_reason;
 mod plugin_calls;
 pub mod presence;
 pub mod profile_switch;

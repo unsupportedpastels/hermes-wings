@@ -266,7 +266,10 @@ fn finish_room_state(
             }
             Err(err) => fail_state(ws, err.to_string(), cx),
         },
-        Some(Err(msg)) => fail_state(ws, msg, cx),
+        Some(Err(msg)) => {
+            use wings_protocol::core::plain_reason::{Asked, apply};
+            fail_state(ws, apply(Asked::Read, &msg), cx)
+        }
         None => fail_state(ws, strings::BOTS_CANONICAL_READ_TIMED_OUT.to_owned(), cx),
     }
 }

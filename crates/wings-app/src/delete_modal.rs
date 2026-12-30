@@ -269,7 +269,8 @@ pub(crate) fn finish_live_delete(
             let msg = if clean.is_empty() {
                 "Could not delete this chat.".to_owned()
             } else {
-                clean
+                use wings_protocol::core::plain_reason::{Asked, apply};
+                apply(Asked::Change, &clean)
             };
             if is_active && let Some(state) = ws.delete.as_mut() {
                 state.busy = false;

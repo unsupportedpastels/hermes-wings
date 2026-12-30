@@ -13,7 +13,7 @@ use crate::{prefs::UiPrefs, prefs::save_default, runtime::sanitize_error_message
 use gpui::{BorrowAppContext, Context, Focusable, PathPromptOptions, Window};
 use std::path::{Path, PathBuf};
 use wings_composer::model::{AttachmentChip, ComposerAction, ComposerMenu};
-use wings_protocol::core::Phase;
+use wings_protocol::core::{Phase, plain_reason as pr};
 use wings_protocol::core::{attachment_limit as limit, attachments::MAX_IMAGE};
 use wings_shell::model::{ToastItem, ToastTone};
 #[cfg(test)]
@@ -400,8 +400,8 @@ impl WingsWorkspace {
                     self.push_toast("Rename conflict", m, ToastTone::Warning);
                 }
                 Err(Sme::Failed(err)) => {
-                    let msg = self.sanitize_toast_err(&err, cx);
-                    self.push_toast("Rename failed", msg, ToastTone::Warning);
+                    let m = self.sanitize_toast_err(&err, cx).map(|s| pr::change(&s));
+                    self.push_toast("Rename failed", m, ToastTone::Warning);
                 }
             }
             cx.notify();

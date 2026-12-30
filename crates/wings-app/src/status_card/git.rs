@@ -437,7 +437,10 @@ pub(super) fn switch_branch(ws: &mut Ws, branch: String, cx: &mut Cx<'_>) {
                     wings_i18n::generated::function_signature("statusStack.coding.switchFailed");
                 let title = title.and_then(|s| s.split_once("=> ")).map_or("", |s| s.1);
                 let title = title.replace("{branch}", &branch);
-                let detail = ws.sanitize_toast_err(&error, cx);
+                let detail = ws.sanitize_toast_err(&error, cx).map(|m| {
+                    use wings_protocol::core::plain_reason::{Asked, apply};
+                    apply(Asked::Change, &m)
+                });
                 ws.push_toast(&title, detail, ToastTone::Warning);
                 cx.notify();
             });
@@ -522,7 +525,10 @@ pub(super) fn start_work(
                         cx.notify();
                         return;
                     }
-                    let error = ws.sanitize_toast_err(&error, cx);
+                    let error = ws.sanitize_toast_err(&error, cx).map(|m| {
+                        use wings_protocol::core::plain_reason::{Asked, apply};
+                        apply(Asked::Change, &m)
+                    });
                     if let Some(dialog) = ws.status_card.dialogs.get_mut(&view) {
                         dialog.error = error;
                     }

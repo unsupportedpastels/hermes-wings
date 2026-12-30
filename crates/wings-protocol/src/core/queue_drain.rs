@@ -156,7 +156,7 @@ impl Client {
         let reply_to = self.files.take_sending_reply();
         let text = self.files.take_text().unwrap_or_default();
         let mut attachments = self.files.take_local();
-        let redacted = self.redact(message);
+        let redacted = self.plain_reason(super::Asked::Change, message);
         let name = if let Some(item) = attachments.get_mut(idx) {
             item.upload_error = Some(redacted.clone());
             item.name.clone()
@@ -165,7 +165,7 @@ impl Client {
         };
         self.restore_stashed_files();
         if !self.requeue_failed_drain_parts(q, text, attachments, reply_to) {
-            self.error = format!("Could not attach {name}: {redacted}. Message not sent.");
+            self.error = super::plain_reason::attach_sentence(&name, &redacted);
         }
     }
 

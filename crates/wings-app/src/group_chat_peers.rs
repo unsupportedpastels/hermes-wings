@@ -109,7 +109,17 @@ fn join_text(error: &JoinError, name: &str) -> String {
             "peer_unreachable" => fill(S::BOTS_CANONICAL_PEER_JOIN_UNREACHABLE, name, ""),
             "peer_target_mismatch" => fill(changed, name, ""),
             code => {
-                let why = setup_text(code).unwrap_or(text);
+                let plain;
+                let why = match setup_text(code) {
+                    Some(known) => known,
+                    None => {
+                        plain = wings_protocol::core::plain_reason::apply(
+                            wings_protocol::core::plain_reason::Asked::Change,
+                            text,
+                        );
+                        &plain
+                    }
+                };
                 fill(S::BOTS_CANONICAL_PEER_JOIN_FAILED, name, why)
             }
         }
@@ -126,15 +136,18 @@ fn join_text(error: &JoinError, name: &str) -> String {
 /// The home's gateway did not answer: what it did is not known.
 fn uncertain(message: &str) -> bool {
     let message = message.to_ascii_lowercase();
-    [
-        "outcome unknown",
-        "timed out",
-        "disconnected",
-        "not connected",
-        "offline",
-    ]
-    .iter()
-    .any(|part| message.contains(part))
+    let unconfirmed = S::BOTS_CANONICAL_PENDING_ACTION_UNCONFIRMED.to_ascii_lowercase();
+    message.contains(&unconfirmed)
+        || [
+            "outcome unknown",
+            "not known whether",
+            "timed out",
+            "disconnected",
+            "not connected",
+            "offline",
+        ]
+        .iter()
+        .any(|part| message.contains(part))
 }
 
 pub(super) fn offers(ws: &Ws, method: &str) -> bool {
@@ -208,7 +221,9 @@ impl Home {
                 .flatten()
         });
         let answer = sent.ok()??.recv().await;
-        Some(answer.unwrap_or_else(|_| Err("outcome unknown".to_owned())))
+        Some(
+            answer.unwrap_or_else(|_| Err(S::BOTS_CANONICAL_PENDING_ACTION_UNCONFIRMED.to_owned())),
+        )
     }
 
     async fn state(
@@ -281,7 +296,13 @@ async fn seat(
     let invitation = peer(gp::METHOD_PEER_INVITE, params, cx).await;
     let invitation = invitation
         .unwrap_or_else(|| Err("peer_unreachable".to_owned()))
-        .map_err(JoinError::Refused)?;
+        .map_err(|why| {
+            if uncertain(&why) {
+                JoinError::Unconfirmed
+            } else {
+                JoinError::Refused(why)
+            }
+        })?;
     let pass = gp::register_params(&home.profile, &home.room, id, &pin, &invitation);
     let pass = pass.ok_or(JoinError::Changed)?;
     let answer = home.ask(ws, gp::METHOD_PEER_REGISTER, pass, cx).await;

@@ -469,7 +469,10 @@ pub(super) fn load(ws: &mut Ws, view: u64, cx: &mut Cx<'_>) {
         if convert {
             let (branches, error) = match reply {
                 Ok(reply) => (git::parse_branches(&reply), None),
-                Err(error) => (Vec::new(), Some(error)),
+                Err(error) => {
+                    use wings_protocol::core::plain_reason::{Asked, apply};
+                    (Vec::new(), Some(apply(Asked::Read, &error)))
+                }
             };
             place.branches = Some(branches);
             if dialog.kind == Kind::ConvertBranch {

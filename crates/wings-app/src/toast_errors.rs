@@ -76,12 +76,19 @@ pub(crate) fn explain(mut toast: ToastItem, raw: Option<String>) -> ToastItem {
     let Some(raw) = raw.filter(|r| !r.trim().is_empty()) else {
         return toast;
     };
-    if toast.tone != ToastTone::Danger {
+    if !matches!(toast.tone, ToastTone::Danger | ToastTone::Warning) {
         toast.message = Some(raw);
         return toast;
     }
     let short = raw.chars().count() <= SHORT;
-    toast.message = match meaning(&raw) {
+    let keep_named_attachment =
+        toast.tone == ToastTone::Warning && short && raw.starts_with("Could not attach ");
+    let translated = if keep_named_attachment {
+        None
+    } else {
+        meaning(&raw)
+    };
+    toast.message = match translated {
         Some(copy) => Some(copy.to_owned()),
         None if short => {
             return ToastItem {
@@ -129,5 +136,39 @@ mod tests {
             shown(ToastTone::Danger, quiet),
             (Some(slow), Some(quiet.into()))
         );
+    }
+
+    #[test]
+    fn warning_toasts_are_translated_like_danger_toasts() {
+        let quiet = "Gateway request timed out; outcome unknown";
+        let slow = s::NOTIFICATIONS_ERRORS_GATEWAY_NO_REPLY.to_owned();
+        assert_eq!(
+            shown(ToastTone::Warning, quiet),
+            (Some(slow), Some(quiet.into()))
+        );
+        let disc = "Disconnected before reply; outcome unknown";
+        let lost = s::NOTIFICATIONS_ERRORS_GATEWAY_DISCONNECTED.to_owned();
+        assert_eq!(
+            shown(ToastTone::Warning, disc),
+            (Some(lost), Some(disc.into()))
+        );
+        // Pre-translated change wording keeps "not known whether" intact.
+        let change = wings_protocol::core::plain_reason::CHANGE_TIMED_OUT;
+        assert_eq!(
+            shown(ToastTone::Warning, change),
+            (Some(change.into()), None)
+        );
+        // Raw disk-full errors on warning toasts are translated, while short
+        // per-file attachment notices keep the filename visible.
+        let raw_disk = "OSError: [Errno 28] No space left on device: '/x'";
+        assert_eq!(
+            shown(ToastTone::Warning, raw_disk),
+            (
+                Some(s::NOTIFICATIONS_ERRORS_DISK_FULL.to_owned()),
+                Some(raw_disk.into())
+            )
+        );
+        let named = "Could not attach same.gif: disk full";
+        assert_eq!(shown(ToastTone::Warning, named), (Some(named.into()), None));
     }
 }

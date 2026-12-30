@@ -671,7 +671,7 @@ impl Client {
             return self.fail_queued_upload(upload.index(), message);
         }
         let idx = upload.index();
-        let redacted = self.redact(message);
+        let redacted = self.plain_reason(super::Asked::Change, message);
         let items = self.files.send_items_mut();
         let name = if let Some(item) = items.get_mut(idx) {
             item.upload_error = Some(redacted.clone());
@@ -680,7 +680,7 @@ impl Client {
             "attachment".into()
         };
         self.restore_unsent();
-        self.error = format!("Could not attach {name}: {redacted}. Message not sent.");
+        self.error = super::plain_reason::attach_sentence(&name, &redacted);
     }
     pub(super) fn uploaded(&mut self, mut upload: Upload, v: Value) {
         if !self.files.is_sending() {

@@ -683,7 +683,10 @@ fn finish_send(
     stash_extra(ws, &sent_text, &now);
     let err = match outcome {
         Some(Ok(_)) => Some(strings::BOTS_CANONICAL_UNCONFIRMED_SEND.to_owned()),
-        Some(Err((msg, _))) => Some(msg),
+        Some(Err((msg, _))) => {
+            use wings_protocol::core::plain_reason::{Asked, apply};
+            Some(apply(Asked::Change, &msg))
+        }
         None => None,
     };
     if let Some(active) = ws.group_chats.active_room.as_mut() {

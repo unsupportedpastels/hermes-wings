@@ -328,7 +328,7 @@ impl Client {
             .waiting
             .as_ref()
             .is_some_and(|w| w.local_id == local_id);
-        let redacted = self.redact(message);
+        let redacted = self.plain_reason(super::Asked::Change, message);
         let mut failed_notice = None;
         self.update_preupload_matches(local_id, |item| {
             if !waiting_here && failed_notice.is_none() {

@@ -40,6 +40,7 @@ const MAX_QUESTION_ID_BYTES: usize = 256;
 const DIAL: Duration = Duration::from_secs(20);
 const HANDSHAKE: Duration = Duration::from_secs(30);
 pub(crate) const RPC_TIMED_OUT: &str = "Gateway request timed out; outcome unknown";
+pub(crate) const RPC_DISCONNECTED: &str = "Disconnected before reply; outcome unknown";
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const WS_PONG_TIMEOUT: Duration = Duration::from_secs(50);
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -235,7 +236,7 @@ async fn run(mut commands: Commands, ui: &Ui, home: bool) {
                 };
                 refused = session.refused_early();
                 for id in session.never_sent().chain(session.pending.keys().copied()) {
-                    ui.fail(id, "Disconnected before reply; outcome unknown");
+                    ui.fail(id, RPC_DISCONNECTED);
                 }
                 let _ = timeout(Duration::from_secs(1), socket.close(None)).await;
                 reason

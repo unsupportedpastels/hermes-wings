@@ -372,7 +372,10 @@ fn finish_up(
     let rg = fence.room_gen;
     let parsed = match out {
         Some(Ok(v)) => ga::parse_attachment_upload_result(&v).map_err(|e| fmt_err(&e.to_string())),
-        Some(Err(m)) => Err(fmt_err(&m)),
+        Some(Err(m)) => Err(fmt_err(&wings_protocol::core::plain_reason::apply(
+            wings_protocol::core::plain_reason::Asked::Change,
+            &m,
+        ))),
         None => Err(S::BOTS_CANONICAL_UPLOAD_FAILED.into()),
     };
     let m = match parsed {
@@ -457,7 +460,10 @@ fn finish_dl(ws: &mut Ws, fence: RoomFence, req: Dl, out: RpcOut, cx: &mut WsCx<
         Some(Ok(v)) => {
             ga::parse_attachment_download_result_for(&v, &req.0, &req.1).map_err(|e| e.to_string())
         }
-        Some(Err(m)) => Err(m),
+        Some(Err(m)) => Err(wings_protocol::core::plain_reason::apply(
+            wings_protocol::core::plain_reason::Asked::Read,
+            &m,
+        )),
         None => Err(S::BOTS_CANONICAL_READ_TIMED_OUT.into()),
     };
     let dl = match parsed {

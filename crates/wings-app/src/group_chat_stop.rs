@@ -50,7 +50,10 @@ fn apply_stop_reply(ws: &mut Ws, cancel_id: &str, out: RpcOut) -> Result<u64, St
             }
             Err(_) => Err(strings::BOTS_CANONICAL_PENDING_ACTION_UNCONFIRMED.to_owned()),
         },
-        Some(Err(msg)) => Err(msg),
+        Some(Err(msg)) => {
+            use wings_protocol::core::plain_reason::{Asked, apply};
+            Err(apply(Asked::Change, &msg))
+        }
         None => Err(strings::BOTS_CANONICAL_PENDING_ACTION_UNCONFIRMED.to_owned()),
     }
 }

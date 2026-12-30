@@ -160,7 +160,9 @@ impl Client {
                 HandoffOutcome::Completed => {
                     format!("↻ Handed off to {} — resume here anytime.", target.platform)
                 }
-                HandoffOutcome::Failed(error) => format!("/handoff\n{}", c.redact(error)),
+                HandoffOutcome::Failed(error) => {
+                    format!("/handoff\n{}", c.plain_reason(super::Asked::Change, error))
+                }
                 HandoffOutcome::TimedOut => format!("/handoff\n{timed_out}"),
                 HandoffOutcome::Superseded => return,
             };

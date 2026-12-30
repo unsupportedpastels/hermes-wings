@@ -245,10 +245,8 @@ impl Client {
             resend.files.local = resend.local;
             self.return_edit(resend.text, Some(resend.files));
         }
-        self.error = format!(
-            "Could not attach {name}: {}. Message not sent.",
-            self.redact(message)
-        );
+        let reason = self.plain_reason(super::Asked::Change, message);
+        self.error = super::plain_reason::attach_sentence(&name, &reason);
     }
 
     pub(super) fn take_resend_files(&mut self, key: u64) -> Option<ResendFiles> {

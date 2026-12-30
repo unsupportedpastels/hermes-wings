@@ -134,7 +134,10 @@ fn finish_log_page(
                 return fail_log(ws, state.fence.token, m, cx);
             }
         },
-        Some(Err(msg)) => return fail_log(ws, state.fence.token, msg, cx),
+        Some(Err(msg)) => {
+            use wings_protocol::core::plain_reason::{Asked, apply};
+            return fail_log(ws, state.fence.token, apply(Asked::Read, &msg), cx);
+        }
         None => {
             let m = strings::BOTS_CANONICAL_READ_TIMED_OUT.to_owned();
             return fail_log(ws, state.fence.token, m, cx);
@@ -288,7 +291,10 @@ fn dispatch_action_flight<E>(
             let ok = matches!(&out, Some(Ok(v)) if confirm(method, v));
             if !ok {
                 let why = out.and_then(Result::err);
-                let why = why.map(|msg| refused(a, method, &task, &msg));
+                let why = why.map(|msg| {
+                    use wings_protocol::core::plain_reason::{Asked, apply};
+                    apply(Asked::Change, &refused(a, method, &task, &msg))
+                });
                 a.error = Some(why.unwrap_or_else(unconfirmed_err));
             }
             if ok {
@@ -593,10 +599,17 @@ fn finish_room_meta(
             refresh = active_match;
         }
         (MetaOp::Context, out) if active_match => {
-            let why = out.and_then(Result::err).unwrap_or_else(unconfirmed_err);
+            use wings_protocol::core::plain_reason::{Asked, apply};
+            let why = out
+                .and_then(Result::err)
+                .map(|m| apply(Asked::Change, &m))
+                .unwrap_or_else(unconfirmed_err);
             settings::finish(ws, Err(why), cx);
         }
-        (_, Some(Err(msg))) => set_active_err(ws, t, msg),
+        (_, Some(Err(msg))) => {
+            use wings_protocol::core::plain_reason::{Asked, apply};
+            set_active_err(ws, t, apply(Asked::Change, &msg))
+        }
         _ => set_active_err(ws, t, unconfirmed_err()),
     }
     if refresh {
