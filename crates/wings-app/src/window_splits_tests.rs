@@ -506,3 +506,54 @@ fn two_unsent_chats_and_a_stored_chat_have_distinct_places(cx: &mut TestAppConte
     assert_eq!(arrangement(back).panes()[0].tabs().len(), 2);
     assert_ne!(split_id(&back.tabs[1]), split_id(&back.tabs[2]));
 }
+
+/// Closing the last window is how the app is quit on Windows and Linux. On a
+/// Mac the app stays, and the Dock opens a new window over the same chats.
+#[gpui::test]
+fn closing_the_last_window_keeps_its_tabs_and_panes(cx: &mut TestAppContext) {
+    for split in [false, true] {
+        let mut window = saved(&["a", "b", "c"], 1, &[0]);
+        if split {
+            window = divided(window, Edge::Right);
+        }
+        let rig = launch(cx, "last", vec![window], true);
+        sync(cx, rig.main);
+        let path = rig.dir.join("wings-tabs.json");
+        let shown = strip(cx, rig.main);
+        cx.update(flush);
+        let on_disk = || tabs_file::load(&path).remove(GATEWAY);
+        let before = on_disk().unwrap();
+        assert_eq!(before[0].splits.is_some(), split);
+
+        rig.main
+            .update(cx, |_, w, cx| w.defer(cx, window_closing))
+            .unwrap();
+        cx.run_until_parked();
+        // It may draw once more before the system takes it away.
+        sync(cx, rig.main);
+        assert_eq!(on_disk().as_ref(), Some(&before), "after closing");
+        rig.main.update(cx, |_, w, _| w.remove_window()).unwrap();
+        cx.run_until_parked();
+        cx.update(flush);
+        assert_eq!(on_disk().as_ref(), Some(&before), "after quitting");
+
+        let again = cx.add_window(|_, cx| {
+            let options = RuntimeOptions {
+                fixture_mode: false,
+                ..RuntimeOptions::default()
+            };
+            let empty = LoadedWorkspace::empty(None);
+            Ws::from_loaded(empty, ConnectionMode::Connected, options, cx)
+        });
+        sync(cx, again);
+        sync(cx, again);
+        assert_eq!(strip(cx, again), shown, "from the Dock");
+        let now = cx.update(saved_now).remove(GATEWAY).unwrap();
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0].pinned, before[0].pinned);
+        assert_eq!(now[0].splits, before[0].splits);
+        again.update(cx, |_, w, _| w.remove_window()).unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| drop(cx.remove_global::<WindowTabs>()));
+    }
+}

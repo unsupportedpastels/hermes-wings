@@ -23,7 +23,7 @@ use crate::workspace::WingsWorkspace;
 
 #[path = "window_tabs_early.rs"]
 mod saved_early;
-use saved_early::{Restored, last_closing, restore, take_over, to_write};
+use saved_early::{restore, to_write};
 #[path = "window_splits.rs"]
 pub(crate) mod splits;
 
@@ -58,7 +58,7 @@ struct WindowTabs {
     written: String,
     save_seq: u64,
     /// The arrangement of the last window, for one opened from the Dock.
-    left: Option<Restored>,
+    left: Option<splits::Restored>,
 }
 
 impl Global for WindowTabs {}
@@ -318,7 +318,7 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
     }
     let at = state.at(own);
     if state.gateway.as_ref() == Some(&url) {
-        if take_over(window, cx) {
+        if splits::take_over(ws, window, cx) {
             return true;
         }
         record(ws, own, window, cx);
@@ -548,7 +548,7 @@ pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
         return;
     };
     if state.windows.len() < 2 {
-        return last_closing(&ws, window, cx);
+        return splits::last_closing(&ws, window, cx);
     }
     let tabs = &cx.global::<Pcg>().0.tabs;
     let open: Vec<u64> = tabs.iter().map(|t| t.view_id).collect();

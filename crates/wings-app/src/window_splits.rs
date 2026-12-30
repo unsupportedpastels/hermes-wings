@@ -39,6 +39,52 @@ impl Restored {
     }
 }
 
+/// The last window closes. Its tabs are for the next start, or for the window
+/// the Dock opens next, so they are written before the list of windows empties.
+pub(super) fn last_closing(root: &gpui::Entity<Ws>, window: &mut Window, cx: &mut App) {
+    let own = root.entity_id();
+    if current(cx) {
+        let left = root.update(cx, |ws, cx| {
+            note(ws, own, window, cx);
+            let views = &ws.live.tab_view_ids;
+            let pins = ws.shell.pinned_tab_ids.iter();
+            Restored {
+                pins: pins.filter_map(|id| views.get(id).copied()).collect(),
+                layout: ws.live.splits.as_ref().map(|s| {
+                    Box::new(Layout {
+                        gateway: s.gateway.clone(),
+                        tree: s.tree.clone(),
+                        host: None,
+                    })
+                }),
+            }
+        });
+        if let Some((path, text)) = to_write(cx) {
+            let _ = tabs_file::save(&path, &text);
+        }
+        global(cx).left = Some(left);
+    }
+    let state = global(cx);
+    state.windows.clear();
+    state.closed.insert(own);
+    state.save_seq += 1;
+}
+
+/// Gives a window opened after the last one closed that one's arrangement.
+pub(super) fn take_over(ws: &Ws, window: &mut Window, cx: &mut Context<Ws>) -> bool {
+    let Some(left) = global(cx).left.take() else {
+        return false;
+    };
+    if ws.live.splits.is_some() {
+        return false;
+    }
+    cx.defer_in(window, |ws, window, cx| {
+        left.apply(ws);
+        ws.sync_live_after(window, cx);
+    });
+    true
+}
+
 impl Layout {
     fn restore(saved: &SavedWindow, views: &[Option<u64>], client: &Client) -> Option<Self> {
         let text = saved.splits.as_deref()?;
