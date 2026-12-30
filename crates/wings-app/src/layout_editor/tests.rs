@@ -382,7 +382,7 @@ fn escape_layering_and_custom_save_apply_split(cx: &mut TestAppContext) {
     let preset_path = dir.join(presets::FILE_NAME);
     win.update(cx, |ws, w, cx| {
         open(ws, w, cx);
-        set_path_for_test(ws, Some(preset_path.clone()));
+        set_path_for_test(ws, Some(preset_path.clone()), cx);
         assert!(is_open(ws));
 
         // Open inline save input, type text, press Escape -> closes input, keeps card open.

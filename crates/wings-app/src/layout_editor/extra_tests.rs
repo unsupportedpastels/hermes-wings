@@ -94,7 +94,7 @@ fn preset_save_errors_limit_and_unreadable_file_are_safe(cx: &mut TestAppContext
     win.update(&mut v, |ws, w, cx| {
         ws.shell.toasts.clear();
         open(ws, w, cx);
-        set_path_for_test(ws, Some(bad_dir.clone()));
+        set_path_for_test(ws, Some(bad_dir.clone()), cx);
         begin_save_current(ws, w, cx);
         let inp = ws
             .live
@@ -128,7 +128,7 @@ fn preset_save_errors_limit_and_unreadable_file_are_safe(cx: &mut TestAppContext
     win.update(&mut v, |ws, w, cx| {
         ws.shell.toasts.clear();
         open(ws, w, cx);
-        set_path_for_test(ws, Some(ok_path.clone()));
+        set_path_for_test(ws, Some(ok_path.clone()), cx);
         let st = ws.live.layout_editor.as_mut().unwrap();
         for i in 0..MAX_PRESETS {
             st.custom.push(LayoutPreset {
@@ -200,7 +200,7 @@ fn preset_save_errors_limit_and_unreadable_file_are_safe(cx: &mut TestAppContext
         win.update(&mut v, |ws, w, cx| {
             ws.shell.toasts.clear();
             open(ws, w, cx);
-            set_path_for_test(ws, Some(p.clone()));
+            set_path_for_test(ws, Some(p.clone()), cx);
             begin_save_current(ws, w, cx);
             let inp = ws
                 .live
@@ -230,5 +230,280 @@ fn preset_save_errors_limit_and_unreadable_file_are_safe(cx: &mut TestAppContext
             "{label} was overwritten instead of preserved!"
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn unsaved_preset_and_failed_delete_survive_close_and_reopen(cx: &mut TestAppContext) {
+    let (win, dir) = open_live(cx, "session-reopen");
+    let mut v = VisualTestContext::from_window(win.into(), cx);
+
+    // 1. Failed save on an unwritable path (directory) survives close + reopen.
+    let bad_dir = dir.join("is-a-dir");
+    std::fs::create_dir_all(&bad_dir).unwrap();
+    let other_path = dir.join("other.json");
+    win.update(&mut v, |ws, w, cx| {
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(bad_dir.clone()), cx);
+        begin_save_current(ws, w, cx);
+        let inp = ws
+            .live
+            .layout_editor
+            .as_ref()
+            .unwrap()
+            .saving
+            .as_ref()
+            .unwrap()
+            .input
+            .clone();
+        inp.update(cx, |i, cx| i.set_text("KeepAfterReopen", cx));
+        commit_save_current(ws, w, cx);
+        assert_eq!(ws.live.layout_editor.as_ref().unwrap().custom.len(), 1);
+        close(ws, w, cx);
+
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(bad_dir.clone()), cx);
+        let names: Vec<String> = ws
+            .live
+            .layout_editor
+            .as_ref()
+            .unwrap()
+            .custom
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["KeepAfterReopen"],
+            "unsaved template vanished after closing and reopening the Layouts card"
+        );
+        // Unrelated path stays clean.
+        set_path_for_test(ws, Some(other_path.clone()), cx);
+        assert!(ws.live.layout_editor.as_ref().unwrap().custom.is_empty());
+        close(ws, w, cx);
+    })
+    .unwrap();
+
+    // 2. Newer-version file: failed save survives reopen, file stays untouched, failed delete persists.
+    let newer = dir.join("newer.json");
+    let raw = br#"{"version": 99, "presets": [{"id": "user-future"}]}"#;
+    std::fs::write(&newer, raw).unwrap();
+    win.update(&mut v, |ws, w, cx| {
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(newer.clone()), cx);
+        open_zone_editor(ws, w, cx);
+        {
+            let z = ws
+                .live
+                .layout_editor
+                .as_mut()
+                .unwrap()
+                .zone
+                .as_mut()
+                .unwrap();
+            z.model = init_columns(2);
+            let zin = z.name_input.clone();
+            zin.update(cx, |i, cx| i.set_text("ZoneTemp", cx));
+        }
+        save_and_apply_zone(ws, w, cx);
+        close(ws, w, cx);
+
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(newer.clone()), cx);
+        let st = ws.live.layout_editor.as_ref().unwrap();
+        assert_eq!(st.custom.len(), 1);
+        assert_eq!(st.custom[0].name, "ZoneTemp");
+        let id = st.custom[0].id.clone();
+        delete_preset(ws, &id, cx);
+        close(ws, w, cx);
+
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(newer.clone()), cx);
+        assert!(ws.live.layout_editor.as_ref().unwrap().custom.is_empty());
+        close(ws, w, cx);
+    })
+    .unwrap();
+    assert_eq!(std::fs::read(&newer).unwrap(), raw);
+
+    // 3. Failed delete of an existing saved preset survives reopen even while disk still holds it,
+    //    and a later successful save clears the session override and writes the updated list.
+    let del_dir = dir.join("del-case");
+    std::fs::create_dir_all(&del_dir).unwrap();
+    let del_path = del_dir.join("presets.json");
+    let initial = vec![
+        LayoutPreset {
+            id: "user-alpha".into(),
+            name: "Alpha".into(),
+            sidebar_open: true,
+            right_open: false,
+            flipped: false,
+            grid: None,
+        },
+        LayoutPreset {
+            id: "user-beta".into(),
+            name: "Beta".into(),
+            sidebar_open: false,
+            right_open: true,
+            flipped: false,
+            grid: None,
+        },
+    ];
+    presets::save_to(&del_path, &initial).unwrap();
+    win.update(&mut v, |ws, w, cx| {
+        ws.shell.toasts.clear();
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(del_path.clone()), cx);
+        // Block persistence by replacing the file with a directory, then delete Alpha.
+        std::fs::remove_file(&del_path).unwrap();
+        std::fs::create_dir(&del_path).unwrap();
+        delete_preset(ws, "user-alpha", cx);
+        assert!(
+            ws.shell
+                .toasts
+                .iter()
+                .any(|t| t.title.contains("until you quit")),
+            "failed delete must show until-you-quit warning"
+        );
+        close(ws, w, cx);
+
+        // Restore the old file on disk; reopening in this run must keep Alpha deleted.
+        std::fs::remove_dir(&del_path).unwrap();
+        presets::save_to(&del_path, &initial).unwrap();
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(del_path.clone()), cx);
+        let ids: Vec<String> = ws
+            .live
+            .layout_editor
+            .as_ref()
+            .unwrap()
+            .custom
+            .iter()
+            .map(|p| p.id.clone())
+            .collect();
+        assert_eq!(ids, vec!["user-beta"], "failed delete came back on reopen");
+
+        // Saving Gamma now succeeds and persists [Beta, Gamma] to disk.
+        begin_save_current(ws, w, cx);
+        let inp = ws
+            .live
+            .layout_editor
+            .as_ref()
+            .unwrap()
+            .saving
+            .as_ref()
+            .unwrap()
+            .input
+            .clone();
+        inp.update(cx, |i, cx| i.set_text("Gamma", cx));
+        commit_save_current(ws, w, cx);
+        close(ws, w, cx);
+    })
+    .unwrap();
+    let on_disk: Vec<String> = presets::load_from(&del_path)
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(on_disk, vec!["Beta", "Gamma"]);
+
+    // Verify the successful save cleared the session override (external edit now loads).
+    let delta = vec![LayoutPreset {
+        id: "user-delta".into(),
+        name: "Delta".into(),
+        sidebar_open: true,
+        right_open: false,
+        flipped: false,
+        grid: None,
+    }];
+    presets::save_to(&del_path, &delta).unwrap();
+    win.update(&mut v, |ws, w, cx| {
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(del_path.clone()), cx);
+        let ids: Vec<String> = ws
+            .live
+            .layout_editor
+            .as_ref()
+            .unwrap()
+            .custom
+            .iter()
+            .map(|p| p.id.clone())
+            .collect();
+        assert_eq!(
+            ids,
+            vec!["user-delta"],
+            "stale session cache was not cleared"
+        );
+        close(ws, w, cx);
+    })
+    .unwrap();
+
+    // 4. On Unix, an unreadable-for-writing parent directory triggers SaveError::Io while the
+    //    file itself stays readable; failed save and delete both survive close + reopen.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let ro_dir = dir.join("ro-parent");
+        std::fs::create_dir_all(&ro_dir).unwrap();
+        let ro_path = ro_dir.join("presets.json");
+        presets::save_to(&ro_path, &initial).unwrap();
+        std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        win.update(&mut v, |ws, w, cx| {
+            open(ws, w, cx);
+            set_path_for_test(ws, Some(ro_path.clone()), cx);
+            delete_preset(ws, "user-alpha", cx);
+            close(ws, w, cx);
+
+            open(ws, w, cx);
+            set_path_for_test(ws, Some(ro_path.clone()), cx);
+            let ids: Vec<String> = ws
+                .live
+                .layout_editor
+                .as_ref()
+                .unwrap()
+                .custom
+                .iter()
+                .map(|p| p.id.clone())
+                .collect();
+            assert_eq!(
+                ids,
+                vec!["user-beta"],
+                "Io failed delete came back on reopen"
+            );
+            begin_save_current(ws, w, cx);
+            let inp = ws
+                .live
+                .layout_editor
+                .as_ref()
+                .unwrap()
+                .saving
+                .as_ref()
+                .unwrap()
+                .input
+                .clone();
+            inp.update(cx, |i, cx| i.set_text("Epsilon", cx));
+            commit_save_current(ws, w, cx);
+            close(ws, w, cx);
+
+            open(ws, w, cx);
+            set_path_for_test(ws, Some(ro_path.clone()), cx);
+            let names: Vec<String> = ws
+                .live
+                .layout_editor
+                .as_ref()
+                .unwrap()
+                .custom
+                .iter()
+                .map(|p| p.name.clone())
+                .collect();
+            assert_eq!(
+                names,
+                vec!["Beta", "Epsilon"],
+                "Io failed save vanished on reopen"
+            );
+            close(ws, w, cx);
+        })
+        .unwrap();
+        std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
     let _ = std::fs::remove_dir_all(&dir);
 }

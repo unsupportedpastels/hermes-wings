@@ -15,6 +15,7 @@ mod view;
 mod zone_view;
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -45,6 +46,10 @@ type Ws = WingsWorkspace;
 #[derive(Clone, Copy, Default)]
 struct LastCardPos(Option<(f32, f32)>);
 impl Global for LastCardPos {}
+
+#[derive(Default)]
+struct SessionPresets(HashMap<PathBuf, Vec<LayoutPreset>>);
+impl Global for SessionPresets {}
 
 pub(super) struct CardDrag {
     pub(super) offset_x: f32,
@@ -144,7 +149,7 @@ pub(crate) fn open(ws: &mut Ws, _window: &mut Window, cx: &mut Context<Ws>) {
     ws.shell.tab_menu_open = false;
     ws.shell.command_palette_open = false;
     let path = presets::default_path();
-    let (custom, file_unreadable) = load_state(path.as_deref());
+    let (custom, file_unreadable) = load_for_run(path.as_deref(), cx);
     let pos = cx.try_global::<LastCardPos>().and_then(|p| p.0);
     ws.live.layout_editor = Some(Box::new(State {
         custom,
@@ -194,38 +199,67 @@ fn load_state(
     (loaded.presets, unreadable)
 }
 
+fn load_for_run(
+    path: Option<&std::path::Path>,
+    cx: &gpui::App,
+) -> (Vec<LayoutPreset>, Option<presets::UnreadableReason>) {
+    let (mut custom, file_unreadable) = load_state(path);
+    if let Some(cached) = path.and_then(|p| cx.try_global::<SessionPresets>()?.0.get(p)) {
+        custom = cached.clone();
+    }
+    (custom, file_unreadable)
+}
+
 fn persist_custom(ws: &mut Ws, deleted: bool, cx: &mut Context<Ws>) {
-    let res = {
+    let (path, snapshot, res) = {
         let Some(st) = ws.live.layout_editor.as_ref() else {
             return;
         };
         let Some(path) = st.path.as_deref() else {
             return;
         };
-        if let Some(reason) = st.file_unreadable {
+        let res = if let Some(reason) = st.file_unreadable {
             Err(presets::SaveError::Unreadable(reason))
         } else {
             presets::save_to(path, &st.custom)
-        }
+        };
+        let snapshot = matches!(
+            res,
+            Err(presets::SaveError::Unreadable(_) | presets::SaveError::Io)
+        )
+        .then(|| st.custom.clone());
+        (path.to_path_buf(), snapshot, res)
     };
-    let msg = match (res, deleted) {
-        (Ok(()), _) => return,
-        (Err(presets::SaveError::TooMany), _) => {
+    let Err(err) = res else {
+        if cx.has_global::<SessionPresets>() {
+            cx.update_global::<SessionPresets, _>(|g, _| {
+                g.0.remove(&path);
+            });
+        }
+        return;
+    };
+    if let Some(custom) = snapshot {
+        cx.update_default_global::<SessionPresets, _>(|g, _| {
+            g.0.insert(path, custom);
+        });
+    }
+    let msg = match (err, deleted) {
+        (presets::SaveError::TooMany, _) => {
             "You can save up to 32 layouts — delete one first to add another."
         }
-        (Err(presets::SaveError::Unreadable(presets::UnreadableReason::NewerVersion)), false) => {
+        (presets::SaveError::Unreadable(presets::UnreadableReason::NewerVersion), false) => {
             "This layout works until you quit, but it was not saved so your newer layouts file stays safe."
         }
-        (Err(presets::SaveError::Unreadable(_)), false) => {
+        (presets::SaveError::Unreadable(_), false) => {
             "This layout works until you quit, but it was not saved because your layouts file could not be read."
         }
-        (Err(presets::SaveError::Unreadable(_)), true) => {
+        (presets::SaveError::Unreadable(_), true) => {
             "That change lasts until you quit because your layouts file could not be read."
         }
-        (Err(presets::SaveError::Io), false) => {
+        (presets::SaveError::Io, false) => {
             "This layout works until you quit, but it could not be saved."
         }
-        (Err(presets::SaveError::Io), true) => {
+        (presets::SaveError::Io, true) => {
             "That change lasts until you quit because it could not be saved."
         }
     };
@@ -233,9 +267,9 @@ fn persist_custom(ws: &mut Ws, deleted: bool, cx: &mut Context<Ws>) {
 }
 
 #[cfg(test)]
-pub(super) fn set_path_for_test(ws: &mut Ws, path: Option<PathBuf>) {
+pub(super) fn set_path_for_test(ws: &mut Ws, path: Option<PathBuf>, cx: &gpui::App) {
     if let Some(st) = ws.live.layout_editor.as_mut() {
-        let (custom, file_unreadable) = load_state(path.as_deref());
+        let (custom, file_unreadable) = load_for_run(path.as_deref(), cx);
         st.custom = custom;
         st.file_unreadable = file_unreadable;
         st.path = path;
