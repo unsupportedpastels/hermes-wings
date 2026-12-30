@@ -109,7 +109,7 @@ pub fn newer_sections(text: &str, installed: u64) -> Vec<NewsSection> {
         }
     }
     push_if_ready(&mut sections, current);
-    sections.sort_by(|a, b| b.number.cmp(&a.number));
+    sections.sort_by_key(|a| std::cmp::Reverse(a.number));
     sections
 }
 
