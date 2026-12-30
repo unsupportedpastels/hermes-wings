@@ -139,3 +139,75 @@ pub(super) fn keep_apart(
         covered.bounds = before;
     }
 }
+
+/// The pins left behind by the last window, for one opened from the Dock.
+pub(super) struct Restored {
+    pub(super) pins: Vec<u64>,
+}
+
+impl Restored {
+    pub(super) fn apply(self, ws: &mut Ws, cx: &App) {
+        let Some(client) = cx.try_global::<Pcg>().map(|g| &g.0) else {
+            return;
+        };
+        let pins = self
+            .pins
+            .into_iter()
+            .filter_map(|view| tab_of(view, client).map(crate::live_project::tab_stable_key));
+        ws.shell.pinned_tab_ids.extend(pins);
+    }
+}
+
+/// The last window closes. Its tabs are for the next start, or for the window
+/// the Dock opens next, so they are written before the list of windows empties.
+pub(super) fn last_closing(root: &gpui::Entity<Ws>, window: &mut Window, cx: &mut App) {
+    let own = root.entity_id();
+    if current(cx) {
+        let left = root.update(cx, |ws, cx| {
+            note(ws, own, window, cx);
+            let views = &ws.live.tab_view_ids;
+            let pins = ws.shell.pinned_tab_ids.iter();
+            Restored {
+                pins: pins.filter_map(|id| views.get(id).copied()).collect(),
+            }
+        });
+        if let Some((path, text)) = to_write(cx) {
+            let _ = tabs_file::save(&path, &text);
+        }
+        global(cx).left = Some(left);
+    }
+    let state = global(cx);
+    state.windows.clear();
+    state.closed.insert(own);
+    state.save_seq += 1;
+}
+
+/// Gives a window opened after the last one closed that one's arrangement.
+pub(super) fn take_over(window: &mut Window, cx: &mut Context<Ws>) -> bool {
+    let Some(left) = global(cx).left.take() else {
+        return false;
+    };
+    cx.defer_in(window, |ws, window, cx| {
+        left.apply(ws, cx);
+        ws.sync_live_after(window, cx);
+    });
+    true
+}
+
+/// The file to write, when it differs from what was written last.
+pub(super) fn to_write(cx: &mut App) -> Option<(PathBuf, String)> {
+    let state = global(cx);
+    let url = state.gateway.clone()?;
+    // Without a window the file already holds what the last one had.
+    if state.windows.is_empty() {
+        return None;
+    }
+    let windows: Vec<SavedWindow> = state.windows.iter().map(|e| e.saved.clone()).collect();
+    state.file().insert(url, windows);
+    let text = tabs_file::serialize(state.file());
+    if text == state.written {
+        return None;
+    }
+    state.written.clone_from(&text);
+    Some((state.path.clone()?, text))
+}

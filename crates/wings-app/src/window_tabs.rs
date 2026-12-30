@@ -23,7 +23,7 @@ use crate::workspace::WingsWorkspace;
 
 #[path = "window_tabs_early.rs"]
 mod saved_early;
-use saved_early::restore;
+use saved_early::{Restored, last_closing, restore, take_over, to_write};
 
 type Ws = WingsWorkspace;
 
@@ -55,6 +55,8 @@ struct WindowTabs {
     path: Option<PathBuf>,
     written: String,
     save_seq: u64,
+    /// The arrangement of the last window, for one opened from the Dock.
+    left: Option<Restored>,
 }
 
 impl Global for WindowTabs {}
@@ -300,6 +302,9 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
     let state = global(cx);
     let at = state.at(own);
     if state.gateway.as_ref() == Some(&url) {
+        if take_over(window, cx) {
+            return true;
+        }
         record(ws, own, window, cx);
         return false;
     }
@@ -307,6 +312,7 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
         return false;
     }
     state.gateway = Some(url.clone());
+    state.left = None;
     let launch = !std::mem::replace(&mut state.launched, true) && state.windows.len() == 1;
     let mut saved = state
         .file()
@@ -487,19 +493,6 @@ fn snapshot(ws: &Ws, bounds: Option<SavedWindowBounds>, client: &Client) -> Save
     saved
 }
 
-fn to_write(cx: &mut App) -> Option<(PathBuf, String)> {
-    let state = global(cx);
-    let url = state.gateway.clone()?;
-    let windows: Vec<SavedWindow> = state.windows.iter().map(|e| e.saved.clone()).collect();
-    state.file().insert(url, windows);
-    let text = tabs_file::serialize(state.file());
-    if text == state.written {
-        return None;
-    }
-    state.written.clone_from(&text);
-    Some((state.path.clone()?, text))
-}
-
 /// Writes the tabs now, with every window's last size and place. For quitting.
 pub fn flush(cx: &mut App) {
     if !cx.has_global::<WindowTabs>() {
@@ -536,11 +529,7 @@ pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
         return;
     };
     if state.windows.len() < 2 {
-        if current(cx) {
-            ws.update(cx, |ws, cx| note(ws, own, window, cx));
-        }
-        global(cx).windows.clear();
-        return;
+        return last_closing(&ws, window, cx);
     }
     let tabs = &cx.global::<Pcg>().0.tabs;
     let open: Vec<u64> = tabs.iter().map(|t| t.view_id).collect();

@@ -593,3 +593,7 @@ fn the_chat_opened_early_takes_its_place_among_the_tabs(cx: &mut TestAppContext)
     assert_eq!(chats, ["a", "b", "c", ""]);
     drop(rig);
 }
+
+#[cfg(test)]
+#[path = "window_tabs_close_tests.rs"]
+mod close_tests;
