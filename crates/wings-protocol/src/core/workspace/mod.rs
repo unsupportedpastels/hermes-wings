@@ -407,8 +407,9 @@ impl Client {
             if self.selected != index {
                 if let Some(prev) = self.tabs.get_mut(self.selected) {
                     prev.clear_held_enter();
-                    if prev.slot != self.slot && prev.waiting_for_attach() {
-                        prev.queue.parked = true;
+                    let left = prev.slot;
+                    if left != self.slot {
+                        self.pause_opening_slot(left);
                     }
                 }
                 self.tabs[index].chat.compaction.retire();

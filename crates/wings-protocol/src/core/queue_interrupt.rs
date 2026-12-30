@@ -40,6 +40,15 @@ impl Tab {
 }
 
 impl Client {
+    /// Pauses every opening queue on `slot` when the user moves to another agent or machine.
+    pub(in crate::core) fn pause_opening_slot(&mut self, slot: u64) {
+        for tab in &mut self.tabs {
+            if tab.slot == slot && tab.waiting_for_attach() {
+                tab.queue.parked = true;
+            }
+        }
+    }
+
     fn record_opening(&mut self, id: &str) {
         let account = self.opening_identity();
         let q = &mut self.queue;
