@@ -23,7 +23,7 @@ use crate::workspace::WingsWorkspace;
 
 #[path = "window_tabs_early.rs"]
 mod saved_early;
-use saved_early::{restore, to_write};
+use saved_early::{close_views, restore, to_write};
 #[path = "window_splits.rs"]
 pub(crate) mod splits;
 
@@ -577,18 +577,6 @@ pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
         && let Some((path, text)) = to_write(cx)
     {
         let _ = tabs_file::save(&path, &text);
-    }
-}
-
-fn close_views(client: &mut Client, views: impl Iterator<Item = u64>) {
-    let shown = client.tabs.get(client.selected).map(|t| t.view_id);
-    for view in views.filter(|v| Some(*v) != shown) {
-        if let Some(at) = client
-            .index_of(view)
-            .filter(|_| !client.asks_to_close(view))
-        {
-            client.close_confirmed(at);
-        }
     }
 }
 

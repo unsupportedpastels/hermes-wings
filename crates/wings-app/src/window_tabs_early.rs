@@ -152,3 +152,15 @@ pub(super) fn to_write(cx: &mut App) -> Option<(PathBuf, String)> {
     state.written.clone_from(&text);
     Some((state.path.clone()?, text))
 }
+
+pub(super) fn close_views(client: &mut Client, views: impl Iterator<Item = u64>) {
+    let shown = client.tabs.get(client.selected).map(|t| t.view_id);
+    for view in views.filter(|v| Some(*v) != shown) {
+        if let Some(at) = client
+            .index_of(view)
+            .filter(|_| !client.asks_to_close(view))
+        {
+            client.close_confirmed(at);
+        }
+    }
+}
