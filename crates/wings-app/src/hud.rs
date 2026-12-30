@@ -465,8 +465,9 @@ impl Render for Hud {
             .p(px(5.))
             .rounded(px(16.))
             .overflow_hidden()
-            .when(show, |el| el.bg(theme.canvas_fill()))
-            .child(bar.bg(theme.canvas_fill()))
+            // The main window's artwork and glass are not drawn here.
+            .when(show, |el| el.bg(theme.stage()))
+            .child(bar.bg(theme.stage()))
             .child(chat)
             .capture_any_mouse_down(cx.listener(|hud, e: &gpui::MouseDownEvent, w, cx| {
                 if e.button != MouseButton::Left {

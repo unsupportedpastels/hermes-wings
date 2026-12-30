@@ -251,3 +251,42 @@ fn the_panel_of_one_window_leaves_the_other_window_alone(cx: &mut TestAppContext
         })
         .unwrap();
 }
+
+/// The panel floats over any window, so what lies behind it must not show
+/// through the messages. The artwork of the main window is not drawn here.
+#[gpui::test]
+fn the_panel_paints_its_own_ground_under_the_messages(cx: &mut TestAppContext) {
+    use wings_ui::backdrop::{Backdrop, Glass, WindowLook};
+    let rig = start(cx);
+    let look = WindowLook {
+        glass: Some(Glass {
+            tint: 40,
+            ..Default::default()
+        }),
+        fade: 0,
+    };
+    let through = Backdrop {
+        dark: look,
+        light: look,
+        ..Backdrop::NONE
+    };
+    rig.win
+        .update(cx, |ws, _, cx| {
+            ws.theme = ws.theme.with_backdrop(through);
+            cx.notify();
+        })
+        .unwrap();
+    let mut main = V::from_window(rig.win.into(), cx);
+    press(&mut main, "secondary-shift-h");
+    let mut hud = panel(cx);
+    let theme = rig.win.read_with(cx, |ws, _| ws.theme).unwrap();
+    assert!(theme.has_backdrop(), "the case is not set up");
+    hud.update(|w, _| {
+        let whole = w.viewport_size().scale(w.scale_factor());
+        let solid = w
+            .painted_quads()
+            .into_iter()
+            .any(|q| q.bounds.size == whole && q.background == theme.stage().into());
+        assert!(solid, "nothing solid under the whole panel");
+    });
+}

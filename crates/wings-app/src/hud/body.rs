@@ -30,7 +30,7 @@ pub(super) fn render(
                 .when(show, |el| el.flex_1().min_h_0())
                 .child(composer(chat, w, cx))
                 .when(show, |el| {
-                    el.child(cached_panes::chat(chat, theme.canvas_fill(), 0., cx))
+                    el.child(cached_panes::chat(chat, theme.stage(), 0., cx))
                 });
             cached_panes::frame(chat, inner, cx)
         }),
@@ -63,7 +63,7 @@ pub(super) fn render(
         .on_key_down(cx.listener(crate::keymap_hooks::bubble_key))
         .child(chat);
     let root = if show && !split {
-        root.child(cached_panes::chat(ws, theme.canvas_fill(), 0., cx))
+        root.child(cached_panes::chat(ws, theme.stage(), 0., cx))
     } else {
         root
     };
@@ -96,11 +96,7 @@ fn composer(ws: &mut Ws, w: &mut Window, cx: &mut Context<Ws>) -> gpui::Div {
         panes::composer_callback(ws, cx),
     );
     let composer = crate::right_panel::files::drag::accept(composer, &theme, cx);
-    div()
-        .flex_none()
-        .w_full()
-        .bg(theme.canvas_fill())
-        .child(composer)
+    div().flex_none().w_full().bg(theme.stage()).child(composer)
 }
 
 fn capture(ws: &mut Ws, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Ws>) {
