@@ -103,7 +103,11 @@ pub(super) fn focused_takes_text(ws: &Ws, window: &Window, cx: &Cx<'_>) -> bool 
     if focused == ws.focus {
         return false;
     }
-    if !ws.focus.contains_focused(window, cx) {
+    // For a pane, the rows and buttons of its window are controls too.
+    let chrome = ws.chat_owner.as_ref().map(|o| &o.chrome);
+    if !ws.focus.contains_focused(window, cx)
+        && !chrome.is_some_and(|c| c.contains_focused(window, cx))
+    {
         return true;
     }
     focused_exposes_edit_action(window, cx)

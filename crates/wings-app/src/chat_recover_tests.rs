@@ -719,3 +719,47 @@ fn typing_right_after_a_start_goes_to_the_front_pane(cx: &mut TestAppContext) {
 
 #[path = "chat_slow_tests.rs"]
 mod slow;
+
+/// Choosing a chat in the list puts the keys in its box, as in a flat window.
+#[gpui::test]
+fn a_chat_chosen_in_the_list_takes_the_keys(cx: &mut TestAppContext) {
+    for (split, chosen) in [
+        (false, "new"),
+        (false, "a"),
+        (true, "new"),
+        (true, "b"),
+        (true, "a"),
+    ] {
+        let mut window = saved(&["a", "b"], 1, &[]);
+        if split {
+            window = divided(window, Edge::Right);
+        }
+        let mut rig = launch(cx, "chosen", vec![window], true);
+        resume(&mut rig, cx);
+        sync(cx, rig.main);
+        let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+        rig.main
+            .update(&mut v, |ws, w, cx| {
+                // A press on a row gives it the focus, as Tab gives it to a button.
+                w.focus(&ws.focus, cx);
+                w.focus_next(cx);
+                assert!(!ws.focus.is_focused(w) && ws.focus.contains_focused(w, cx));
+                let choose = wings_sidebar::model::SidebarAction::SelectSession(chosen.into());
+                ws.handle_sidebar_action(choose, w, cx);
+            })
+            .unwrap();
+        v.run_until_parked();
+        v.simulate_input("typed at once");
+        v.run_until_parked();
+        sync(&mut v, rig.main);
+        let draft = v.read_global::<Pcg, _>(|g, _| {
+            let tab = &g.0.tabs[g.0.selected];
+            (tab.chat.stored.clone(), tab.draft.clone())
+        });
+        let want = (chosen.to_owned(), "typed at once".to_owned());
+        assert_eq!(draft, want, "split {split}");
+        rig.main.update(cx, |_, w, _| w.remove_window()).unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| drop(cx.remove_global::<WindowTabs>()));
+    }
+}
