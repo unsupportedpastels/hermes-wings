@@ -2,6 +2,13 @@
 
 Newest first. Add a new numbered section when publishing changes under `crates/`.
 
+## Update 7 — 2026-12-30
+
+- The update window now tells you what is new in plain words; the technical list is one click away under Show all changes.
+- It also shows how many changes there are, has a visible scroll bar, and follows your zoom setting while it is open.
+- An update that reuses files from the last one needs less free disk space; if there is not enough, Wings tells you how much is free, how much is needed and where.
+- When Hermes is slow or the connection drops, attachments, handoffs, group chats, renames and other actions now say so in plain words, and tell you when it is not known whether something was done.
+
 ## Update 6 — 2026-12-30
 
 - You can now open multiple chats side by side or stacked in the same window.
