@@ -235,8 +235,10 @@ fn updating_spinner_caps_fps_for_this_entry_only(cx: &mut TestAppContext) {
 
     // Rendering the full Updating status bar leaves sibling scope FPS untouched.
     let handler: ShellActionHandler = Rc::new(|_, _, _| {});
-    let mut state = ShellState::default();
-    state.status_bar = full_model(ClientUpdateState::Updating);
+    let state = ShellState {
+        status_bar: full_model(ClientUpdateState::Updating),
+        ..Default::default()
+    };
     anim::with_scope(false, 20.0, || {
         let _ = render_status_bar_band_for_state(&state, &Theme::dark(), &handler);
         assert_eq!(anim::indicator_fps(), 20.0);
