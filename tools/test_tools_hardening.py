@@ -2385,11 +2385,14 @@ class WinPackagingScriptsHardeningTests(unittest.TestCase):
         self.assertIsNotNone(smoke)
         assert smoke is not None
         smoke_body = smoke.group(1)
-        self.assertIn("Start-Process", smoke_body)
-        self.assertIn("Wait", smoke_body)
-        self.assertIn("PassThru", smoke_body)
+        self.assertNotIn("Start-Process", smoke_body)
+        self.assertIn("System.Diagnostics.ProcessStartInfo", smoke_body)
+        self.assertIn("UseShellExecute", smoke_body)
+        self.assertIn("CreateNoWindow", smoke_body)
         self.assertIn("RedirectStandardOutput", smoke_body)
         self.assertIn("RedirectStandardError", smoke_body)
+        self.assertIn("ReadToEndAsync", smoke_body)
+        self.assertIn("WaitForExit", smoke_body)
         self.assertIn("$proc.ExitCode", smoke_body)
         self.assertNotIn("& $ExePath", smoke_body)
 

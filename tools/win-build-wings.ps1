@@ -14,7 +14,7 @@
         verifies that shell\open\command targets the staged exe unless -Force is set.
       - Optionally runs `hermes-wings.exe --check-startup` under an isolated temporary
         USERPROFILE/APPDATA/LOCALAPPDATA/HOME/HERMES_HOME directory deleted in finally,
-        capturing stdout, stderr, and exit code via Start-Process -Wait.
+        capturing stdout, stderr, and exit code via System.Diagnostics.Process.
       - Optionally packages -OutDir into a portable .zip and writes a matching
         .sha256 sidecar (when -Zip is set or -ZipPath is provided).
 
@@ -423,52 +423,43 @@ function Invoke-IsolatedSmoke {
             [Environment]::SetEnvironmentVariable($key, $overrides[$key], 'Process')
         }
         Write-Output "==> smoke: $ExePath --check-startup (isolated profile)"
-        $stdoutPath = Join-Path $smokeRoot 'smoke-stdout.log'
-        $stderrPath = Join-Path $smokeRoot 'smoke-stderr.log'
-        $smokeParams = @{
-            FilePath               = $ExePath
-            ArgumentList           = @('--check-startup')
-            WorkingDirectory       = (Split-Path -Parent $ExePath)
-            NoNewWindow            = $true
-            Wait                   = $true
-            PassThru               = $true
-            RedirectStandardOutput = $stdoutPath
-            RedirectStandardError  = $stderrPath
-        }
-        $proc = $null
-        $smokeExitCode = $null
-        try {
-            $proc = Start-Process @smokeParams
-            if ($null -eq $proc) {
-                throw "win-build-wings: failed to start smoke process: $ExePath"
-            }
-            $smokeExitCode = $proc.ExitCode
-        } finally {
-            if ($null -ne $proc) {
-                $proc.Dispose()
-            }
-        }
         $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         $lineBreaks = "`r`n".ToCharArray()
-        $stdoutText = if (Test-Path -LiteralPath $stdoutPath -PathType Leaf) {
-            [System.IO.File]::ReadAllText($stdoutPath, $utf8NoBom)
-        } else {
-            ''
+        $psi = New-Object System.Diagnostics.ProcessStartInfo -Property @{
+            FileName               = $ExePath
+            Arguments              = '--check-startup'
+            WorkingDirectory       = (Split-Path -Parent $ExePath)
+            UseShellExecute        = $false
+            CreateNoWindow         = $true
+            RedirectStandardOutput = $true
+            RedirectStandardError  = $true
+            StandardOutputEncoding = $utf8NoBom
+            StandardErrorEncoding  = $utf8NoBom
         }
-        $stderrText = if (Test-Path -LiteralPath $stderrPath -PathType Leaf) {
-            [System.IO.File]::ReadAllText($stderrPath, $utf8NoBom)
-        } else {
-            ''
+        $proc = New-Object System.Diagnostics.Process
+        $proc.StartInfo = $psi
+        $started = $false
+        try {
+            try { $started = $proc.Start() } catch {
+                $reason = if ($null -ne $_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
+                throw "win-build-wings: failed to start smoke process ${ExePath}: $reason"
+            }
+            if (-not $started) { throw "win-build-wings: failed to start smoke process: $ExePath" }
+            $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+            $stderrTask = $proc.StandardError.ReadToEndAsync()
+            $proc.WaitForExit()
+            $stdoutText = if ($stdoutTask.Wait(10000)) { $stdoutTask.GetAwaiter().GetResult() } else { '' }
+            $stderrText = if ($stderrTask.Wait(10000)) { $stderrTask.GetAwaiter().GetResult() } else { '' }
+            $smokeExitCode = $proc.ExitCode
+        } finally {
+            if ($started) {
+                try { $proc.StandardOutput.Dispose() } catch {}
+                try { $proc.StandardError.Dispose() } catch {}
+            }
+            $proc.Dispose()
         }
-        if (-not [string]::IsNullOrEmpty($stdoutText)) {
-            Write-Output $stdoutText.TrimEnd($lineBreaks)
-        }
-        if (-not [string]::IsNullOrEmpty($stderrText)) {
-            Write-Output $stderrText.TrimEnd($lineBreaks)
-        }
-        if ($null -eq $smokeExitCode) {
-            throw 'win-build-wings: smoke check exit code was unavailable'
-        }
+        if (-not [string]::IsNullOrEmpty($stdoutText)) { Write-Output $stdoutText.TrimEnd($lineBreaks) }
+        if (-not [string]::IsNullOrEmpty($stderrText)) { Write-Output $stderrText.TrimEnd($lineBreaks) }
         if ($smokeExitCode -ne 0) {
             throw "win-build-wings: smoke check failed with exit code $smokeExitCode"
         }

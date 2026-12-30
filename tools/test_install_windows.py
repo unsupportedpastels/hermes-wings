@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 import zipfile
 from io import BytesIO
@@ -45,6 +46,29 @@ public static class P {
         File.Copy(@"apps\desktop\page.txt", @"apps\desktop\dist-webapp\index.html"); return 0;
       case "hermes-wings":
         if (a.Length == 0) { Thread.Sleep(60000); return 0; }
+        if (Env("CHECK_PID_FILE") != "") { File.WriteAllText(Env("CHECK_PID_FILE"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); }
+        if (Env("CHECK_FAST") != "") { return int.Parse(Env("CHECK_FAST")); }
+        if (Env("CHECK_SLEEP_MS") != "") { Thread.Sleep(int.Parse(Env("CHECK_SLEEP_MS"))); return 0; }
+        if (Env("CHECK_FLOOD_KB") != "") {
+          int n = int.Parse(Env("CHECK_FLOOD_KB")) * 16;
+          string ol = new string('o', 63), el = new string('e', 63);
+          Console.Error.WriteLine("ERR-BEGIN"); for (int i = 0; i < n; i++) Console.Error.WriteLine(el);
+          Console.WriteLine("OUT-BEGIN"); for (int i = 0; i < n * 2; i++) Console.WriteLine(ol); Console.WriteLine("OUT-END");
+          for (int i = 0; i < n; i++) Console.Error.WriteLine(el); Console.Error.WriteLine("ERR-END");
+          return 0;
+        }
+        if (Env("CHECK_UTF8") != "") {
+          byte[] bo = System.Text.Encoding.UTF8.GetBytes("caf\u00e9-out\n"), be = System.Text.Encoding.UTF8.GetBytes("caf\u00e9-err\n");
+          var so = Console.OpenStandardOutput(); so.Write(bo, 0, bo.Length); so.Flush();
+          var se = Console.OpenStandardError(); se.Write(be, 0, be.Length); se.Flush();
+          return 0;
+        }
+        if (Env("CHECK_META") != "") {
+          Console.WriteLine("ARGS=" + string.Join("|", a));
+          Console.WriteLine("CWD=" + Environment.CurrentDirectory);
+          Console.WriteLine("HOME=" + Env("USERPROFILE"));
+          return 0;
+        }
         Console.WriteLine("checked " + File.ReadAllText(Path.Combine(dir, "version.txt")) + " HOME=" + Env("USERPROFILE"));
         return Env("FAIL_CHECK_IN") != "" && dir.EndsWith(Env("FAIL_CHECK_IN")) ? 3 : 0;
     }
@@ -64,6 +88,10 @@ Set-Content "$OutDir\version.txt" new -NoNewline
 if ($env:STARTS_DURING_BUILD) { Start-Process $env:STARTS_DURING_BUILD -WindowStyle Hidden }
 exit 0
 """
+
+
+def ps_quote(value: object) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
 
 
 def tgz(path: Path, names: list[str]) -> None:
@@ -484,6 +512,198 @@ class InstallWindowsTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(f"Rust {rust.group(1)}:", res.stdout)
         self.assertIn(f"hermes-agent {pin} ", res.stdout)
+
+    def run_ps_functions(
+        self, script: Path, names: tuple[str, ...], body: str, *, strict: str = "Latest", **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        wanted = ", ".join(ps_quote(name) for name in names)
+        driver = (
+            f"Set-StrictMode -Version {strict}\n"
+            "$ErrorActionPreference = 'Stop'\n"
+            "$utf8 = New-Object System.Text.UTF8Encoding($false)\n"
+            "[Console]::OutputEncoding = $utf8\n"
+            "$tokens = $null; $errors = $null\n"
+            f"$ast = [System.Management.Automation.Language.Parser]::ParseFile({ps_quote(script)}, [ref]$tokens, [ref]$errors)\n"
+            "if ($errors.Count -gt 0) { throw \"parse errors: $errors\" }\n"
+            f"$wanted = @({wanted})\n"
+            "$defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $wanted -contains $n.Name }, $false))\n"
+            "if ($defs.Count -ne $wanted.Count) { throw \"expected $($wanted.Count) functions, found $($defs.Count)\" }\n"
+            "foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }\n"
+            f"{body}\n"
+        )
+        driver_file = self.root / "driver.ps1"
+        driver_file.write_text(driver, encoding="utf-8")
+        res = subprocess.run(
+            [self.shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(driver_file)],
+            env={**self.env, **env}, cwd=self.root, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=180,
+        )
+        res.stdout = res.stdout.replace("\r\n", "\n")
+        res.stderr = res.stderr.replace("\r\n", "\n")
+        return res
+
+    def make_app_dir(self, name: str, *, kind: str = "stand_in") -> Path:
+        folder = self.root / name
+        (folder / "dist-webapp").mkdir(parents=True)
+        (folder / "fonts").mkdir()
+        (folder / "dist-webapp" / "index.html").write_text("pages", encoding="utf-8")
+        if kind == "stand_in":
+            shutil.copy(self.stand_in, folder / EXE)
+        elif kind == "bad":
+            (folder / EXE).write_bytes(b"not a valid windows executable")
+        return folder
+
+    def test_startup_check_install_ps1(self) -> None:
+        script = TOOLS_DIR / "install.ps1"
+        app_dir = self.make_app_dir("app 'quoted' dir")
+        missing_dir = self.make_app_dir("missing 'quoted' dir", kind="none")
+        bad_dir = self.make_app_dir("bad 'quoted' dir", kind="bad")
+        work_dir = self.root / "work 'quoted' dir"
+        work_dir.mkdir()
+        prelude = f"$Exe = {ps_quote(EXE)}\n$Build = {ps_quote(work_dir)}\n"
+
+        race = self.run_ps_functions(
+            script, ("Warn", "Test-App"),
+            prelude + (
+                f"$env:CHECK_FAST = '0'; for ($i = 0; $i -lt 30; $i++) {{ $r = Test-App {ps_quote(app_dir)}; if (-not ($r -is [bool] -and $r)) {{ throw \"zero #$i -> $r\" }} }}\n"
+                f"$env:CHECK_FAST = '3'; for ($i = 0; $i -lt 30; $i++) {{ $r = Test-App {ps_quote(app_dir)}; if (-not ($r -is [bool] -and -not $r)) {{ throw \"three #$i -> $r\" }} }}\n"
+                "Remove-Item Env:CHECK_FAST\n"
+                f"for ($i = 0; $i -lt 30; $i++) {{ $r = Test-App {ps_quote(bad_dir)}; if (-not ($r -is [bool] -and -not $r)) {{ throw \"bad #$i -> $r\" }} }}\n"
+                f"$r = Test-App {ps_quote(missing_dir)}; if (-not ($r -is [bool] -and -not $r)) {{ throw \"missing -> $r\" }}\n"
+                "Write-Output 'RACE-OK'\n"
+            ),
+            strict="2",
+        )
+        self.assertEqual(race.returncode, 0, race.stdout + race.stderr)
+        self.assertIn("RACE-OK", race.stdout)
+        self.assertEqual(len(re.findall(r"does not start: .+", race.stderr)), 30, race.stderr)
+        self.assertIn(f"install: {EXE} is missing in {missing_dir}", race.stderr)
+
+        flood = self.run_ps_functions(
+            script, ("Warn", "Test-App"),
+            prelude + f"$r = Test-App {ps_quote(app_dir)}; if (-not $r) {{ throw 'flood failed' }}\n",
+            strict="2", CHECK_FLOOD_KB="70",
+        )
+        self.assertEqual(flood.returncode, 0, flood.stderr)
+        self.assertIn("OUT-BEGIN", flood.stdout)
+        self.assertIn("OUT-END", flood.stdout)
+        self.assertGreater(flood.stdout.count("o"), 65536)
+        self.assertIn("ERR-BEGIN", flood.stderr)
+        self.assertIn("ERR-END", flood.stderr)
+        self.assertGreater(flood.stderr.count("e"), 65536)
+
+        utf8 = self.run_ps_functions(
+            script, ("Warn", "Test-App"),
+            prelude + f"$r = Test-App {ps_quote(app_dir)}; if (-not $r) {{ throw 'utf8 failed' }}\n",
+            strict="2", CHECK_UTF8="1",
+        )
+        self.assertEqual(utf8.returncode, 0, utf8.stderr)
+        self.assertIn("caf\u00e9-out", utf8.stdout)
+        self.assertIn("caf\u00e9-err", utf8.stderr)
+
+        meta = self.run_ps_functions(
+            script, ("Warn", "Test-App"),
+            prelude + f"$r = Test-App {ps_quote(app_dir)}; if (-not $r) {{ throw 'meta failed' }}\n",
+            strict="2", CHECK_META="1",
+        )
+        self.assertEqual(meta.returncode, 0, meta.stderr)
+        self.assertIn("ARGS=--check-startup\n", meta.stdout)
+        self.assertIn(f"CWD={work_dir}\n", meta.stdout)
+        self.assertIn(f"HOME={self.env['USERPROFILE']}\n", meta.stdout)
+
+        pid_file = self.root / "hang.pid"
+        started = time.monotonic()
+        hang = self.run_ps_functions(
+            script, ("Warn", "Test-App"),
+            prelude + f"$r = Test-App {ps_quote(app_dir)}; if ($r) {{ throw 'hang unexpectedly passed' }}; Write-Output 'HANG-OK'\n",
+            strict="2", CHECK_SLEEP_MS="60000", CHECK_PID_FILE=str(pid_file), WINGS_TEST_STARTUP_TIMEOUT_MS="1500",
+        )
+        elapsed = time.monotonic() - started
+        self.assertEqual(hang.returncode, 0, hang.stdout + hang.stderr)
+        self.assertIn("HANG-OK", hang.stdout)
+        self.assertIn("install: the startup check took too long", hang.stderr)
+        self.assertLess(elapsed, 20.0)
+        self.assertTrue(pid_file.exists(), "hanging child never started before timeout")
+        child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        alive = subprocess.run(
+            [self.shell, "-NoProfile", "-Command", f"if (Get-Process -Id {child_pid} -ErrorAction SilentlyContinue) {{ Stop-Process -Id {child_pid} -Force; exit 1 }}"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        self.assertEqual(alive.returncode, 0, f"hanging child {child_pid} survived timeout")
+
+    def test_startup_check_win_build_wings_ps1(self) -> None:
+        script = TOOLS_DIR / "win-build-wings.ps1"
+        smoke_dir = self.root / "smoke 'quoted' dir"
+        smoke_dir.mkdir()
+        exe = smoke_dir / EXE
+        shutil.copy(self.stand_in, exe)
+        missing_exe = smoke_dir / "missing.exe"
+        bad_exe = smoke_dir / "bad.exe"
+        bad_exe.write_bytes(b"not a valid windows executable")
+
+        race = self.run_ps_functions(
+            script, ("Invoke-IsolatedSmoke",),
+            (
+                f"$env:CHECK_FAST = '0'; for ($i = 0; $i -lt 30; $i++) {{ Invoke-IsolatedSmoke -ExePath {ps_quote(exe)} | Out-Null }}\n"
+                f"$env:CHECK_FAST = '3'; for ($i = 0; $i -lt 30; $i++) {{ $ok = $false; try {{ Invoke-IsolatedSmoke -ExePath {ps_quote(exe)} | Out-Null }} catch {{ if ($_.Exception.Message -match 'exit code 3') {{ $ok = $true }} else {{ throw }} }}; if (-not $ok) {{ throw \"three #$i passed\" }} }}\n"
+                "Remove-Item Env:CHECK_FAST\n"
+                f"for ($i = 0; $i -lt 30; $i++) {{ $ok = $false; try {{ Invoke-IsolatedSmoke -ExePath {ps_quote(missing_exe)} | Out-Null }} catch {{ if ($_.Exception.Message -match 'failed to start smoke process .+: .+') {{ $ok = $true }} else {{ throw }} }}; if (-not $ok) {{ throw \"missing #$i passed\" }} }}\n"
+                f"$ok = $false; try {{ Invoke-IsolatedSmoke -ExePath {ps_quote(bad_exe)} | Out-Null }} catch {{ if ($_.Exception.Message -match 'failed to start smoke process .+: .+') {{ $ok = $true }} else {{ throw }} }}; if (-not $ok) {{ throw 'bad passed' }}\n"
+                "Write-Output 'RACE-OK'\n"
+            ),
+        )
+        self.assertEqual(race.returncode, 0, race.stdout + race.stderr)
+        self.assertIn("RACE-OK", race.stdout)
+
+        flood = self.run_ps_functions(
+            script, ("Invoke-IsolatedSmoke",),
+            f"Invoke-IsolatedSmoke -ExePath {ps_quote(exe)}\n",
+            CHECK_FLOOD_KB="70",
+        )
+        self.assertEqual(flood.returncode, 0, flood.stderr)
+        self.assertIn("OUT-BEGIN", flood.stdout)
+        self.assertIn("OUT-END", flood.stdout)
+        self.assertGreater(flood.stdout.count("o"), 65536)
+        self.assertIn("ERR-BEGIN", flood.stdout)
+        self.assertIn("ERR-END", flood.stdout)
+        self.assertGreater(flood.stdout.count("e"), 65536)
+
+        utf8 = self.run_ps_functions(
+            script, ("Invoke-IsolatedSmoke",),
+            f"Invoke-IsolatedSmoke -ExePath {ps_quote(exe)}\n",
+            CHECK_UTF8="1",
+        )
+        self.assertEqual(utf8.returncode, 0, utf8.stderr)
+        self.assertIn("caf\u00e9-out", utf8.stdout)
+        self.assertIn("caf\u00e9-err", utf8.stdout)
+
+        orig_home = self.env["USERPROFILE"]
+        meta = self.run_ps_functions(
+            script, ("Invoke-IsolatedSmoke",),
+            f"$out = (Invoke-IsolatedSmoke -ExePath {ps_quote(exe)}) | Out-String -Width 4096\n"
+            "[Console]::Out.Write($out)\n"
+            f"if ($env:USERPROFILE -ne {ps_quote(orig_home)}) {{ throw \"USERPROFILE not restored: $env:USERPROFILE\" }}\n",
+            CHECK_META="1",
+        )
+        self.assertEqual(meta.returncode, 0, meta.stderr)
+        self.assertIn("ARGS=--check-startup\n", meta.stdout)
+        self.assertIn(f"CWD={smoke_dir}\n", meta.stdout)
+        home_line = next((line for line in meta.stdout.splitlines() if line.startswith("HOME=")), "")
+        self.assertIn("wings-smoke-", home_line, meta.stdout)
+        self.assertNotEqual(home_line, f"HOME={orig_home}")
+
+        rel = self.root / "tgt" / "release"
+        rel.mkdir(parents=True)
+        shutil.copy(self.stand_in, rel / EXE)
+        out_dir = self.root / "out 'q'"
+        e2e = subprocess.run(
+            [self.shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
+             "-SkipBuild", "-Smoke", "-CargoTargetDir", str(self.root / "tgt"), "-OutDir", str(out_dir)],
+            env={**self.env, "CHECK_FAST": "0"}, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, errors="replace", check=False, timeout=180,
+        )
+        self.assertEqual(e2e.returncode, 0, e2e.stdout + e2e.stderr)
+        self.assertIn(f"READY {out_dir}", e2e.stdout)
 
 
 class InstallPowerShell7Tests(InstallWindowsTests):

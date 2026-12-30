@@ -304,20 +304,61 @@ function Set-PrivateFolders {
 }
 
 function Test-App([string]$Folder) {
-    foreach ($file in 'dist-webapp\index.html', 'fonts', $Exe) {
-        if (-not (Test-Path -LiteralPath "$Folder\$file")) { Warn "install: $file is missing in $Folder"; return $false }
+    foreach ($file in (Join-Path 'dist-webapp' 'index.html'), 'fonts', $Exe) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Folder $file))) { Warn "install: $file is missing in $Folder"; return $false }
     }
-    $out = "$Build\check"
+    $exePath = Join-Path $Folder $Exe
+    $timeoutMs = 120000
+    $timeoutRaw = [Environment]::GetEnvironmentVariable('WINGS_TEST_STARTUP_TIMEOUT_MS', 'Process')
+    $parsedTimeout = 0
+    if ($timeoutRaw -and [int]::TryParse($timeoutRaw, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedTimeout) -and $parsedTimeout -gt 0) {
+        $timeoutMs = $parsedTimeout
+    }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo -Property @{
+        FileName               = $exePath
+        Arguments              = '--check-startup'
+        WorkingDirectory       = $Build
+        UseShellExecute        = $false
+        CreateNoWindow         = $true
+        RedirectStandardOutput = $true
+        RedirectStandardError  = $true
+        StandardOutputEncoding = $utf8
+        StandardErrorEncoding  = $utf8
+    }
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $psi
+    $started = $false
     try {
-        $process = Start-Process -FilePath "$Folder\$Exe" -ArgumentList '--check-startup' -PassThru -WindowStyle Hidden `
-            -WorkingDirectory $Build -RedirectStandardOutput "$out.out" -RedirectStandardError "$out.err"
-        [void]$process.Handle  # without it Windows PowerShell 5.1 loses the exit code
-        if (-not $process.WaitForExit(120000)) { $process.Kill(); Warn 'install: the startup check took too long'; return $false }
-        Get-Content -LiteralPath "$out.out", "$out.err" | Out-Host
+        $started = $process.Start()
+        if (-not $started) { Warn "install: $exePath does not start"; return $false }
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($timeoutMs)) {
+            try { $process.Kill() } catch {}
+            try { [void]$process.WaitForExit(5000) } catch {}
+            try { [void]$stdoutTask.Wait(1000) } catch {}
+            try { [void]$stderrTask.Wait(1000) } catch {}
+            Warn 'install: the startup check took too long'
+            return $false
+        }
+        $process.WaitForExit()
+        $stdout = if ($stdoutTask.Wait(10000)) { $stdoutTask.GetAwaiter().GetResult() } else { '' }
+        $stderr = if ($stderrTask.Wait(10000)) { $stderrTask.GetAwaiter().GetResult() } else { '' }
+        $lineBreaks = "`r`n".ToCharArray()
+        if (-not [string]::IsNullOrEmpty($stdout)) { [Console]::Out.WriteLine($stdout.TrimEnd($lineBreaks)) }
+        if (-not [string]::IsNullOrEmpty($stderr)) { [Console]::Error.WriteLine($stderr.TrimEnd($lineBreaks)) }
         return $process.ExitCode -eq 0
     } catch {
-        Warn "install: $Folder\$Exe does not start: $($_.Exception.Message)"
+        $reason = if ($null -ne $_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
+        if ($started) { Warn "install: $exePath startup check failed: $reason" } else { Warn "install: $exePath does not start: $reason" }
         return $false
+    } finally {
+        if ($started) {
+            try { $process.StandardOutput.Dispose() } catch {}
+            try { $process.StandardError.Dispose() } catch {}
+        }
+        $process.Dispose()
     }
 }
 
