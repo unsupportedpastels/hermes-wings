@@ -3,7 +3,9 @@ use super::*;
 use crate::notif_items::MEET_HERMES_ID;
 use crate::workspace::workspace_scroll::timeline_glue::{self, navigation as rail};
 use gpui::{Modifiers, MouseButton};
+use std::time::{Duration, Instant};
 use wings_shell::model::{ToastItem, ToastTone};
+use wings_transcript::approval_state::ApprovalMenu;
 
 fn toast_ids(rig: &Rig, cx: &TestAppContext) -> Vec<String> {
     rig.main
@@ -321,4 +323,230 @@ fn window_blocking_modal_stops_typing_into_front_split_pane(cx: &mut TestAppCont
     let b = pane(&rig, "b", &v);
     let text = b.read_with(&v, |ws, cx| ws.composer_input.read(cx).text().to_owned());
     assert_eq!(text, "", "typing leaked behind window guidance modal");
+}
+
+#[gpui::test]
+fn front_pane_approval_menu_blocks_queue_walk(cx: &mut TestAppContext) {
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "fin-appr-walk", vec![window], true);
+    resume(&mut rig, cx);
+    sync(cx, rig.main);
+    cx.update_global::<Pcg, _>(|g, _| {
+        let t = g.0.tabs.iter_mut().find(|t| t.chat.stored == "b").unwrap();
+        t.queue
+            .entries
+            .push(wings_protocol::core::queue::QueuedPrompt {
+                id: "q1".into(),
+                text: "queued item".into(),
+                ..Default::default()
+            });
+        t.invalidate_pane();
+    });
+    let generation = cx.read_global::<Pcg, _>(|g, _| {
+        g.0.tabs
+            .iter()
+            .find(|t| t.chat.stored == "b")
+            .unwrap()
+            .chat
+            .generation
+    });
+    events(
+        &rig,
+        cx,
+        vec![Event::Notification {
+            method: "event".into(),
+            params: json!({
+                "type": "approval.request",
+                "session_id": "rt:b",
+                "payload": {
+                    "prompt_id": "ask-1",
+                    "kind": "approval",
+                    "command": "check",
+                    "choices": ["once", "deny"],
+                    "execution_generation": generation
+                }
+            }),
+        }],
+    );
+    sync(cx, rig.main);
+    let b = pane(&rig, "b", cx);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    draw_frame(&mut v);
+    let cid = b
+        .read_with(&v, |ws, _| {
+            ws.workspace
+                .transcript
+                .messages
+                .iter()
+                .find_map(|m| m.approval.as_ref().map(|a| a.id.clone()))
+        })
+        .expect("approval card rendered on pane b");
+    v.update(|w, cx| {
+        b.update(cx, |ws, cx| {
+            ws.workspace.transcript.approval_ui.menu = Some(ApprovalMenu {
+                card: cid,
+                selected: Some(0),
+            });
+            w.focus(&ws.composer_input.focus_handle(cx), cx);
+            cx.notify();
+        });
+    });
+    draw_frame(&mut v);
+    assert!(
+        b.read_with(&v, |ws, _| ws
+            .workspace
+            .transcript
+            .approval_ui
+            .menu
+            .is_some()),
+        "approval menu must remain open on front pane before pressing Up"
+    );
+    v.simulate_keystrokes("up");
+    v.run_until_parked();
+    let editing = b.read_with(&v, |ws, _| {
+        ws.workspace.composer.queue_ui.editing_id.clone()
+    });
+    assert_eq!(
+        editing, None,
+        "queue walk stole Up while front pane approval menu was open"
+    );
+}
+
+#[gpui::test]
+fn split_subagent_seed_follows_newer_source_per_pane(cx: &mut TestAppContext) {
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "fin-subagents", vec![window], true);
+    resume(&mut rig, cx);
+    sync(cx, rig.main);
+    let before = Instant::now() - Duration::from_secs(120);
+    while rig.wire.try_recv().is_ok() {}
+    cx.update_global::<Pcg, _>(|g, _| {
+        g.0.mail.pushes = true;
+        g.0.profile_rosters.clear();
+        g.0.refresh_live_work_rosters(&["default".into()], before);
+    });
+    let rid = std::iter::from_fn(|| rig.wire.try_recv().ok())
+        .find_map(|c| match c {
+            Command::Rpc { id, method, .. } if method == "subagent.roster" => Some(id),
+            _ => None,
+        })
+        .expect("subagent.roster");
+    let task = |id: &str| json!({"subagent_id": id, "goal": "Scan", "status": "running", "started_at": 1.0});
+    events(
+        &rig,
+        cx,
+        vec![Event::Result {
+            id: rid,
+            result: Ok(json!({
+                "sessions": [
+                    {"session_id": "a", "subagents": 2, "background": 0, "tasks": [task("t1"), task("t2")]},
+                    {"session_id": "b", "subagents": 1, "background": 0, "tasks": [task("t3")]},
+                ]
+            })),
+        }],
+    );
+    sync(cx, rig.main);
+    let counts = |cx: &TestAppContext| {
+        ["a", "b"].map(|n| {
+            pane(&rig, n, cx).read_with(cx, |ws, _| ws.workspace.composer.subagents.count())
+        })
+    };
+    assert_eq!(
+        counts(cx),
+        [2, 1],
+        "both panes see their own seeded subagents"
+    );
+
+    // Completing both subagents in non-front pane a via events clears a without touching b.
+    events(
+        &rig,
+        cx,
+        vec![
+            Event::Notification {
+                method: "event".into(),
+                params: json!({"type": "subagent.start", "session_id": "rt:a", "payload": {"subagent_id": "t1", "goal": "Scan", "status": "running"}}),
+            },
+            Event::Notification {
+                method: "event".into(),
+                params: json!({"type": "subagent.start", "session_id": "rt:a", "payload": {"subagent_id": "t2", "goal": "Scan", "status": "running"}}),
+            },
+            Event::Notification {
+                method: "event".into(),
+                params: json!({"type": "subagent.complete", "session_id": "rt:a", "payload": {"subagent_id": "t1", "goal": "Scan", "status": "completed"}}),
+            },
+            Event::Notification {
+                method: "event".into(),
+                params: json!({"type": "subagent.complete", "session_id": "rt:a", "payload": {"subagent_id": "t2", "goal": "Scan", "status": "completed"}}),
+            },
+        ],
+    );
+    sync(cx, rig.main);
+    assert_eq!(
+        counts(cx),
+        [0, 1],
+        "pane a cleared by newer events while pane b stays 1"
+    );
+}
+
+#[gpui::test]
+fn split_back_pane_quote_jump_and_files_scope_hold(cx: &mut TestAppContext) {
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "fin-quote-files", vec![window], true);
+    cx.executor().allow_parking();
+    resume(&mut rig, cx);
+    cx.update_global::<Pcg, _>(|g, _| {
+        for (name, dir) in [("a", "/synthetic/link-a"), ("b", "/synthetic/link-b")] {
+            let t = g.0.tabs.iter_mut().find(|t| t.chat.stored == name).unwrap();
+            t.chat.cwd = Some(dir.into());
+            t.invalidate_pane();
+        }
+    });
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    rig.main
+        .update(&mut v, |ws, w, cx| {
+            crate::right_panel::open(ws, crate::right_panel::Tool::Files, w, cx);
+        })
+        .unwrap();
+    let cwd = |v: &VisualTestContext| {
+        rig.main
+            .read_with(v, |ws, _| {
+                ws.browser_pane.tools.scope().and_then(|s| s.cwd.clone())
+            })
+            .unwrap()
+    };
+    act(&mut v, rig.main, Act::SelectTab("b".into()));
+    sync(&mut v, rig.main);
+    assert_eq!(cwd(&v).as_deref(), Some("/synthetic/link-b"));
+    act(&mut v, rig.main, Act::SelectTab("a".into()));
+    sync(&mut v, rig.main);
+    assert_eq!(cwd(&v).as_deref(), Some("/synthetic/link-a"));
+
+    // While pane a is in front, trigger a quote jump in back pane b.
+    let (a, b) = (pane(&rig, "a", &v), pane(&rig, "b", &v));
+    let target = b.read_with(&v, |ws, _| ws.workspace.transcript.messages[0].id.clone());
+    v.update(|w, cx| {
+        b.update(cx, |ws, cx| {
+            ws.handle_transcript_action_in(TranscriptAction::JumpToReply(target.clone()), w, cx);
+        });
+    });
+    v.refresh().unwrap();
+    v.run_until_parked();
+    assert_eq!(
+        b.read_with(&v, |ws, _| ws
+            .workspace
+            .transcript
+            .selection
+            .reply_highlight_target()
+            .map(|s| s.to_string())),
+        Some(target),
+    );
+    assert_eq!(
+        a.read_with(&v, |ws, _| ws
+            .workspace
+            .transcript
+            .selection
+            .reply_highlight_target()),
+        None,
+    );
 }
