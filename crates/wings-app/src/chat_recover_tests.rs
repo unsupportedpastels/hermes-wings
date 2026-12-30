@@ -647,3 +647,30 @@ fn a_chat_opened_in_place_takes_over_the_front_pane(cx: &mut TestAppContext) {
         cx.update(|cx| drop(cx.remove_global::<WindowTabs>()));
     }
 }
+
+/// Every pane names the agent its messages go to, not the one in front.
+#[gpui::test]
+fn each_pane_names_its_own_agent(cx: &mut TestAppContext) {
+    let mut window = saved(&["a", "b"], 0, &[]);
+    window.tabs[1].agent = "ops".into();
+    let mut rig = launch(cx, "names", vec![divided(window, Edge::Right)], true);
+    resume(&mut rig, cx);
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    for front in ["a", "b"] {
+        act(&mut v, rig.main, Act::SelectTab(front.into()));
+        v.run_until_parked();
+        let names = ["a", "b"].map(|chat| {
+            pane(&rig, chat, &v).read_with(&v, |ws, _| {
+                // What the box was given, not what it should get.
+                let given = ws.suggestion_sync.0.borrow();
+                given.as_ref().unwrap().placeholder.clone()
+            })
+        });
+        assert_eq!(
+            names,
+            ["Ask Hermes anything", "Ask ops anything"],
+            "{front}"
+        );
+    }
+}

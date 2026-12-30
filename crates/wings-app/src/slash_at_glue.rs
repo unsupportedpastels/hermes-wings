@@ -18,19 +18,19 @@ use crate::workspace::{ConnectionMode, WingsWorkspace};
 /// The last field waits for a pause in typing before it asks for completions.
 #[derive(Default)]
 pub(crate) struct SuggestionSyncCache(
-    pub(super) RefCell<Option<SyncedComposerInput>>,
+    pub(crate) RefCell<Option<SyncedComposerInput>>,
     pub(super) Cell<Option<u64>>,
     pub(crate) Option<Task<()>>,
 );
 
 #[derive(Debug)]
-pub(super) struct SyncedComposerInput {
-    pub(super) input_id: EntityId,
-    pub(super) placeholder: String,
-    pub(super) active: bool,
-    pub(super) ghost_enabled: bool,
+pub(crate) struct SyncedComposerInput {
+    pub(crate) input_id: EntityId,
+    pub(crate) placeholder: String,
+    pub(crate) active: bool,
+    pub(crate) ghost_enabled: bool,
     pub(super) ghost: super::ghost_cache::GhostCacheEntry,
-    pub(super) completion_open: bool,
+    pub(crate) completion_open: bool,
 }
 
 pub(crate) fn trimmed_user_messages(messages: &[TranscriptMessage]) -> impl Iterator<Item = &str> {

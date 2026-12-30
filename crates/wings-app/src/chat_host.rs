@@ -287,6 +287,29 @@ impl Slot {
         });
     }
 
+    // The window lists the agents. A pane only knows its own agent's key.
+    fn sync_agent(&self, root: &Ws, cx: &mut Context<Ws>) {
+        let chat = &self.chat.read(cx).workspace;
+        let key = &chat.active_profile;
+        let near = root.workspace.agents.iter();
+        let near = near.map(|a| &a.card).find(|card| card.profile == *key);
+        let far = || crate::remote_tabs::agent_name(&root.workspace, key);
+        let Some(name) = near.map(|card| card.display_name.clone()).or_else(far) else {
+            return;
+        };
+        if chat.transcript.agent_name != name {
+            self.chat.update(cx, |chat, cx| {
+                chat.chat_action(cx, |chat, cx| {
+                    let ws = &mut chat.workspace;
+                    ws.composer.placeholder = wings_composer::model::portal_placeholder(&name);
+                    ws.transcript.agent_name = name;
+                    crate::prompt_suggestion_glue::sync_composer_input_suggestion(chat, cx);
+                    cx.notify();
+                });
+            });
+        }
+    }
+
     // File cards say whether the window's right panel shows their file.
     fn sync_panel(&self, root: &Ws, cx: &mut Context<Ws>) {
         let mark = crate::right_panel::files::card::panel_mark(root);
@@ -548,6 +571,7 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
         let (bar, bounds) = groups::header(ws, tree, pane, view, owner.as_ref(), cx)?;
         let child = if let Some(slot) = slot {
             slot.sync_preferences(ws, cx);
+            slot.sync_agent(ws, cx);
             slot.sync_voice(ws, cx);
             slot.sync_panel(ws, cx);
             slot.chat
@@ -647,6 +671,7 @@ pub(crate) fn for_panel(ws: &Ws, cx: &mut Context<Ws>) -> Option<Entity<Ws>> {
     let host = ws.live.splits.as_ref()?.host.as_ref()?;
     let slot = host.slots.get(&ws.front_chat()?)?;
     slot.sync_preferences(ws, cx);
+    slot.sync_agent(ws, cx);
     slot.sync_voice(ws, cx);
     Some(pane)
 }
