@@ -540,7 +540,7 @@ fn restart_checkpoint_rejects_unwritable_opening_journal_and_saves_while_connect
         start_at(dir.0.join(DIR_NAME), cx);
         cx.update_global::<Pcg, _>(|g, _| {
             g.0.event(Event::Connecting(String::new()));
-            g.0.open_session("waiting");
+            g.0.open_session_in_place("waiting");
             g.0.draft = "while connecting".into();
             assert!(g.0.queue_current_draft());
         });
