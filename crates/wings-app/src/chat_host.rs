@@ -127,6 +127,7 @@ struct Slot {
     chat: Entity<Ws>,
     owner: Owner,
     drawn: Option<PaneRevision>,
+    panel: std::cell::Cell<u64>,
     _toasts: gpui::Subscription,
 }
 impl Drop for Slot {
@@ -286,6 +287,17 @@ impl Slot {
         });
     }
 
+    // File cards say whether the window's right panel shows their file.
+    fn sync_panel(&self, root: &Ws, cx: &mut Context<Ws>) {
+        let mark = crate::right_panel::files::card::panel_mark(root);
+        if self.panel.replace(mark) != mark {
+            self.chat.update(cx, |chat, cx| {
+                cached_panes::redraw_chat(chat, cx);
+                cx.notify();
+            });
+        }
+    }
+
     // Audio capture and transcription belong to the window. Only the bound
     // editor displays its live strip; never start another capture on a leaf.
     fn sync_voice(&self, root: &Ws, cx: &mut Context<Ws>) {
@@ -344,6 +356,7 @@ impl Slot {
             chat,
             owner,
             drawn: None,
+            panel: Default::default(),
             _toasts,
         }
     }
@@ -536,6 +549,7 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
         let child = if let Some(slot) = slot {
             slot.sync_preferences(ws, cx);
             slot.sync_voice(ws, cx);
+            slot.sync_panel(ws, cx);
             slot.chat
                 .clone()
                 .cached(StyleRefinement::default().size_full())

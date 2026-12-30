@@ -16,6 +16,7 @@ use crate::keymap_glue::{hook, is_available, is_recording, with_keymap};
 use crate::right_panel::files::find as file_find;
 use crate::right_panel::keys as panel_keys;
 use crate::session_switcher as switcher;
+use crate::workspace::chat_host::groups;
 use crate::workspace::{WingsWorkspace, find_glue as find};
 use crate::workspace_keys_extra as extra;
 use crate::workspace_mutations::norm_profile;
@@ -366,12 +367,7 @@ fn run(
     window: &mut Window,
     cx: &mut Cx<'_>,
 ) -> Outcome {
-    // Never execute a tab-close or navigation command against the hidden shell.
-    if crate::hud::is_hud(window)
-        && !id.starts_with("composer.")
-        && !id.starts_with("conversation.")
-        && id != "view.toggleHud"
-    {
+    if crate::hud::refuses(id, window) {
         return Declined;
     }
     if let Some(hook) = hook(id, cx) {
@@ -637,7 +633,6 @@ fn select_tab(
     if let Some(found) = panel_keys::select_nth(ws, number, window, cx) {
         return if found { Ran } else { Declined };
     }
-    use crate::workspace::chat_host::groups;
     if let Some(target) = groups::target(ws, groups::Key::Number(number), window) {
         let Some(id) = target else {
             return Declined;
@@ -667,11 +662,7 @@ fn step_tab(ws: &mut WingsWorkspace, step: isize, window: &mut Window, cx: &mut 
         switcher::step(ws, step, window, cx);
     } else if panel_keys::step(ws, step, window, cx) {
         // The panel under the pointer moved to another of its tabs.
-    } else if let Some(target) = crate::workspace::chat_host::groups::target(
-        ws,
-        crate::workspace::chat_host::groups::Key::Cycle(step > 0),
-        window,
-    ) {
+    } else if let Some(target) = groups::target(ws, groups::Key::Cycle(step > 0), window) {
         if let Some(id) = target {
             ws.handle_shell_action(ShellAction::SelectTab(id), window, cx);
         } else {
@@ -691,7 +682,6 @@ fn close_tab(ws: &mut WingsWorkspace, window: &mut Window, cx: &mut Cx<'_>) {
     if ws.shell.active_nav.is_native() && panel_keys::close_front(ws, window, cx) {
         return;
     }
-    use crate::workspace::chat_host::groups;
     if ws.shell.active_nav.is_native()
         && let Some(target) = groups::target(ws, groups::Key::Close, window)
     {

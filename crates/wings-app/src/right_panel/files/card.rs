@@ -182,6 +182,16 @@ impl Target {
                 && panel.tabs().contains(&Tool::Files)
         })
     }
+    /// The same file of the same chat, as `window` knows it. The window has a
+    /// tab and a connection name where a pane has none.
+    fn in_window(&self, window: &Ws, cx: &App) -> Option<Self> {
+        let other = Self::capture(window, cx, self.source.clone());
+        let same = other.scope.view.is_some() && other.scope.view == self.scope.view;
+        (same && other.raw == self.raw).then_some(other)
+    }
+    fn shown_beside<'a>(&self, window: &'a Ws, cx: &App) -> Option<&'a super::preview::Shown> {
+        self.in_window(window, cx)?.shown(window)
+    }
     fn open(self, ws: &mut Ws, w: &mut Window, cx: &mut Cx<'_>) {
         if self.entry.path.is_empty() {
             return warn(
@@ -343,6 +353,44 @@ pub(crate) fn renderer(cx: &Cx<'_>) -> impl Fn(String, Source, Theme) -> AnyElem
     }
 }
 
+fn window_of(ws: &Ws) -> Option<Entity<Ws>> {
+    ws.chat_owner.as_ref()?.window.upgrade()
+}
+
+/// Who carries out a click: the window, once the pane of the card is in front.
+fn acting(weak: &WeakEntity<Ws>, target: &Target, cx: &App) -> Option<(WeakEntity<Ws>, Target)> {
+    let card = weak.upgrade()?;
+    let pane = card.read(cx);
+    let Some(window) = window_of(pane) else {
+        return Some((weak.clone(), target.clone()));
+    };
+    if !pane.chat_current(cx) || !target.current(pane, cx) {
+        return None;
+    }
+    let target = target.in_window(window.read(cx), cx)?;
+    Some((window.downgrade(), target))
+}
+
+/// What the cards of a pane show of the window's panel. A pane is drawn from
+/// its last picture until this changes.
+pub(crate) fn panel_mark(ws: &Ws) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let tools = &ws.browser_pane.tools;
+    let shown = tools.files.preview.as_ref();
+    let shown = shown.filter(|p| !p.draft && tools.tabs().contains(&Tool::Files));
+    let mut hash = DefaultHasher::new();
+    shown
+        .map(|p| {
+            (
+                &p.entry.path,
+                matches!(p.content, Content::Loading),
+                tools.scope(),
+            )
+        })
+        .hash(&mut hash);
+    hash.finish()
+}
+
 fn classify(path: &str, ui: &Entity<Buttons>, window: &mut Window, cx: &mut App) {
     // Do not probe a UNC path, including mixed separators, while scrolling.
     if !Path::new(path).is_absolute()
@@ -385,7 +433,12 @@ impl RenderOnce for Card {
         };
         let ws = root.read(cx);
         let target = Target::capture(ws, cx, self.source);
-        let shown = target.shown(ws);
+        // A split pane has no right panel. Ask the one of its window.
+        let window_ws = window_of(ws);
+        let shown = match &window_ws {
+            Some(window) => target.shown_beside(window.read(cx), cx),
+            None => target.shown(ws),
+        };
         let opening = shown.is_some_and(|p| matches!(p.content, Content::Loading));
         let hide = shown.is_some();
         let t = self.theme;
@@ -444,6 +497,9 @@ impl RenderOnce for Card {
             let (weak, target, ui) = (self.workspace.clone(), target.clone(), ui.clone());
             let activate = move |w: &mut Window, cx: &mut App| {
                 cx.stop_propagation();
+                let Some((weak, target)) = acting(&weak, &target, cx) else {
+                    return;
+                };
                 let _ = weak.update(cx, |ws, cx| {
                     if !target.current(ws, cx) {
                         return;

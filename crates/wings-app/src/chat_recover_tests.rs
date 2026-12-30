@@ -518,3 +518,43 @@ fn the_clocks_of_every_pane_run(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// The right panel belongs to the window. A card in a pane opens it for the
+/// chat of that pane, also when another one was in front.
+#[gpui::test]
+fn a_file_card_in_a_pane_opens_the_windows_panel(cx: &mut TestAppContext) {
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "split-card", vec![window], true);
+    // The panel reads the file on a real thread. Nothing here waits for it.
+    cx.executor().allow_parking();
+    resume(&mut rig, cx);
+    let text = "Here:\nMEDIA:/srv/synthetic/notes.md";
+    let note = |params| Event::Notification {
+        method: "event".into(),
+        params,
+    };
+    let start = json!({"type":"message.start","session_id":"rt:a","payload":{}});
+    let done = json!({"type":"message.complete","session_id":"rt:a","payload":{"text":text}});
+    events(&rig, cx, [start, done].map(note).into());
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let left = pane(&rig, "a", cx).read_with(cx, |ws, _| ws.chat_owner.as_ref().unwrap().view);
+    click(&mut v, "filecard-open");
+    rig.main
+        .read_with(cx, |ws, _| {
+            assert_eq!(ws.front_chat(), Some(left));
+            assert_eq!(
+                ws.browser_pane.tools.front(),
+                Some(crate::right_panel::Tool::Files),
+                "the click opened nothing"
+            );
+        })
+        .unwrap();
+    v.run_until_parked();
+    assert!(
+        v.debug_bounds("filecard-hide")
+            .or_else(|| v.debug_bounds("filecard-opening"))
+            .is_some(),
+        "the card does not say that its file is shown"
+    );
+}

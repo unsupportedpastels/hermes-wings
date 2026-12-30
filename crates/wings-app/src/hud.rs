@@ -43,6 +43,12 @@ pub(crate) fn owns(cx: &Context<Ws>) -> bool {
         .is_some_and(|a| a.owner == cx.entity_id())
 }
 
+/// Never execute a tab-close or navigation command against the hidden shell.
+pub(crate) fn refuses(id: &str, w: &Window) -> bool {
+    let chat = id.starts_with("composer.") || id.starts_with("conversation.");
+    is_hud(w) && !chat && id != "view.toggleHud"
+}
+
 /// Whether someone sees this chat: in its window, or in the panel while the
 /// window behind it is hidden. Its clocks and reads must go on then.
 pub(crate) fn seen(ws: &Ws, w: &Window, cx: &Context<Ws>) -> bool {
