@@ -159,3 +159,82 @@ fn split_jump_notice_clears_on_connection_generation_bump(cx: &mut TestAppContex
         .unwrap();
     assert!(!toast_ids(&rig, cx).contains(&ja));
 }
+
+#[gpui::test]
+fn closing_waiting_pane_to_flat_pauses_its_opening_chat(cx: &mut TestAppContext) {
+    let mut window = saved(&["b", "a"], 1, &[]);
+    window.tabs[0].agent = "ops".into();
+    let mut rig = launch(
+        cx,
+        "fin-wait-close",
+        vec![divided(window, Edge::Right)],
+        true,
+    );
+    sync(cx, rig.main);
+    let mut held = Vec::new();
+    while let Ok(cmd) = rig.wire.try_recv() {
+        if let Command::Rpc {
+            id, method, params, ..
+        } = cmd
+            && method == "session.resume"
+        {
+            held.push((id, params["session_id"].as_str().unwrap_or("").to_owned()));
+        }
+    }
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    let chat = pane(&rig, "a", &v);
+    v.update(|w, cx| w.focus(&chat.read(cx).composer_input.focus_handle(cx), cx));
+    v.simulate_input("words for a");
+    v.simulate_keystrokes("enter");
+    v.run_until_parked();
+    // Moving to ops while default pane a stays visible does not park a.
+    act(&mut v, rig.main, Act::SelectTab("b".into()));
+    sync(&mut v, rig.main);
+    let is_parked = |cx: &TestAppContext| {
+        cx.read_global::<Pcg, _>(|g, _| {
+            g.0.tabs
+                .iter()
+                .find(|t| t.chat.stored == "a")
+                .unwrap()
+                .queue
+                .parked
+        })
+    };
+    assert!(!is_parked(cx));
+    // Closing the right pane (a) collapses to flat with b (ops) in front; a must pause.
+    click_close_group(&mut v);
+    assert!(
+        rig.main
+            .read_with(cx, |ws, _| ws.live.splits.is_none())
+            .unwrap()
+    );
+    assert!(
+        is_parked(cx),
+        "closing waiting pane to flat must park its opening chat"
+    );
+    // Answering a's resume must not send while a is hidden behind ops.
+    while let Ok(cmd) = rig.wire.try_recv() {
+        if let Command::Rpc {
+            id, method, params, ..
+        } = cmd
+            && method == "session.resume"
+        {
+            held.push((id, params["session_id"].as_str().unwrap_or("").to_owned()));
+        }
+    }
+    let replies: Vec<_> = held
+        .into_iter()
+        .filter(|(_, s)| s == "a")
+        .map(|(id, _)| Event::Result {
+            id,
+            result: Ok(json!({"session_id": "rt:a", "stored_session_id": "a", "messages": []})),
+        })
+        .collect();
+    assert!(!replies.is_empty());
+    events(&rig, cx, replies);
+    sync(cx, rig.main);
+    let sent = std::iter::from_fn(|| rig.wire.try_recv().ok())
+        .filter(|c| matches!(c, Command::Rpc { method, .. } if method == "prompt.submit"))
+        .count();
+    assert_eq!(sent, 0, "parked chat must not submit");
+}

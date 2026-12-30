@@ -123,6 +123,9 @@ pub(super) fn sync(root: &mut Ws, cx: &mut Context<Ws>) {
         drop(host);
         for view in retired {
             dismiss_jump_toast(root, view, cx);
+            if cx.has_global::<Pcg>() {
+                cx.global_mut::<Pcg>().0.pane_closed(view);
+            }
         }
     }
     cache
