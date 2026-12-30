@@ -16,6 +16,27 @@ use wings_protocol::source_update::History;
 const COMMIT: Option<&str> = option_env!("WINGS_SOURCE_COMMIT");
 const TREE: Option<&str> = option_env!("WINGS_SOURCE_TREE");
 const DATE: Option<&str> = option_env!("WINGS_SOURCE_DATE");
+const PUBLIC: bool = option_env!("WINGS_PUBLIC_BUILD").is_some();
+
+/// Compile-time identity of the installed build.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Build<'a> {
+    pub(super) commit: Option<&'a str>,
+    pub(super) tree: Option<&'a str>,
+    pub(super) public: bool,
+}
+
+impl Build<'static> {
+    /// The only product source of installed-build identity.
+    pub(super) const fn current() -> Self {
+        Self {
+            commit: COMMIT,
+            tree: TREE,
+            public: PUBLIC,
+        }
+    }
+}
+
 static HISTORY: OnceLock<Mutex<History>> = OnceLock::new();
 static LAST: Mutex<Value> = Mutex::new(Value::Null);
 
@@ -53,7 +74,7 @@ pub(crate) fn check(denied: bool) -> Value {
             for (key, val) in fields {
                 status[key] = val;
             }
-            if status["behind"].is_null() && option_env!("WINGS_PUBLIC_BUILD").is_some() {
+            if status["behind"].is_null() && Build::current().public {
                 status["message"] = json!(
                     "Could not find the installed commit in recent public history. Wings will verify the full history before building."
                 );

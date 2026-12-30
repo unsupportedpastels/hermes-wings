@@ -256,9 +256,11 @@ fn over_limit(path: &Path, left: &mut u64) -> io::Result<bool> {
     Ok(false)
 }
 
-/// Tests can supply a disposable repository; release builds have only one source.
+/// Tests can supply a disposable repository and build identity; product builds
+/// always use the compile-time identity and the single public repository.
 pub(super) fn prepare(
     layout: &Layout,
+    installed: super::Build<'_>,
     base: Option<&str>,
     target: &str,
     cancel: &AtomicBool,
@@ -325,8 +327,13 @@ pub(super) fn prepare(
                 .output()
                 .is_ok_and(|o| o.status.success())
     };
-    let verified = if option_env!("WINGS_PUBLIC_BUILD").is_some() {
-        is_ancestor(super::COMMIT.unwrap_or_default())
+    let installed = if cfg!(test) {
+        installed
+    } else {
+        super::Build::current()
+    };
+    let verified = if installed.public {
+        is_ancestor(installed.commit.unwrap_or_default())
     } else if base.is_none_or(is_ancestor) {
         // Only the native prompt for an unpublished build can authorize a
         // replacement. An installed public build always requires ancestry.
@@ -336,7 +343,7 @@ pub(super) fn prepare(
         trees.status.success()
             && String::from_utf8_lossy(&trees.stdout)
                 .lines()
-                .any(|t| Some(t) == super::TREE)
+                .any(|t| Some(t) == installed.tree)
     };
     if !verified {
         return Err(Error::other(HISTORY));

@@ -314,8 +314,7 @@ fn handle(event: Event, cx: &mut App) {
                 .as_str()
                 .unwrap_or_default()
                 .to_owned();
-            let private =
-                state.status["behind"].is_null() && option_env!("WINGS_PUBLIC_BUILD").is_none();
+            let private = state.status["behind"].is_null() && !super::Build::current().public;
             if private && authorized.as_ref() != Some(&target) {
                 if !state.confirming {
                     state.confirming = true;
@@ -333,6 +332,7 @@ fn handle(event: Event, cx: &mut App) {
                 let result = Layout::current().and_then(|layout| {
                     stage::prepare(
                         &layout,
+                        super::Build::current(),
                         (!private).then_some(base.as_str()),
                         &target,
                         &cancel,
@@ -664,7 +664,7 @@ impl Render for View {
             }));
             if status["updateAvailable"] == true {
                 let unknown = status["behind"].is_null();
-                let label = if unknown && option_env!("WINGS_PUBLIC_BUILD").is_none() {
+                let label = if unknown && !super::Build::current().public {
                     "Install public version"
                 } else {
                     "Update Hermes Wings"
