@@ -394,8 +394,31 @@ impl Rig {
     }
 
     /// The tick of prompt `turn` out of `count`, clicked.
+    #[track_caller]
     fn click(&mut self, turn: usize, count: usize) {
-        let (prefix, loaded) = self.ticks();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let (mut prefix, mut loaded) = self.ticks();
+        while prefix + loaded < count && std::time::Instant::now() < deadline {
+            self.idle(5);
+            (prefix, loaded) = self.ticks();
+        }
+        assert!(
+            prefix + loaded >= count,
+            "prompt index did not reach {count} ticks before click({turn}, {count}): \
+             prefix={prefix} loaded={loaded} toast={:?} tab={:?} asked={:?}",
+            self.toast(),
+            self.client(|c| {
+                let t = &c.tabs[c.selected];
+                (
+                    c.selected,
+                    t.chat.stored.clone(),
+                    t.rows().len(),
+                    t.history.has_older(),
+                    t.profile.clone(),
+                )
+            }),
+            self.answers.0.lock().unwrap().asked,
+        );
         let at = self.bring(turn + prefix + loaded - count);
         self.press(at, |_| {});
     }
