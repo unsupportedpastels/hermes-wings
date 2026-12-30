@@ -481,6 +481,13 @@ impl Host {
         self.slots[&view].chat.clone()
     }
 
+    pub(crate) fn panes(&self) -> Vec<(u64, Entity<Ws>)> {
+        self.slots
+            .iter()
+            .map(|(&v, s)| (v, s.chat.clone()))
+            .collect()
+    }
+
     fn sync(&mut self, root: &mut Ws, tree: &SplitLayout, cx: &mut Context<Ws>) {
         let ids: Vec<_> = tree
             .on_screen()

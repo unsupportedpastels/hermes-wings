@@ -157,19 +157,63 @@ pub(crate) fn flush_draft_unless_clean_shared(
     active: Option<u64>,
     cx: &mut WsCx<'_>,
 ) {
+    let owner = ws
+        .chat_owner
+        .as_ref()
+        .map_or(cx.entity_id(), |o| o.window.entity_id());
     let clean_shared = active.is_some_and(|v| {
         let text = &ws.workspace.composer.text;
         let synced = match &ws.live_draft {
             Some((pg, pv, p)) => (*pg, *pv) == (ws.live.connection_generation, v) && p == text,
             None => text.is_empty(),
         };
-        crate::window_tabs::view_held(cx.entity_id(), v, true, cx)
+        crate::window_tabs::view_held(owner, v, true, cx)
             && synced
             && ws.composer_input.read(cx).text() == *text
     });
     if !clean_shared {
         ws.flush_live_draft_now(cx);
     }
+}
+
+/// Flushes every live composer owned by `ws`: all mounted split panes (front
+/// pane last, deterministically ordered) when split, otherwise `ws` itself.
+pub(crate) fn flush_window_drafts(ws: &mut WingsWorkspace, cx: &mut WsCx<'_>) {
+    let front = ws.front_chat();
+    let panes = ws
+        .live
+        .splits
+        .as_ref()
+        .and_then(|s| s.host.as_ref())
+        .map(|host| {
+            let mut list = host.panes();
+            list.sort_by_key(|(v, _)| (Some(*v) == front, *v));
+            list
+        });
+    if let Some(panes) = panes {
+        for (view, chat) in panes {
+            chat.update(cx, |chat, cx| {
+                flush_draft_unless_clean_shared(chat, Some(view), cx);
+            });
+        }
+        return;
+    }
+    let active = crate::workspace::draft_store::displayed_view_id(ws);
+    flush_draft_unless_clean_shared(ws, active, cx);
+}
+
+/// Flushes every live composer, saved window layout, and pending draft/unsent
+/// queue synchronously before the app exits.
+pub(crate) fn flush_all_before_exit(cx: &mut gpui::App) {
+    for win in cx.windows() {
+        if let Some(handle) = win.downcast::<WingsWorkspace>() {
+            let _ = handle.update(cx, |ws, _, cx| flush_window_drafts(ws, cx));
+        }
+    }
+    crate::window_tabs::flush(cx);
+    crate::unsent_glue::save(cx);
+    crate::unsent_glue::finish_writes(cx);
+    let _ = crate::workspace::draft_store::restart_saved(cx);
 }
 
 fn close_views(

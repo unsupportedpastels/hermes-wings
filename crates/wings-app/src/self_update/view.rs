@@ -491,8 +491,7 @@ fn checkpoint(cx: &mut App) -> Result<(), String> {
         if let Some(handle) = win.downcast::<WingsWorkspace>() {
             handle
                 .update(cx, |ws, window, cx| {
-                    let active = crate::workspace::draft_store::displayed_view_id(ws);
-                    crate::tab_actions::flush_draft_unless_clean_shared(ws, active, cx);
+                    crate::tab_actions::flush_window_drafts(ws, cx);
                     crate::window_tabs::keep(ws, window, cx);
                 })
                 .map_err(|_| "Could not save every window. Try again.")?;

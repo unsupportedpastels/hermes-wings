@@ -45,6 +45,7 @@ pub(super) fn last_closing(root: &gpui::Entity<Ws>, window: &mut Window, cx: &mu
     let own = root.entity_id();
     if current(cx) {
         let left = root.update(cx, |ws, cx| {
+            crate::tab_actions::flush_window_drafts(ws, cx);
             note(ws, own, window, cx);
             let views = &ws.live.tab_view_ids;
             let pins = ws.shell.pinned_tab_ids.iter();

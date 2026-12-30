@@ -82,6 +82,7 @@ pub fn quit_app(cx: &mut App) {
 pub(crate) fn prepare_exit(cx: &mut App) {
     wings_platform::crash_record::mark_clean();
     quit_guard_glue::mark_confirmed(cx);
+    crate::tab_actions::flush_all_before_exit(cx);
     crate::globals::evict_webview_host(cx);
     crate::globals::shut_down_runtime(cx);
     crate::prefs::flush_pending_saves();

@@ -7,6 +7,8 @@ mod light;
 mod recover;
 #[path = "chat_unfinished_tests.rs"]
 mod unfinished;
+#[path = "chat_fin_update_tests.rs"]
+mod update_fin;
 
 #[gpui::test]
 fn held_editors_cannot_write_across_rebind_or_reconnect(cx: &mut TestAppContext) {
