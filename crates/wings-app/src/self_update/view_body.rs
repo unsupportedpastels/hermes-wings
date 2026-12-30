@@ -1,12 +1,191 @@
 //! Rendering helpers for plain release notes and the technical change list.
-use gpui::{App, Div, ParentElement, StatefulInteractiveElement, Styled, div};
+use gpui::{
+    App, Div, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
+    StatefulInteractiveElement, Styled, div,
+};
 use serde_json::Value;
+use wings_transcript::scrollbar::{ScrollbarState, render_overlay_scrollbar};
 use wings_ui::{
     Theme,
     controls::{ButtonSize, ButtonVariant, button},
     faces,
     scale::px,
 };
+
+const DISK_SPACE: &str = if cfg!(windows) {
+    "6 GB"
+} else if cfg!(target_os = "macos") {
+    "8 GB"
+} else {
+    "8 GiB"
+};
+
+pub(super) struct OfferProps<'a> {
+    pub(super) status: &'a Value,
+    pub(super) step: &'a str,
+    pub(super) error: Option<&'a str>,
+    pub(super) check_error: Option<&'a str>,
+    pub(super) checking: bool,
+    pub(super) confirming: bool,
+    pub(super) building: bool,
+    pub(super) ready: bool,
+    pub(super) show_commits: bool,
+    pub(super) show_log: bool,
+    pub(super) public_build: bool,
+    pub(super) installed: &'a str,
+    pub(super) date: &'a str,
+}
+
+pub(super) struct OfferActions {
+    pub(super) on_check: fn(&mut App),
+    pub(super) on_build: fn(&mut App),
+    pub(super) on_cancel: fn(&mut App),
+    pub(super) on_restart: fn(&mut App),
+    pub(super) on_log: fn(&mut App),
+    pub(super) on_toggle: fn(&mut App),
+}
+
+pub(super) fn render_window(
+    props: OfferProps<'_>,
+    cb: OfferActions,
+    scroll_handle: &ScrollHandle,
+    scrollbar: &ScrollbarState,
+    theme: &Theme,
+) -> Div {
+    let status = props.status;
+    let mut actions = div()
+        .flex_none()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .gap(px(8.));
+    if props.show_log {
+        actions = actions.child(
+            div()
+                .mr_auto()
+                .child(action_button("Open log", false, theme, cb.on_log)),
+        );
+    }
+    let mut content = div().flex().flex_col().pt(px(10.)).pb(px(14.));
+    let title = if props.confirming {
+        "Waiting for confirmation or the update helper…".to_owned()
+    } else if props.ready {
+        content = content.child(div().pb(px(12.)).child(
+            "Close other copies of Hermes Wings first. The updater waits up to 60 seconds for Wings to quit. It never forces a quit.",
+        ));
+        actions = actions.child(action_button(
+            "Restart to update",
+            true,
+            theme,
+            cb.on_restart,
+        ));
+        "Ready to restart".to_owned()
+    } else if props.building {
+        actions = actions.child(action_button("Cancel", false, theme, cb.on_cancel));
+        props.step.to_owned()
+    } else if props.checking {
+        "Checking for updates…".to_owned()
+    } else {
+        actions = actions.child(action_button("Check again", false, theme, cb.on_check));
+        if status["updateAvailable"] == true {
+            let unknown = status["behind"].is_null();
+            let label = if unknown && !props.public_build {
+                "Install public version"
+            } else {
+                "Update Hermes Wings"
+            };
+            actions = actions.child(action_button(label, true, theme, cb.on_build));
+            offer_title(status)
+        } else if status["updateAvailable"] == false {
+            "Hermes Wings is up to date".to_owned()
+        } else {
+            "Check for updates".to_owned()
+        }
+    };
+    if let Some(error) = props.error.or(props.check_error) {
+        content = content.child(
+            div()
+                .text_color(theme.text_danger())
+                .pb(px(12.))
+                .child(error.to_owned()),
+        );
+    }
+    if status["updateAvailable"] == true
+        && !props.ready
+        && !props.building
+        && !props.checking
+        && !props.confirming
+    {
+        content = content.child(
+            div()
+                .text_color(theme.text_secondary())
+                .pb(px(12.))
+                .child(format!(
+                    "Wings downloads the source and builds it on this computer (needs at least {DISK_SPACE} of free disk space). It can take 20 minutes or longer. You can keep working, and Wings asks before it restarts."
+                )),
+        );
+    }
+    if cfg!(target_os = "macos") && (props.ready || status["updateAvailable"] == true) {
+        content = content.child(div().pb(px(12.)).child(
+            "As with a manual install, macOS may ask again for microphone, notification or Keychain access after each update.",
+        ));
+    }
+    content = content.child(append_changes(
+        div().flex().flex_col(),
+        status,
+        props.show_commits,
+        theme,
+        cb.on_toggle,
+    ));
+    // Keep the scrollbar visible whenever the list overflows so more text is obvious.
+    scrollbar.set_revealed(true);
+    let scroll = div()
+        .id("wings-changes")
+        .track_scroll(scroll_handle)
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .flex_1()
+        .min_h_0()
+        .pr(px(14.))
+        .child(content);
+    let body = div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .border_t_1()
+        .border_b_1()
+        .border_color(theme.border_floating())
+        .child(scroll)
+        .child(render_overlay_scrollbar(scroll_handle, scrollbar, theme));
+    let latest = short(&status["targetSha"]);
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .p(px(24.))
+        .gap(px(14.))
+        .bg(theme.elevated())
+        .text_color(theme.text_primary())
+        .font_family(faces::body())
+        .text_size(px(14.))
+        .line_height(px(20.))
+        .child(div().flex_none().text_size(px(21.)).child("Hermes Wings"))
+        .child(
+            div()
+                .flex_none()
+                .text_color(theme.text_tertiary())
+                .child(format!(
+                    "Installed: {}  {}     Latest: {latest}",
+                    props.installed, props.date
+                )),
+        )
+        .child(div().flex_none().text_size(px(16.)).child(title))
+        .child(body)
+        .child(actions)
+}
 
 pub(super) fn short(value: &Value) -> &str {
     value.as_str().and_then(|s| s.get(..9)).unwrap_or("—")
@@ -24,6 +203,34 @@ pub(super) fn change_count(status: &Value) -> usize {
         .as_u64()
         .map(|n| n as usize)
         .unwrap_or_else(|| status["commits"].as_array().map_or(0, Vec::len))
+}
+
+pub(super) fn offer_title(status: &Value) -> String {
+    if status["behind"].is_null() {
+        return status["message"]
+            .as_str()
+            .unwrap_or("Installed version unknown. Showing the latest changes.")
+            .to_owned();
+    }
+    match status["behind"].as_u64() {
+        Some(1) => "A new version is available (1 change)".to_owned(),
+        Some(n) if n > 1 => format!("A new version is available ({n} changes)"),
+        _ => "A new version is available".to_owned(),
+    }
+}
+
+pub(super) fn action_button(
+    label: &'static str,
+    primary: bool,
+    theme: &Theme,
+    action: fn(&mut App),
+) -> impl IntoElement {
+    let variant = if primary {
+        ButtonVariant::Primary
+    } else {
+        ButtonVariant::Secondary
+    };
+    button(label, label, variant, ButtonSize::Lg, theme).on_click(move |_, _, cx| action(cx))
 }
 
 pub(super) fn toggle_label(count: usize, expanded: bool) -> String {

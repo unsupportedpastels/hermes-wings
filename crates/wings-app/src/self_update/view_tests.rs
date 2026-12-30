@@ -227,3 +227,70 @@ fn toggle_commits_flips_and_resets_only_when_target_changes(cx: &mut gpui::TestA
         assert!(!cx.global::<State>().show_commits);
     });
 }
+
+#[gpui::test]
+fn update_window_follows_live_zoom_change_while_open(cx: &mut gpui::TestAppContext) {
+    let prev = wings_ui::scale::interface_scale();
+    cx.update(|cx| {
+        cx.set_global(Theme::light());
+        crate::bootstrap::window_zoom::set_zoom(1.0, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        open_view_for_test(cx);
+    });
+    cx.run_until_parked();
+    let before = cx.update(|cx| {
+        let win = cx
+            .windows()
+            .into_iter()
+            .find_map(|w| w.downcast::<View>())
+            .expect("update window should be open");
+        win.update(cx, |_, w, _| (w.bounds().size, w.rem_size()))
+            .unwrap()
+    });
+    assert_eq!(before.0, size(gpui::px(560.), gpui::px(520.)));
+
+    cx.update(|cx| {
+        crate::bootstrap::window_zoom::set_zoom(1.5, cx);
+    });
+    cx.run_until_parked();
+    let after = cx.update(|cx| {
+        let win = cx
+            .windows()
+            .into_iter()
+            .find_map(|w| w.downcast::<View>())
+            .expect("update window should remain open");
+        win.update(cx, |_, w, _| (w.bounds().size, w.rem_size()))
+            .unwrap()
+    });
+    wings_ui::scale::set_interface_scale(prev);
+    assert!(
+        (f32::from(after.1) - f32::from(before.1) * 1.5).abs() < 0.25,
+        "rem_size did not follow zoom: before={:?} after={:?}",
+        before.1,
+        after.1
+    );
+    assert!(
+        f32::from(after.0.width) > 750.0,
+        "window bounds did not resize with zoom: {:?}",
+        after.0
+    );
+}
+
+#[test]
+fn offer_title_includes_change_count() {
+    crate::install_test_guards();
+    assert_eq!(
+        view_body::offer_title(&json!({"behind": 1})),
+        "A new version is available (1 change)"
+    );
+    assert_eq!(
+        view_body::offer_title(&json!({"behind": 84})),
+        "A new version is available (84 changes)"
+    );
+    assert_eq!(
+        view_body::offer_title(&json!({"behind": null, "message": "Custom"})),
+        "Custom"
+    );
+}

@@ -7,9 +7,8 @@ mod view_body;
 use super::{COMMIT, DATE, check, install::Layout, stage};
 use crate::{globals::ProtocolClientGlobal, workspace::WingsWorkspace};
 use gpui::{
-    App, AppContext, Bounds, Context, Global, InteractiveElement, IntoElement, ParentElement,
-    PromptButton, PromptLevel, Render, StatefulInteractiveElement, Styled, Window, WindowBounds,
-    WindowOptions, div, size,
+    App, AppContext, Bounds, Context, Global, IntoElement, PromptButton, PromptLevel, Render,
+    ScrollHandle, Window, WindowBounds, WindowOptions, size,
 };
 use serde_json::{Value, json};
 use std::{
@@ -19,6 +18,7 @@ use std::{
     },
     time::Duration,
 };
+use wings_transcript::scrollbar::ScrollbarState;
 use wings_ui::{Theme, scale::px};
 
 static EVENTS: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
@@ -26,13 +26,6 @@ pub(crate) const ROUTE: &str = "/settings?tab=about&page=wings-update";
 const INITIAL_CHECK: Duration = Duration::from_secs(15);
 const DAILY_CHECK: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY_CHECK: Duration = Duration::from_secs(60 * 60);
-const DISK_SPACE: &str = if cfg!(windows) {
-    "6 GB"
-} else if cfg!(target_os = "macos") {
-    "8 GB"
-} else {
-    "8 GiB"
-};
 
 enum Event {
     Open,
@@ -64,7 +57,20 @@ struct State {
     show_commits: bool,
 }
 impl Global for State {}
-struct View;
+struct View {
+    scroll: ScrollHandle,
+    scrollbar: ScrollbarState,
+    last_zoom: f32,
+}
+impl View {
+    fn new(zoom: f32) -> Self {
+        Self {
+            scroll: ScrollHandle::new(),
+            scrollbar: ScrollbarState::default(),
+            last_zoom: zoom,
+        }
+    }
+}
 fn window_size(display: Option<gpui::Size<gpui::Pixels>>) -> gpui::Size<gpui::Pixels> {
     let (mut w, mut h) = (px(560.), px(520.));
     if let Some(d) = display {
@@ -190,20 +196,41 @@ pub fn start(cx: &mut App) {
     schedule_check(INITIAL_CHECK, cx);
 }
 
-fn show(cx: &mut App) {
+pub(crate) fn sync_zoom(factor: f32, cx: &mut App) {
+    let rem = crate::bootstrap::window_zoom::rem_size_for(factor);
     for window in cx.windows() {
-        if let Some(view) = window.downcast::<View>()
-            && view.update(cx, |_, w, _| w.activate_window()).is_ok()
-        {
-            return;
+        if let Some(view) = window.downcast::<View>() {
+            let _ = view.update(cx, |this, w, cx| {
+                if (this.last_zoom - factor).abs() > 1e-4 {
+                    this.last_zoom = factor;
+                    let display = w
+                        .display(cx)
+                        .or_else(|| cx.primary_display())
+                        .map(|d| d.bounds().size);
+                    w.set_rem_size(rem);
+                    w.resize(window_size(display));
+                    w.refresh();
+                }
+            });
+        }
+    }
+}
+
+fn show(cx: &mut App) {
+    let zoom = crate::bootstrap::window_zoom::refresh_factor(cx);
+    wings_ui::scale::set_interface_scale(zoom);
+    for window in cx.windows() {
+        if let Some(view) = window.downcast::<View>() {
+            sync_zoom(zoom, cx);
+            if view.update(cx, |_, w, _| w.activate_window()).is_ok() {
+                return;
+            }
         }
     }
     if cx.global::<State>().opening {
         return;
     }
     cx.global_mut::<State>().opening = true;
-    let zoom = crate::bootstrap::window_zoom::load_factor(cx);
-    wings_ui::scale::set_interface_scale(zoom);
     let bounds = Bounds::centered(
         None,
         window_size(cx.primary_display().map(|d| d.bounds().size)),
@@ -217,7 +244,7 @@ fn show(cx: &mut App) {
         w.set_window_title("Hermes Wings");
         w.set_rem_size(crate::bootstrap::window_zoom::rem_size_for(zoom));
         w.activate_window();
-        cx.new(|_| View)
+        cx.new(|_| View::new(zoom))
     });
     cx.spawn(async move |cx| {
         let _ = task.await;
@@ -649,131 +676,44 @@ impl Render for View {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         let state = cx.global::<State>();
-        let status = &state.status;
-        let button = |label: &'static str, action: fn(&mut App)| {
-            div()
-                .id(label)
-                .cursor_pointer()
-                .bg(theme.control())
-                .rounded(px(8.))
-                .px(px(12.))
-                .py(px(8.))
-                .hover(move |el| el.bg(theme.floating_hover()))
-                .child(label)
-                .on_click(move |_, _, cx| action(cx))
+        let show_log = (state.cancel.is_some() || state.error.is_some() || state.seal.is_some())
+            && Layout::current().is_ok_and(|layout| layout.log().is_file());
+        let props = view_body::OfferProps {
+            status: &state.status,
+            step: &state.step,
+            error: state.error.as_deref(),
+            check_error: state.check_error.as_deref(),
+            checking: state.checking,
+            confirming: state.confirming,
+            building: state.cancel.is_some(),
+            ready: state.seal.is_some(),
+            show_commits: state.show_commits,
+            show_log,
+            public_build: super::Build::current().public,
+            installed: COMMIT.and_then(|s| s.get(..9)).unwrap_or("unknown"),
+            date: DATE.and_then(|s| s.get(..10)).unwrap_or(""),
         };
-        let mut actions = div().flex().flex_wrap().gap(px(8.)).items_center();
-        let mut body = div()
-            .id("wings-changes")
-            .overflow_y_scroll()
-            .flex_1()
-            .min_h_0();
-        let title = if state.confirming {
-            "Waiting for confirmation or the update helper…"
-        } else if state.seal.is_some() {
-            body=body.child(div().pb(px(12.)).child("Close other copies of Hermes Wings first. The updater waits up to 60 seconds for Wings to quit. It never forces a quit."));
-            actions = actions.child(button("Restart to update", |_| {
-                send(Event::Restart);
-            }));
-            "Ready to restart"
-        } else if state.cancel.is_some() {
-            actions = actions.child(button("Cancel", |cx| {
+        let cb = view_body::OfferActions {
+            on_check: |_| {
+                send(Event::Check);
+            },
+            on_build: |_| {
+                send(Event::Build(None));
+            },
+            on_cancel: |cx| {
                 if let Some(c) = &cx.global::<State>().cancel {
                     c.store(true, Ordering::Release);
                 }
-            }));
-            state.step.as_str()
-        } else if state.checking {
-            "Checking for updates…"
-        } else {
-            actions = actions.child(button("Check again", |_| {
-                send(Event::Check);
-            }));
-            if status["updateAvailable"] == true {
-                let unknown = status["behind"].is_null();
-                let label = if unknown && !super::Build::current().public {
-                    "Install public version"
-                } else {
-                    "Update Hermes Wings"
-                };
-                actions = actions.child(button(label, |_| {
-                    send(Event::Build(None));
-                }));
-                if unknown {
-                    status["message"]
-                        .as_str()
-                        .unwrap_or("Installed version unknown. Showing the latest changes.")
-                } else {
-                    "A new version is available"
-                }
-            } else if status["updateAvailable"] == false {
-                "Hermes Wings is up to date"
-            } else {
-                "Check for updates"
-            }
-        };
-        if (state.cancel.is_some() || state.error.is_some() || state.seal.is_some())
-            && Layout::current().is_ok_and(|layout| layout.log().is_file())
-        {
-            actions = actions.child(button("Open log", log));
-        }
-        if let Some(error) = state.error.as_deref().or(state.check_error.as_deref()) {
-            body = body.child(
-                div()
-                    .text_color(theme.text_danger())
-                    .pb(px(12.))
-                    .child(error.to_owned()),
-            );
-        }
-        if status["updateAvailable"] == true
-            && state.seal.is_none()
-            && state.cancel.is_none()
-            && !state.checking
-            && !state.confirming
-        {
-            body = body.child(
-                div()
-                    .text_color(theme.text_secondary())
-                    .pb(px(12.))
-                    .child(format!(
-                        "Wings downloads the source and builds it on this computer (needs at least {DISK_SPACE} of free disk space). It can take 20 minutes or longer. You can keep working, and Wings asks before it restarts."
-                    )),
-            );
-        }
-        if cfg!(target_os = "macos") && (state.seal.is_some() || status["updateAvailable"] == true)
-        {
-            body=body.child(div().pb(px(12.)).child("As with a manual install, macOS may ask again for microphone, notification or Keychain access after each update."));
-        }
-        let changes = view_body::append_changes(
-            div().flex().flex_col(),
-            status,
-            state.show_commits,
-            &theme,
-            |_| {
+            },
+            on_restart: |_| {
+                send(Event::Restart);
+            },
+            on_log: log,
+            on_toggle: |_| {
                 send(Event::ToggleCommits);
             },
-        );
-        body = body.child(changes);
-        let installed = COMMIT.and_then(|s| s.get(..9)).unwrap_or("unknown");
-        let date = DATE.and_then(|s| s.get(..10)).unwrap_or("");
-        let latest = view_body::short(&status["targetSha"]);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .p(px(24.))
-            .gap(px(14.))
-            .bg(theme.elevated())
-            .text_color(theme.text_primary())
-            .font_family(wings_ui::faces::body())
-            .text_size(px(14.))
-            .child(div().text_size(px(21.)).child("Hermes Wings"))
-            .child(div().text_color(theme.text_tertiary()).child(format!(
-                "Installed: {installed}  {date}     Latest: {latest}"
-            )))
-            .child(div().text_size(px(16.)).child(title.to_owned()))
-            .child(body)
-            .child(actions)
+        };
+        view_body::render_window(props, cb, &self.scroll, &self.scrollbar, &theme)
     }
 }
 

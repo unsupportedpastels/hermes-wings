@@ -369,3 +369,38 @@ fn zoom_keybindings_apply_rem_size_inherit_in_new_window_and_seed_late_webview(
     assert_eq!(cx.read(current_factor), DEFAULT_ZOOM_FACTOR);
     assert_eq!(w2.update(cx, |_, w, _| w.rem_size()).unwrap(), px(16.0));
 }
+
+#[gpui::test]
+fn refresh_factor_reloads_when_zoom_file_changes_or_is_removed(cx: &mut gpui::TestAppContext) {
+    let dir = std::env::temp_dir().join(format!(
+        "wings-zoom-refresh-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(WINDOW_ZOOM_FILE_NAME);
+    let initial = cx.update(|cx| refresh_factor_from(Some(&path), true, cx));
+    assert!((initial - DEFAULT_ZOOM_FACTOR).abs() < 1e-4);
+
+    save_to(&path, 1.5).unwrap();
+    let updated = cx.update(|cx| refresh_factor_from(Some(&path), true, cx));
+    cx.run_until_parked();
+    assert!(
+        (updated - 1.5).abs() < 0.01,
+        "expected ~1.5 after file write, got {updated}"
+    );
+    assert!((cx.read(current_factor) - updated).abs() < 1e-4);
+
+    // Deleting the file resets back to the default zoom factor.
+    std::fs::remove_file(&path).unwrap();
+    let reset = cx.update(|cx| refresh_factor_from(Some(&path), true, cx));
+    cx.run_until_parked();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        (reset - DEFAULT_ZOOM_FACTOR).abs() < 1e-4,
+        "expected default after removal, got {reset}"
+    );
+}

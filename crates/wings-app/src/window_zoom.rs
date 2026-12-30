@@ -59,9 +59,10 @@ pub const DEFAULT_ZOOM_FACTOR: f32 = 1.0;
 
 const ZOOM_FACTOR_BASE_F64: f64 = 1.2;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct WindowZoomGlobal {
     level: f32,
+    disk_bytes: Option<Vec<u8>>,
 }
 
 impl Global for WindowZoomGlobal {}
@@ -221,14 +222,18 @@ pub fn parse_json_bytes(bytes: &[u8]) -> Option<f32> {
     parse_json_level(bytes).map(zoom_level_to_factor)
 }
 
-fn read_level_from(path: &Path) -> Option<f32> {
+fn read_bytes_from(path: &Path) -> Option<Vec<u8>> {
     let (parent, dest) = split_bounds_path(path).ok()?;
     let (file, len) = is_real_dir(parent).then(|| open_regular_readonly(&dest).ok())??;
     let mut buf = Vec::new();
     let cap = MAX_WINDOW_ZOOM_BYTES;
     let ok =
         len <= cap && file.take(cap + 1).read_to_end(&mut buf).is_ok() && buf.len() as u64 <= cap;
-    ok.then(|| parse_json_level(&buf)).flatten()
+    ok.then_some(buf)
+}
+
+fn read_level_from(path: &Path) -> Option<f32> {
+    read_bytes_from(path).as_deref().and_then(parse_json_level)
 }
 
 /// Reads and validates the persisted zoom factor from `path` (symlink-safe and size-bounded).
@@ -241,11 +246,12 @@ pub fn load_default() -> Option<f32> {
     default_path().and_then(|path| load_from(&path))
 }
 
-fn write_level_to(path: &Path, level: f32) -> io::Result<()> {
+fn write_level_to(path: &Path, level: f32) -> io::Result<Vec<u8>> {
     let body = serialize_level_json(level)?;
     let (parent, dest) = split_bounds_path(path)?;
     ensure_private_dir(parent).map_err(|msg| io::Error::new(ErrorKind::InvalidInput, msg))?;
-    atomic_write_0600(&dest, &body)
+    atomic_write_0600(&dest, &body)?;
+    Ok(body)
 }
 
 /// Atomically writes `factor` to `path` via a sibling temp file (`0600` on Unix).
@@ -256,7 +262,7 @@ pub fn save_to(path: &Path, factor: f32) -> io::Result<()> {
             "zoom factor not finite",
         ));
     }
-    write_level_to(path, factor_to_zoom_level(factor))
+    write_level_to(path, factor_to_zoom_level(factor)).map(|_| ())
 }
 
 /// Returns the active session exponential zoom level without touching disk.
@@ -284,15 +290,64 @@ pub(crate) fn load_factor(cx: &mut App) -> f32 {
     } else if let Some(existing) = cx.try_global::<WindowZoomGlobal>() {
         existing.level
     } else {
-        let loaded = persistence_enabled_for(&options)
+        let disk_bytes = persistence_enabled_for(&options)
             .then(default_path)
             .flatten()
-            .and_then(|path| read_level_from(&path))
+            .and_then(|path| read_bytes_from(&path));
+        let loaded = disk_bytes
+            .as_deref()
+            .and_then(parse_json_level)
             .unwrap_or(DEFAULT_ZOOM_LEVEL);
-        cx.set_global(WindowZoomGlobal { level: loaded });
+        cx.set_global(WindowZoomGlobal {
+            level: loaded,
+            disk_bytes,
+        });
         loaded
     };
     zoom_level_to_factor(level)
+}
+
+/// Returns the active zoom factor, reloading `wings-window-zoom.json` if it changed on disk.
+pub(crate) fn refresh_factor(cx: &mut App) -> f32 {
+    let options = runtime_options(cx);
+    if options.state_preset.is_some() {
+        return DEFAULT_ZOOM_FACTOR;
+    }
+    let persist = persistence_enabled_for(&options);
+    let path = persist.then(default_path).flatten();
+    refresh_factor_from(path.as_deref(), persist, cx)
+}
+
+fn refresh_factor_from(path: Option<&Path>, persist: bool, cx: &mut App) -> f32 {
+    if !cx.has_global::<WindowZoomGlobal>() {
+        let disk_bytes = persist.then_some(path).flatten().and_then(read_bytes_from);
+        let level = disk_bytes
+            .as_deref()
+            .and_then(parse_json_level)
+            .unwrap_or(DEFAULT_ZOOM_LEVEL);
+        cx.set_global(WindowZoomGlobal { level, disk_bytes });
+        return zoom_level_to_factor(level);
+    }
+    if persist && let Some(path) = path {
+        let current_bytes = read_bytes_from(path);
+        let changed = cx
+            .try_global::<WindowZoomGlobal>()
+            .is_some_and(|g| g.disk_bytes != current_bytes);
+        if changed {
+            let level = current_bytes
+                .as_deref()
+                .and_then(parse_json_level)
+                .unwrap_or(DEFAULT_ZOOM_LEVEL);
+            cx.set_global(WindowZoomGlobal {
+                level,
+                disk_bytes: current_bytes,
+            });
+            let factor = zoom_level_to_factor(level);
+            apply_to_all_windows(level, true, cx);
+            return factor;
+        }
+    }
+    current_factor(cx)
 }
 
 /// Resolves and applies the initial zoom level when opening a new window.
@@ -340,7 +395,7 @@ fn forward_to_secondary_webview(level: f32, cx: &mut App) {
     });
 }
 
-fn apply_to_all_windows(level: f32, cx: &mut App) {
+fn apply_to_all_windows(level: f32, force: bool, cx: &mut App) {
     let factor = zoom_level_to_factor(level);
     crate::text_prefs::change(cx, move |cx| {
         for window in cx.windows() {
@@ -352,7 +407,9 @@ fn apply_to_all_windows(level: f32, cx: &mut App) {
                 });
             }
         }
-        wings_ui::scale::set_interface_scale(factor)
+        let changed = wings_ui::scale::set_interface_scale(factor);
+        crate::self_update::sync_zoom(factor, cx);
+        changed || force
     });
     forward_to_secondary_webview(level, cx);
 }
@@ -360,16 +417,24 @@ fn apply_to_all_windows(level: f32, cx: &mut App) {
 fn set_zoom_level(target: f32, cx: &mut App) {
     let next = clamp_zoom_level(target);
     let prev = current_level(cx);
-    cx.set_global(WindowZoomGlobal { level: next });
-    apply_to_all_windows(next, cx);
+    let mut disk_bytes = cx
+        .try_global::<WindowZoomGlobal>()
+        .and_then(|g| g.disk_bytes.clone());
     let options = runtime_options(cx);
     if (next - prev).abs() > f32::EPSILON
         && persistence_enabled_for(&options)
         && let Some(path) = default_path()
-        && let Err(err) = write_level_to(&path, next)
     {
-        eprintln!("hermes-wings: failed to save window zoom: {err}");
+        match write_level_to(&path, next) {
+            Ok(written) => disk_bytes = Some(written),
+            Err(err) => eprintln!("hermes-wings: failed to save window zoom: {err}"),
+        }
     }
+    cx.set_global(WindowZoomGlobal {
+        level: next,
+        disk_bytes,
+    });
+    apply_to_all_windows(next, false, cx);
 }
 
 /// Updates the app-wide zoom factor, refreshes open workspace windows, forwards
