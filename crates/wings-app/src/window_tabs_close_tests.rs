@@ -13,6 +13,8 @@ use crate::workspace::draft_store::DraftStoreGlobal;
 
 use super::*;
 
+const SECOND_GATEWAY: &str = "https://other.example.test";
+
 fn sample_bounds() -> SavedWindowBounds {
     SavedWindowBounds {
         mode: WindowMode::Windowed,
@@ -550,5 +552,137 @@ fn reopening_window_after_last_closed_keeps_tabs_and_pins(cx: &mut TestAppContex
     assert_eq!(now.len(), 1);
     assert_eq!(now[0].pinned, before[0].pinned);
     assert_eq!(now[0].front, before[0].front);
+    clear_globals(cx);
+}
+
+/// Switching gateways preserves the first gateway's tabs; disconnecting and reconnecting
+/// to the same gateway in the same process must not overwrite its saved tabs with empty,
+/// and once the gateway is ready again its tabs come back.
+#[gpui::test]
+fn disconnect_reconnect_same_gateway_and_switch_preserve_tabs(cx: &mut TestAppContext) {
+    let rig = launch(cx, "disc-reconn", vec![saved(&["a", "b"], 0, &[0])], true);
+    let path = rig.dir.join("wings-tabs.json");
+    cx.update(flush);
+
+    // Explicit disconnect (sign-out / Disconnect button), then reconnect to the same gateway
+    // before resume_last_session and the agent roster arrive.
+    rig.main.update(cx, |ws, _, cx| ws.disconnect(cx)).unwrap();
+    cx.run_until_parked();
+    let (tx, mut wire) = unbounded_channel();
+    cx.update(|cx| {
+        let mut client = Client::new(tx);
+        client.connect(Connection {
+            url: GATEWAY.into(),
+            token: "synthetic-token".into(),
+            profile: "default".into(),
+            ..Connection::default()
+        });
+        client.event(Event::Connecting(String::new()));
+        client.event(Event::Connected);
+        cx.set_global(Pcg(client));
+    });
+    sync(cx, rig.main);
+    cx.update(flush);
+    let on_disk = read_gateway(&path, GATEWAY).unwrap_or_default();
+    assert_eq!(
+        on_disk.len(),
+        1,
+        "reconnecting to same gateway before ready wiped saved tabs"
+    );
+    assert_eq!(on_disk[0].tabs.len(), 2);
+
+    // Once the roster and resume preference arrive, the saved tabs are restored.
+    let roster = std::iter::from_fn(|| wire.try_recv().ok()).find_map(|c| match c {
+        Command::Rpc { id, method, .. } if method == "profiles.list" => Some(id),
+        _ => None,
+    });
+    let agent = json!({
+        "name": "default",
+        "last_session": null,
+        "canonical_session": null,
+        "worker_session": null,
+    });
+    cx.update_global::<Pcg, _>(|g, _| {
+        g.0.event(Event::Result {
+            id: roster.unwrap(),
+            result: Ok(json!({ "profiles": [agent] })),
+        });
+        g.0.resume_last_session = Some(true);
+    });
+    sync(cx, rig.main);
+    sync(cx, rig.main);
+    let restored: Vec<String> = strip(cx, rig.main);
+    assert!(restored.iter().any(|t| t == "a"), "restored={restored:?}");
+    assert!(
+        restored.iter().any(|t| t == "b" || t == "*b"),
+        "restored={restored:?}"
+    );
+    cx.update(flush);
+    let on_disk = read_gateway(&path, GATEWAY).unwrap_or_default();
+    assert_eq!(on_disk[0].tabs.len(), 2);
+
+    // Switching to a second gateway leaves the first gateway's entry intact.
+    let (other_client, _wire) = online_client(SECOND_GATEWAY, Some(true));
+    cx.update(|cx| cx.set_global(Pcg(other_client)));
+    sync(cx, rig.main);
+    cx.update(flush);
+    let first_still = read_gateway(&path, GATEWAY).unwrap_or_default();
+    assert_eq!(first_still.len(), 1);
+    assert_eq!(first_still[0].tabs.len(), 2);
+    clear_globals(cx);
+}
+
+/// Closing one of two windows after an explicit disconnect must not overwrite the
+/// disconnected gateway's saved tabs with an empty window.
+#[gpui::test]
+fn closing_window_while_disconnected_with_sibling_keeps_saved_file(cx: &mut TestAppContext) {
+    let rig = launch(cx, "disc-two", vec![saved(&["a", "b"], 0, &[])], true);
+    let path = rig.dir.join("wings-tabs.json");
+    cx.update(flush);
+    rig.main.update(cx, |ws, _, cx| ws.disconnect(cx)).unwrap();
+    cx.run_until_parked();
+    let second = cx.add_window(|_, cx| {
+        let options = RuntimeOptions {
+            fixture_mode: false,
+            ..RuntimeOptions::default()
+        };
+        Ws::from_loaded(
+            LoadedWorkspace::empty(None),
+            ConnectionMode::Disconnected,
+            options,
+            cx,
+        )
+    });
+    sync(cx, second);
+    rig.main
+        .update(cx, |_, w, cx| w.defer(cx, window_bounds::close_window))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(flush);
+    let on_disk = read_gateway(&path, GATEWAY).unwrap_or_default();
+    assert_eq!(on_disk.len(), 1);
+    assert_eq!(on_disk[0].tabs.len(), 2);
+    clear_globals(cx);
+}
+
+/// When `should_close_window` declines (the same gate used by close-to-tray and active-work
+/// prompts), `close_window` does not run `window_closing`, leaving the window and tabs intact.
+#[gpui::test]
+fn declined_close_leaves_window_and_saved_tabs_intact(cx: &mut TestAppContext) {
+    let rig = launch(cx, "declined-close", vec![saved(&["a", "b"], 0, &[])], true);
+    let path = rig.dir.join("wings-tabs.json");
+    cx.update(|cx| {
+        flush(cx);
+        crate::bootstrap::quit_guard_glue::set_allow_test_prompt(true, cx);
+    });
+    busy(cx, &["a"]);
+    rig.main
+        .update(cx, |_, w, cx| w.defer(cx, window_bounds::close_window))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| handles(cx).len()), 1);
+    assert_eq!(cx.update(|cx| global(cx).windows.len()), 1);
+    let on_disk = read_gateway(&path, GATEWAY).unwrap_or_default();
+    assert_eq!(on_disk[0].tabs.len(), 2);
     clear_globals(cx);
 }

@@ -167,9 +167,13 @@ pub(crate) fn before_projection(ws: &mut Ws, cx: &mut Context<Ws>) {
         return;
     };
     let online = client.phase == Phase::Online;
+    let has_prefs = client.resume_last_session.is_some();
     let shown = client.tabs.get(client.selected).map(|t| t.view_id);
     let open: Vec<u64> = client.tabs.iter().map(|t| t.view_id).collect();
     let state = global(cx);
+    if !has_prefs {
+        (state.gateway, state.left) = (None, None);
+    }
     if state.closed.contains(&own) {
         return;
     }
@@ -298,8 +302,13 @@ pub(crate) fn after_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>)
     if client.home_phase() != Phase::Online {
         return false;
     }
-    let ready = client.resume_last_session.is_some() && !client.agent_profiles().is_empty();
+    let has_prefs = client.resume_last_session.is_some();
+    let ready = has_prefs && !client.agent_profiles().is_empty();
     let state = global(cx);
+    if !has_prefs {
+        (state.gateway, state.left) = (None, None);
+        return false;
+    }
     let at = state.at(own);
     if state.gateway.as_ref() == Some(&url) {
         if take_over(window, cx) {
@@ -421,7 +430,10 @@ pub(crate) fn keep(ws: &Ws, window: &Window, cx: &mut Context<Ws>) {
 
 /// Whether the open tabs are those of the connected gateway.
 fn current(cx: &App) -> bool {
-    let url = cx.try_global::<Pcg>().and_then(|g| g.0.gateway_url());
+    let url = cx
+        .try_global::<Pcg>()
+        .filter(|g| g.0.resume_last_session.is_some())
+        .and_then(|g| g.0.gateway_url());
     let open = cx.try_global::<WindowTabs>();
     url.is_some() && open.is_some_and(|w| w.gateway.as_deref() == url)
 }
@@ -552,7 +564,9 @@ pub(crate) fn window_closing(window: &mut Window, cx: &mut App) {
         }
         close_views(&mut g.0, to_close.into_iter());
     });
-    if let Some((path, text)) = to_write(cx) {
+    if current(cx)
+        && let Some((path, text)) = to_write(cx)
+    {
         let _ = tabs_file::save(&path, &text);
     }
 }
