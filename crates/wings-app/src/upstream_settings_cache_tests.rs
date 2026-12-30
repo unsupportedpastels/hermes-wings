@@ -614,7 +614,7 @@ fn memory_cap_evicts_lru_and_rejects_oversized_or_no_store() {
         "bytes={}",
         swr_b + prev_b
     );
-    assert!(count >= 1 && count <= 4, "count={count}");
+    assert!((1..=4).contains(&count), "count={count}");
 }
 
 #[test]

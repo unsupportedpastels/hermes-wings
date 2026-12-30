@@ -71,7 +71,7 @@ impl GatewayPortalUpstream {
         enum Plan {
             Hit {
                 reply: UpstreamResponse,
-                refresh: Option<SpawnedFlight>,
+                refresh: Option<Box<SpawnedFlight>>,
             },
             Wait(Arc<InFlightSlot>),
             Lead {
@@ -135,7 +135,7 @@ impl GatewayPortalUpstream {
                     } else {
                         let slot = Arc::new(InFlightSlot::default());
                         inner.in_flight.insert(fk.clone(), Arc::clone(&slot));
-                        Some(SpawnedFlight {
+                        Some(Box::new(SpawnedFlight {
                             client: client.clone(),
                             request: request.clone(),
                             flight_key: fk,
@@ -147,7 +147,7 @@ impl GatewayPortalUpstream {
                                 visit,
                                 notify_if_diff: Some(old_hash),
                             },
-                        })
+                        }))
                     }
                 } else {
                     None
@@ -196,7 +196,7 @@ impl GatewayPortalUpstream {
                     spawn_flight(
                         Arc::clone(&self.settings_cache),
                         "wings-settings-refresh",
-                        job,
+                        *job,
                     );
                 }
                 return Ok(reply);

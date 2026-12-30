@@ -22,18 +22,16 @@ enum WriteOutcome {
     DropSocket,
 }
 
-fn race_server(
-    outcome: WriteOutcome,
-    old_ver: &'static str,
-    new_ver: &'static str,
-) -> (
-    String,
-    Arc<AtomicUsize>,
-    mpsc::Receiver<()>,
-    mpsc::Sender<()>,
-    mpsc::Receiver<()>,
-    mpsc::Sender<()>,
-) {
+struct RaceServer {
+    url: String,
+    cfg_gets: Arc<AtomicUsize>,
+    w_arr: mpsc::Receiver<()>,
+    w_rel: mpsc::Sender<()>,
+    g1_arr: mpsc::Receiver<()>,
+    g1_rel: mpsc::Sender<()>,
+}
+
+fn race_server(outcome: WriteOutcome, old_ver: &'static str, new_ver: &'static str) -> RaceServer {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (w_arr_tx, w_arr_rx) = mpsc::channel();
@@ -127,7 +125,14 @@ fn race_server(
             });
         }
     });
-    (url, cfg_gets, w_arr_rx, w_rel_tx, g1_arr_rx, g1_rel_tx)
+    RaceServer {
+        url,
+        cfg_gets,
+        w_arr: w_arr_rx,
+        w_rel: w_rel_tx,
+        g1_arr: g1_arr_rx,
+        g1_rel: g1_rel_tx,
+    }
 }
 
 fn req(method: &str, path: &str, body: &[u8]) -> ProxyRequest {
@@ -145,7 +150,14 @@ fn json_body(bytes: &[u8]) -> Value {
 
 fn assert_write_race(own: bool, outcome: WriteOutcome) {
     crate::install_test_guards();
-    let (url, cfg_gets, w_arr, w_rel, g1_arr, g1_rel) = race_server(outcome, "old", "new");
+    let RaceServer {
+        url,
+        cfg_gets,
+        w_arr,
+        w_rel,
+        g1_arr,
+        g1_rel,
+    } = race_server(outcome, "old", "new");
     let up = GatewayPortalUpstream::offline();
     let client = if own {
         connect(&up, &url, "t1", "default");
