@@ -639,6 +639,7 @@ impl Render for WingsWorkspace {
         let root = crate::menu_gate::attach(root, cx);
         let root = crate::window_tabs::splits::entry::menu::attach(self, root, cx);
         let root = crate::folder_picker::attach(self, root, &theme, cx);
+        let root = crate::layout_editor::attach(self, root, &theme, window, cx);
         let root = crate::session_switcher::attach(self, root, window, cx);
         let root = fr::finish_render(self, root, &theme, window, cx);
         cached_panes::frame(self, root, cx)

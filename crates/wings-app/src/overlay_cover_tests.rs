@@ -505,6 +505,10 @@ pub(super) fn toggle_overlay(
                 ws.live.folder_picker = None;
             }
         }
+        "live.layout_editor" => match on {
+            true => crate::layout_editor::open(ws, w, cx),
+            false => ws.live.layout_editor = None,
+        },
         "transcript.reaction_picker" => {
             wings_transcript::set_reaction_picker_open("msg-0-react", on, w, cx);
         }
@@ -605,6 +609,7 @@ const OVERLAY_LIST: &[&str] = &[
     "shell.guidance",
     "live.error_report",
     "live.folder_picker",
+    "live.layout_editor",
     "transcript.reaction_picker",
     "ui.field_menu",
     "device_consent",

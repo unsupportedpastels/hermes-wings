@@ -72,6 +72,7 @@ const DESKTOP: &[(&str, &str, &str)] = &[
     ("view.prevTerminal", "ctrl+shift+up", "mod+shift+up"),
     ("view.closeTerminal", "ctrl+shift+w", "mod+shift+w"),
     ("view.flipPanes", "mod+\\", "mod+\\"),
+    ("layout.editMode", "mod+shift+\\", "mod+shift+\\"),
     ("view.closeTab", "mod+w", "mod+w"),
     ("view.reopenTab", "mod+shift+t", "mod+shift+t"),
     ("view.findInPage", "mod+f", "mod+f"),
@@ -104,7 +105,7 @@ const UNBOUND: &[&str] = &[
 fn defaults_match_desktop_on_each_platform() {
     for is_macos in [true, false] {
         let map = Keymap::new(None, is_macos);
-        assert_eq!(map.ids().len(), 96);
+        assert_eq!(map.ids().len(), 97);
         for &(id, mac, other) in DESKTOP {
             let want = if is_macos { mac } else { other };
             assert_eq!(map.combos(id).join(" "), want, "{id} mac={is_macos}");

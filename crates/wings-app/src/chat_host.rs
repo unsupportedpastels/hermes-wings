@@ -3,6 +3,7 @@
 use super::{WingsWorkspace as Ws, bind_cb, cached_panes, find_glue, workspace_scroll};
 use crate::globals::ProtocolClientGlobal as Pcg;
 use crate::live_client::helpers::{focus_view_guard, restore_view_guard};
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, BorrowAppContext, Context, Entity, FocusHandle,
     InteractiveElement, IntoElement, ParentElement, StyleRefinement, Styled, Window, div,
@@ -660,14 +661,23 @@ pub(super) fn render(ws: &mut Ws, window: &Window, cx: &mut Context<Ws>) -> Opti
                 }
             }))
             .child(child);
-        let group = div().size_full().flex().flex_col().child(bar).child(
-            div()
-                .w_full()
-                .min_h_0()
-                .flex_1()
-                .overflow_hidden()
-                .child(body),
-        );
+        let group = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .when(crate::layout_editor::is_open(ws), |el| {
+                el.border_1()
+                    .border_color(ws.theme.focus_ring().opacity(0.45))
+            })
+            .child(bar)
+            .child(
+                div()
+                    .w_full()
+                    .min_h_0()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(body),
+            );
         let frame = div()
             .size_full()
             .on_children_prepainted(move |parts, _, _| bounds.set(parts.first().copied()))

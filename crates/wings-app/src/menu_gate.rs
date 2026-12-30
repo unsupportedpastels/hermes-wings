@@ -150,6 +150,7 @@ pub(crate) const WORKSPACE_SURFACES: &[SurfaceEntry] = surface_table! {
     "right_panel.confirm": L | A | W | N => ["right_panel/confirm.rs"] => |w| w.browser_pane.tools.is_asking();
     "status_card.dialog": L | A | W | N => ["status_card/dialogs_view.rs", "status_card/worktree_view.rs"] => |w| w.status_card.is_asking(w);
     "live.folder_picker": L | A | W | N => ["folder_picker.rs"] => |w| w.live.folder_picker.is_some();
+    "live.layout_editor": L | A | W | N => ["layout_editor/view.rs", "layout_editor/zone_view.rs"] => crate::layout_editor::is_open;
     "prompts.restore": L | A | W | N => [] => |w| w.prompts.is_asking();
     "shell.guidance": E | A | W | N => [] => |w| w.shell.guidance.open.is_some();
     "inline_preview": E | A | W | IP | N => ["inline_preview_view.rs"] => Ws::is_inline_preview_open;

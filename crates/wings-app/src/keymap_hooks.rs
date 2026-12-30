@@ -28,6 +28,9 @@ pub(crate) const HOOKS: &[(&str, Hook)] = &[
             }
         })
     }),
+    ("layout.editMode", |ws, window, cx| {
+        crate::layout_editor::toggle(ws, window, cx)
+    }),
     ("view.toggleSimpleMode", |ws, _, cx| {
         when_clear(ws, |ws| crate::interface_mode::toggle(ws, cx))
     }),

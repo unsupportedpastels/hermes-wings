@@ -68,6 +68,7 @@ mod keymap;
 mod keymap_glue;
 mod keymap_hooks;
 mod keymap_run;
+mod layout_editor;
 mod link_preview_glue;
 mod link_preview_store;
 mod linked_chats;

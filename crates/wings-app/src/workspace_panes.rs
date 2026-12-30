@@ -334,6 +334,9 @@ pub(crate) fn capture_key(
         cx.stop_propagation();
         return;
     }
+    if crate::layout_editor::handle_capture_key(ws, event, window, cx) {
+        return;
+    }
     crate::keymap_run::capture_key(ws, event, window, cx);
 }
 

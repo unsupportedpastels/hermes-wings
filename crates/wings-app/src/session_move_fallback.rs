@@ -674,7 +674,7 @@ pub(super) fn handle_view_menu_command(
         }
         CMD_VIEW_LAYOUT_EDITOR => {
             ws.shell.tab_menu_open = false;
-            ws.toast(s::TITLEBAR_LAYOUT_EDITOR, None, Tone::Neutral, cx);
+            let _ = crate::layout_editor::toggle(ws, w, cx);
             true
         }
         CMD_VIEW_HUD => {

@@ -10,6 +10,8 @@ pub const NEW_AGENT: &str = "New bot…";
 pub const TOGGLE_TERMINAL: &str = "Toggle terminal";
 /// `zones.toggleStripTab` for the chat list.
 pub const TOGGLE_CHATS: &str = "Toggle Chats tab";
+pub const TOGGLE_LAYOUT_EDITOR: &str = "Toggle layout edit mode";
+pub const RESET_LAYOUT: &str = "Reset layout";
 /// The note after a command that turns something on or off.
 pub const ON: &str = "on";
 pub const OFF: &str = "off";

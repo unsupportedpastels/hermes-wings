@@ -59,6 +59,8 @@ enum Row {
     Project(ProjectTarget),
     ExportAgent,
     InterfaceMode,
+    LayoutEditor,
+    ResetLayout,
     StatusBar,
     AgentRail,
     Tabs,
@@ -323,6 +325,10 @@ fn run_row(ws: &mut Ws, row: Row, window: &mut Window, cx: &mut Cx<'_>) {
         }
         Row::ExportAgent => run_agent(ws, ProfileMenuKind::ExportAgent, window, cx),
         Row::InterfaceMode => interface_mode::toggle(ws, cx),
+        Row::LayoutEditor => {
+            let _ = crate::layout_editor::toggle(ws, window, cx);
+        }
+        Row::ResetLayout => crate::layout_editor::reset_layout(ws, window, cx),
         Row::StatusBar => ws.handle_shell_action(ShellAction::ToggleStatusBar, window, cx),
         Row::AgentRail => ws.handle_shell_action(ShellAction::ToggleRail, window, cx),
         Row::Tabs => ws.handle_shell_action(ShellAction::ToggleTabBar, window, cx),
@@ -466,6 +472,8 @@ impl Row {
             }
             Self::ExportAgent => "export-agent".to_owned(),
             Self::InterfaceMode => "interface-mode".to_owned(),
+            Self::LayoutEditor => "layout-editor".to_owned(),
+            Self::ResetLayout => "reset-layout".to_owned(),
             Self::StatusBar => "status-bar".to_owned(),
             Self::AgentRail => "agent-rail".to_owned(),
             Self::Tabs => "tabs".to_owned(),
@@ -515,6 +523,8 @@ fn parse(id: &str) -> Option<Row> {
         }
         "export-agent" => Row::ExportAgent,
         "interface-mode" => Row::InterfaceMode,
+        "layout-editor" => Row::LayoutEditor,
+        "reset-layout" => Row::ResetLayout,
         "status-bar" => Row::StatusBar,
         "agent-rail" => Row::AgentRail,
         "tabs" => Row::Tabs,

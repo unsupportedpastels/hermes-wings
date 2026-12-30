@@ -524,10 +524,9 @@ fn menu_actions_profile_routes_hide_agent_toggle_tab_bar_and_view_cmds(
         ws.shell.toasts.clear();
         ws.dispatch_shell_command(CMD_VIEW_LAYOUT_EDITOR, w, cx);
         assert!(!ws.shell.tab_menu_open);
-        assert_eq!(
-            ws.shell.toasts.last().unwrap().title,
-            s::TITLEBAR_LAYOUT_EDITOR
-        );
+        assert!(crate::layout_editor::is_open(ws));
+        assert!(ws.shell.toasts.is_empty());
+        crate::layout_editor::close(ws, w, cx);
         ws.shell.tab_menu_open = true;
         ws.shell.toasts.clear();
         ws.dispatch_shell_command(CMD_VIEW_HUD, w, cx);

@@ -177,6 +177,13 @@ pub(crate) fn toggle(ws: &mut Ws, cx: &mut Context<Ws>) {
     write_own(ws, MODE_KEY, next, cx);
 }
 
+/// Switches to `simple` when the current mode differs.
+pub(crate) fn set_simple(ws: &mut Ws, simple: bool, cx: &mut Context<Ws>) {
+    if is_simple(cx) != simple {
+        toggle(ws, cx);
+    }
+}
+
 /// Writes one preference the pages share, as if a page had: here, on disk and on the open page.
 fn write_own(ws: &mut Ws, key: &str, value: &str, cx: &mut Context<Ws>) {
     let mut values = serde_json::Map::new();

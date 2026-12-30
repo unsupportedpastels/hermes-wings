@@ -259,6 +259,23 @@ fn commands(ws: &Ws, cx: &Cx<'_>, out: &mut Vec<CommandItem>) {
     const G: &str = s::COMMAND_CENTER_COMMANDS;
     let (sh, online) = (&ws.shell, ws.is_live_online(cx));
     out.push(interface_mode_row(cx));
+    let mut layout_edit = toggle(
+        &Row::LayoutEditor,
+        text::TOGGLE_LAYOUT_EDITOR,
+        Icon::Layout,
+        Some("layout.editMode"),
+        crate::layout_editor::is_open(ws),
+        &["layout", "zones", "panes", "edit", "rearrange", "presets"],
+    );
+    layout_edit.keep_open = false;
+    out.push(layout_edit);
+    out.push(row(
+        s::COMMAND_CENTER_COMMANDS,
+        &Row::ResetLayout,
+        text::RESET_LAYOUT,
+        Icon::Layout,
+        &["layout", "reset", "default", "panes", "restore"],
+    ));
     out.push(row(
         G,
         &Row::Route("/design-system".to_owned()),

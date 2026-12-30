@@ -100,6 +100,7 @@ const ROWS: &[Row] = {
         ("view.prevTerminal", "ctrl+shift+up", "ctrl+shift+up", P),
         ("view.closeTerminal", "ctrl+shift+w", "ctrl+shift+w", P),
         ("view.flipPanes", "mod+\\", "mod+\\", P),
+        ("layout.editMode", "mod+shift+\\", "mod+shift+\\", P),
         ("view.closeTab", "mod+w", "mod+w", P),
         ("view.reopenTab", "mod+shift+t", "mod+shift+t", P),
         ("view.findInPage", "mod+f", "mod+f", S),

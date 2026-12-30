@@ -17,6 +17,27 @@ pub(crate) struct Layout {
     pub(crate) host: Option<crate::workspace::chat_host::Host>,
 }
 
+impl Layout {
+    pub(crate) fn install(ws: &mut Ws, tree: SplitLayout, cx: &App) -> bool {
+        if !tree.is_split() {
+            return false;
+        }
+        let Some(gateway) = cx
+            .try_global::<crate::globals::ProtocolClientGlobal>()
+            .and_then(|g| g.0.gateway_url())
+            .map(str::to_owned)
+        else {
+            return false;
+        };
+        ws.live.splits = Some(Box::new(Self {
+            gateway,
+            tree,
+            host: Some(Default::default()),
+        }));
+        true
+    }
+}
+
 pub(super) struct Restored {
     pub(super) pins: Vec<u64>,
     layout: Option<Box<Layout>>,

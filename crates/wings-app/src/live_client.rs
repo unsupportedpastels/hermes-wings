@@ -89,6 +89,7 @@ pub struct LiveState {
     pub(crate) splits: Option<Box<crate::window_tabs::splits::Layout>>,
     pub(crate) pane_inputs: Option<Box<crate::workspace::chat_host::work::Cache>>,
     pub(crate) split_menu: Option<Box<crate::window_tabs::splits::entry::menu::Menu>>,
+    pub(crate) layout_editor: Option<Box<crate::layout_editor::State>>,
     pub active_effort_binding: Option<u64>,
     pub last_phase: Option<Phase>,
     pub last_timeline_rev: Option<(u64, u64, u64)>,

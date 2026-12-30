@@ -480,5 +480,5 @@ fn focus_return_audit_part1(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn focus_return_audit_part2(cx: &mut TestAppContext) {
-    matrix::run_full_audit(cx, 29..60);
+    matrix::run_full_audit(cx, 29..61);
 }

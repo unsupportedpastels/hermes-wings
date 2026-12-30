@@ -31,6 +31,7 @@ const CHAT_PANEL_SHORTCUTS: &[&str] = &[
     "view.showBrowser",
     "view.showTerminal",
     "view.flipPanes",
+    "layout.editMode",
     "appearance.toggleMode",
 ];
 

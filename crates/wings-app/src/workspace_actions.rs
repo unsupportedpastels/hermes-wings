@@ -106,6 +106,7 @@ impl WingsWorkspace {
         if matches!(action, ShellAction::ToggleTabMenu) && !self.shell.tab_menu_open {
             self.sync_view_menu_commands();
             crate::hud::offer(self, cx);
+            crate::layout_editor::offer(self);
         }
         match action {
             ShellAction::SelectNav(NavDestination::Notifications) => {

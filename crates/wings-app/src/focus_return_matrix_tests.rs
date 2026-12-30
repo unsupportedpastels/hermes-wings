@@ -93,6 +93,7 @@ pub(super) const ALL_REGISTRY_NAMES: &[&str] = &[
     "right_panel.confirm",
     "status_card.dialog",
     "live.folder_picker",
+    "live.layout_editor",
     "prompts.restore",
     "shell.guidance",
     "inline_preview",
@@ -636,6 +637,12 @@ pub(super) fn open_surface(rig: &mut FrRig, name: &str, origin: Origin) -> bool 
         "live.folder_picker" => {
             rig.with(|ws, w, cx| {
                 crate::folder_picker::open(ws, None, w, cx);
+                cx.notify();
+            });
+        }
+        "live.layout_editor" => {
+            rig.with(|ws, w, cx| {
+                crate::layout_editor::open(ws, w, cx);
                 cx.notify();
             });
         }
