@@ -71,6 +71,7 @@ pub(super) fn render(
         Some(pane) => panes::track_draft_press(root, pane.read(cx)),
         None => panes::track_draft_press(root, ws),
     };
+    let root = crate::live_client::helpers::presence_glue::listen(root, cx);
     let root = selection_glue::attach_actions(root, cx);
     let root = groups::attach_all_modals(ws, root, &theme, cx);
     let root = crate::menu_gate::attach(root, cx);

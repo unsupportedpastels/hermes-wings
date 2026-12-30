@@ -531,13 +531,9 @@ pub(crate) fn on_sync(
     window: &mut Window,
     cx: &mut Context<WingsWorkspace>,
 ) {
-    on_window_state_with(
-        ws,
-        window.is_visible(),
-        window.is_window_active(),
-        window,
-        cx,
-    );
+    let seen = crate::hud::seen(ws, window, cx);
+    let focused = crate::hud::focused(window, cx);
+    on_window_state_with(ws, seen, focused, window, cx);
 }
 
 /// Periodic housekeeping hook invoked from `poll_live_housekeeping`.
@@ -551,13 +547,9 @@ pub(crate) fn on_window_state(
     window: &mut Window,
     cx: &mut Context<WingsWorkspace>,
 ) {
-    on_window_state_with(
-        ws,
-        window.is_visible(),
-        window.is_window_active(),
-        window,
-        cx,
-    );
+    let seen = crate::hud::seen(ws, window, cx);
+    let focused = crate::hud::focused(window, cx);
+    on_window_state_with(ws, seen, focused, window, cx);
 }
 
 /// Synchronizes `client.activity` using explicit `visible` and `focused` flags.

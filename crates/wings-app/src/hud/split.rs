@@ -312,6 +312,13 @@ fn chats_behind_the_panel_count_as_seen_until_it_closes(cx: &mut TestAppContext)
     press(&mut main, "secondary-shift-h");
     let mut hud = panel(cx);
     assert_eq!(seen(cx), [true; 3]);
+    // The gateway is told that the person is here, not that the window is hidden.
+    let typing = |cx: &mut TestAppContext| rig.win.update(cx, |_, w, cx| focused(w, cx)).unwrap();
+    assert!(typing(cx));
+    let other = window(cx, &RuntimeOptions::default());
+    other.update(cx, |_, w, _| w.activate_window()).unwrap();
+    cx.run_until_parked();
+    assert!(!typing(cx));
     press(&mut hud, "secondary-shift-h");
     assert_eq!(seen(cx), [false; 3]);
 }

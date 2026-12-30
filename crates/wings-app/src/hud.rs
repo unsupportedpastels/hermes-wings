@@ -55,6 +55,14 @@ pub(crate) fn seen(ws: &Ws, w: &Window, cx: &Context<Ws>) -> bool {
     seen_when(ws, w.is_visible(), cx)
 }
 
+/// Whether the person types into this window, or into the panel in its place.
+pub(crate) fn focused(w: &Window, cx: &Context<Ws>) -> bool {
+    w.is_window_active()
+        || cx
+            .try_global::<Active>()
+            .is_some_and(|a| a.owner == cx.entity_id() && cx.active_window() == Some(a.hud.into()))
+}
+
 /// [`seen`] for a window that has just become `visible` or not. Whatever asks
 /// after a reply and whatever asks on a clock must agree, or they never rest.
 pub(crate) fn seen_when(ws: &Ws, visible: bool, cx: &Context<Ws>) -> bool {

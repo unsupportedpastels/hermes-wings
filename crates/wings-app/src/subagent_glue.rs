@@ -257,12 +257,9 @@ pub(crate) fn ensure_window_observer(
         } else if !seen {
             this.live.subagent_polls.clear_hidden();
         }
+        let focused = crate::hud::focused(window, cx);
         crate::live_client::helpers::presence_glue::on_window_state_with(
-            this,
-            visible,
-            window.is_window_active(),
-            window,
-            cx,
+            this, seen, focused, window, cx,
         );
     })
     .detach();
