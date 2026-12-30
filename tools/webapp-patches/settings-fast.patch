@@ -1,0 +1,648 @@
+diff --git a/apps/desktop/src/app/settings/config-settings.tsx b/apps/desktop/src/app/settings/config-settings.tsx
+index 9386709..8e52932 100644
+--- a/apps/desktop/src/app/settings/config-settings.tsx
++++ b/apps/desktop/src/app/settings/config-settings.tsx
+@@ -7,7 +7,8 @@ import { type SetURLSearchParams, useSearchParams } from 'react-router'
+ import { Button } from '@/components/ui/button'
+ import { Input } from '@/components/ui/input'
+ import { SegmentedControl } from '@/components/ui/segmented-control'
+-import { getElevenLabsVoices, getHermesConfigSchema } from '@/hermes'
++import { getDelegationRouting } from '@/api/delegation'
++import { getElevenLabsVoices, getGlobalModelOptions, getHermesConfigSchema, profileScopeKey } from '@/hermes'
+ import { useI18n } from '@/i18n'
+ import { triggerHaptic } from '@/lib/haptics'
+ import { isSubmitEnter } from '@/lib/ime'
+@@ -29,7 +30,7 @@ import { $alwaysExternalLinks, setAlwaysExternalLinks } from '@/store/external-l
+ import { $keepAwakeMode, type KeepAwakeMode, setKeepAwakeMode } from '@/store/keep-awake'
+ import { refreshMemoryStatus } from '@/store/memory-status'
+ import { notifyError } from '@/store/notifications'
+-import { normalizeProfileKey } from '@/store/profile'
++import { $activeProfile, normalizeProfileKey } from '@/store/profile'
+ import { repoDiscoveryPolicyFromConfig, repoDiscoveryPolicySignature, scanAndRecordRepos } from '@/store/projects'
+ import { $settingsRequestProfile } from '@/store/settings-scope'
+ import { usePortalShell } from '@/store/shell-variant'
+@@ -55,6 +56,7 @@ import { ownedConfigWrites } from './config-owned-writes'
+ import { configSubpageForField } from './config-subpages'
+ import { ConfigTransferGroup } from './config-transfer'
+ import { DELEGATION_ROUTE_COMPANION_KEY, DelegationRouteRow } from './delegation-route-row'
++import { routingQueryKey } from './delegation/routing-data'
+ import { DelegationRoutingSlot } from './delegation/routing-section'
+ import { SubagentModelGate } from './delegation/subagent-model-gate'
+ import {
+@@ -99,6 +101,7 @@ import { useDeepLinkHighlight } from './use-deep-link-highlight'
+ import { useSettingDeepLink } from './use-setting-deep-link'
+ import { VoiceDesktopRows } from './voice-desktop-rows'
+ import { useVoiceKindsCopy } from './voice-kinds-copy'
++import { onWingsSettingsCacheUpdated, requestWingsPrefetch, useWingsPreview } from './wings-settings-bridge'
+ 
+ // One display name per engine, on every surface and in every locale (brand names stay as-is);
+ // Auto and Voice Chat are words, so the picker swaps in their translated labels.
+@@ -505,7 +508,7 @@ function ConfigSettingsInner({
+   const retainedDraft = useContext(ConfigSettingsDraftContext)
+   const localDraft = useRef<ConfigSettingsDraft | null>(null)
+   const draft = retainedDraft ?? localDraft
+-  const [config, setConfig] = useState<HermesConfigRecord | null>(() => draft.current?.config ?? null)
++  const [savedConfig, setConfig] = useState<HermesConfigRecord | null>(() => draft.current?.config ?? null)
+ 
+   const {
+     data: loadedConfig,
+@@ -531,6 +534,63 @@ function ConfigSettingsInner({
+     staleTime: 5 * 60 * 1000
+   })
+ 
++  const activeProfile = useStore($activeProfile)
++  const activeConnectionId = useStore($activeConnectionId)
++  const previewProfile = owner ? owner.profile : (scopeProfile ?? activeProfile)
++  const previewConn = owner ? (owner.connectionId ?? activeConnectionId) : activeConnectionId
++  const previewConfig = useWingsPreview<HermesConfigRecord>(
++    '/api/config',
++    previewProfile,
++    previewConn,
++    !savedConfig && !configLoadFailed
++  )
++  const isPreview = !savedConfig && !configLoadFailed && previewConfig !== null
++  // `savedConfig` backs draft/autosave/writes; `config` adds the read-only preview strictly for display.
++  const config = savedConfig ?? (isPreview ? previewConfig : null)
++
++  // Start Model/Subagents reads in parallel with config & schema instead of waiting for both to finish.
++  useEffect(() => {
++    if (activeSectionId !== 'model') {
++      return
++    }
++    const scope = owner ?? scopeProfile
++    const targetRoute = subpage ? `/settings?tab=config:model&page=${encodeURIComponent(subpage)}` : '/settings?tab=config:model'
++    requestWingsPrefetch(targetRoute, previewProfile, previewConn)
++    if (subpage === 'delegation' || Boolean(agentModel) || subpage === undefined) {
++      void queryClient.prefetchQuery({
++        queryKey: routingQueryKey(scope),
++        queryFn: async () => {
++          try {
++            return await getDelegationRouting(scope)
++          } catch (error) {
++            if (/\b404\b/.test(error instanceof Error ? error.message : String(error))) {
++              return null
++            }
++            throw error
++          }
++        },
++        retry: false
++      })
++    }
++    void queryClient.prefetchQuery({
++      queryKey: ['model-options', 'delegation', profileScopeKey(scope)],
++      queryFn: () => getGlobalModelOptions(undefined, scope),
++      retry: false
++    })
++  }, [activeSectionId, agentModel, owner, previewConn, previewProfile, queryClient, scopeProfile, subpage])
++
++  useEffect(
++    () =>
++      onWingsSettingsCacheUpdated(detail => {
++        if (detail.path === '/api/config/schema') {
++          void queryClient.invalidateQueries({ queryKey: ['hermes-config-schema'] })
++        } else if (detail.path === '/api/model/options') {
++          void queryClient.invalidateQueries({ queryKey: ['model-options'] })
++        }
++      }),
++    [queryClient]
++  )
++
+   const schema = schemaResponse?.fields ?? null
+   const [elevenLabsVoiceOptions, setElevenLabsVoiceOptions] = useState<string[] | null>(null)
+   const [elevenLabsVoiceLabels, setElevenLabsVoiceLabels] = useState<Record<string, string>>({})
+@@ -700,7 +760,7 @@ function ConfigSettingsInner({
+   useSaveOnLeave(saveDraft)
+ 
+   useEffect(() => {
+-    if (!config || saveVersion === 0) {
++    if (!savedConfig || saveVersion === 0) {
+       return
+     }
+ 
+@@ -708,11 +768,11 @@ function ConfigSettingsInner({
+ 
+     return () => window.clearTimeout(t)
+     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-arm per edit, not when copy or saveDraft's identity changes
+-  }, [config, draft, editsActiveAgent, onConfigSaved, owner, queryClient, saveVersion])
++  }, [savedConfig, draft, editsActiveAgent, onConfigSaved, owner, queryClient, saveVersion])
+ 
+   /** *removed*: entries the user deleted in this edit (saved as `unset`, see saveDraftSnapshot). */
+   const applyConfig = (proposed: HermesConfigRecord, removed: readonly string[][] = []) => {
+-    if (!draft.current) {
++    if (!savedConfig || !draft.current) {
+       return
+     }
+ 
+@@ -729,6 +789,9 @@ function ConfigSettingsInner({
+   }
+ 
+   const updateConfig = (next: HermesConfigRecord, removed?: readonly string[][]) => {
++    if (!savedConfig) {
++      return
++    }
+     // Guard the single most destructive config edit: clearing the entire
+     // "Enabled Toolsets" list silently disables memory, terminal, web search,
+     // delegation, and most tools, and a stray select-all + Backspace can do it.
+@@ -752,15 +815,25 @@ function ConfigSettingsInner({
+     applyConfig(next, removed)
+   }
+ 
+-  const { afterPlainSave, importFile, registerOwnedKeys, runBackendWrite, runOwnedSave } = ownedConfigWrites({
++  const {
++    afterPlainSave,
++    importFile,
++    registerOwnedKeys,
++    runBackendWrite: rawRunBackendWrite,
++    runOwnedSave: rawRunOwnedSave
++  } = ownedConfigWrites({
+     applyConfig,
+-    config,
++    config: savedConfig,
+     draft,
+     failedMessage: c.autosaveFailed,
+     queryClient,
+     setConfig,
+     wipeConfirmTitle: c.toolsetsWipeConfirm
+   })
++  const runOwnedSave = (owned =>
++    isPreview ? Promise.resolve({} as never) : rawRunOwnedSave(owned)) as typeof rawRunOwnedSave
++  const runBackendWrite = ((write, owned) =>
++    isPreview ? Promise.resolve({} as never) : rawRunBackendWrite(write, owned)) as typeof rawRunBackendWrite
+ 
+   const sectionFields = useMemo(() => {
+     if (!schema || !config) {
+@@ -825,7 +898,7 @@ function ConfigSettingsInner({
+   )
+ 
+   const handleImport = (e: ChangeEvent<HTMLInputElement>) =>
+-    importFile(e, { imported: c.imported, invalidJson: c.invalidJson, saving: t.common.saving })
++    isPreview ? undefined : importFile(e, { imported: c.imported, invalidJson: c.invalidJson, saving: t.common.saving })
+ 
+   const unifiedGlobalModel = isUnifiedGlobalModel(redesign, activeSectionId, agentModel, subpage)
+   const { modelBadgeForProfile, openModelSubpage } = useModelSectionCallbacks({
+@@ -844,11 +917,26 @@ function ConfigSettingsInner({
+     unifiedGlobalModel,
+     updateConfig
+   })
++  const guardPreview = (node: ReactNode) => (
++    <div
++      aria-disabled={isPreview || undefined}
++      className={isPreview ? 'pointer-events-none opacity-80 select-none' : undefined}
++      inert={isPreview || undefined}
++    >
++      {node}
++    </div>
++  )
+   // Keep the model controller and pending MoA saves at a stable position when
+   // selecting siblings or returning to the first page through the parent.
+   const renderPage = (children: ReactNode, defaultsExtra?: ReactNode) => (
+     <SettingsContent>
+       <SettingsProfileScope badgeForProfile={modelBadgeForProfile} className="mb-5" />
++      {isPreview && (
++        <p className="mb-3 text-xs text-muted-foreground" data-slot="settings-preview-readonly" role="status">
++          Checking latest saved settings…
++        </p>
++      )}
++      {guardPreview(
+       <ModelSectionSlot
+         activeSectionId={activeSectionId}
+         agentModel={agentModel}
+@@ -863,6 +951,7 @@ function ConfigSettingsInner({
+       >
+         {children}
+       </ModelSectionSlot>
++      )}
+       <ConfigSubpageTabs
+         activeSectionId={activeSectionId}
+         enabled={!agentLayout && !owner}
+@@ -875,7 +964,7 @@ function ConfigSettingsInner({
+       />
+       {/* Untitled blocks (device prefs, memory layers, the fields card) keep the page rhythm; an
+           agent page lays its blocks out itself (settings-editor.css). */}
+-      {wrapGenericFields(agentModel, unifiedGlobalModel, compactAgent, children)}
++      {guardPreview(wrapGenericFields(agentModel, unifiedGlobalModel, compactAgent, children))}
+       <input
+         accept=".json,application/json"
+         className="hidden"
+diff --git a/apps/desktop/src/app/settings/delegation-model-provider-field.tsx b/apps/desktop/src/app/settings/delegation-model-provider-field.tsx
+index 894d59d..ca4c011 100644
+--- a/apps/desktop/src/app/settings/delegation-model-provider-field.tsx
++++ b/apps/desktop/src/app/settings/delegation-model-provider-field.tsx
+@@ -1,7 +1,7 @@
+ import type { ModelOptionProvider } from '@hermes/shared'
+ import { useStore } from '@nanostores/react'
+-import { useQuery } from '@tanstack/react-query'
+-import { type ReactNode, useMemo } from 'react'
++import { useQuery, useQueryClient } from '@tanstack/react-query'
++import { type ReactNode, useEffect, useMemo } from 'react'
+ 
+ import { Button } from '@/components/ui/button'
+ import { Checkbox } from '@/components/ui/checkbox'
+@@ -26,6 +26,7 @@ import {
+ } from './delegation-route-draft'
+ import { ModelSelect } from './model-select'
+ import { ListRow } from './primitives'
++import { LOADING_PROVIDERS_LABEL, onWingsSettingsCacheUpdated } from './wings-settings-bridge'
+ 
+ export type { DelegationModelProviderValue } from './delegation-route-draft'
+ export { INHERIT_VALUE, MODEL_ONLY_VALUE } from './delegation-route-draft'
+@@ -50,12 +51,24 @@ export function DelegationModelProviderField(props: DelegationModelProviderField
+ 
+ /** Catalog rows for the owner being edited; custom ids enrich only providers returned for that owner. */
+ export function useOwnerCatalog(scope: ProfileScope | undefined) {
++  const queryClient = useQueryClient()
++  const scopeKey = profileScopeKey(scope)
+   const query = useQuery({
+-    queryKey: ['model-options', 'delegation', profileScopeKey(scope)],
++    queryKey: ['model-options', 'delegation', scopeKey],
+     queryFn: () => getGlobalModelOptions(undefined, scope),
+     retry: false
+   })
+ 
++  useEffect(
++    () =>
++      onWingsSettingsCacheUpdated(detail => {
++        if (detail.path === '/api/model/options') {
++          void queryClient.invalidateQueries({ queryKey: ['model-options', 'delegation', scopeKey] })
++        }
++      }),
++    [queryClient, scopeKey]
++  )
++
+   const customModels = useStore($customModels)
+ 
+   const providers = useMemo(
+@@ -95,12 +108,14 @@ function DelegationRouteEditor({
+   const { providers, query } = useOwnerCatalog(scope)
+   const draft = useDelegationRouteDraft({ model, provider, baseUrl }, providers)
+   const showsModel = draft.mode !== INHERIT_VALUE && !draft.useParentModel
++  const loadingProviders = query.isLoading || (query.isFetching && providers.length === 0)
+ 
+   return (
+     <div className="grid gap-1">
+       <ProviderRow
+         description={showsModel ? undefined : modelDescription}
+         draft={draft}
++        loading={loadingProviders}
+         providers={displayProviders(providers, draft.provider)}
+       />
+       {showsModel && <ModelRow description={modelDescription} draft={draft} providers={providers} />}
+@@ -115,10 +130,12 @@ function DelegationRouteEditor({
+ 
+ function ProviderRow({
+   draft,
++  loading,
+   providers,
+   description
+ }: {
+   draft: DelegationRouteDraft
++  loading: boolean
+   providers: readonly ModelOptionProvider[]
+   description?: ReactNode
+ }) {
+@@ -134,9 +151,14 @@ function ProviderRow({
+               aria-label={s.providerLabel}
+               className={cn(CONTROL_TEXT, '[&_[data-slot=select-value]]:truncate')}
+             >
+-              <SelectValue placeholder={t.settings.model.provider} />
++              <SelectValue placeholder={loading ? LOADING_PROVIDERS_LABEL : t.settings.model.provider} />
+             </SelectTrigger>
+             <SelectContent>
++              {loading && (
++                <div className="px-2 py-1.5 text-xs text-muted-foreground" data-slot="providers-loading" role="status">
++                  {LOADING_PROVIDERS_LABEL}
++                </div>
++              )}
+               {draft.hasDirectEndpoint && <SelectItem value={DIRECT_VALUE}>{s.direct}</SelectItem>}
+               <SelectItem value={INHERIT_VALUE}>{s.inherit}</SelectItem>
+               <SelectItem value={MODEL_ONLY_VALUE}>{s.modelOnly}</SelectItem>
+@@ -148,6 +170,11 @@ function ProviderRow({
+               <SelectItem value={CUSTOM_PROVIDER_VALUE}>{s.customProvider}</SelectItem>
+             </SelectContent>
+           </Select>
++          {loading && (
++            <p className="text-right text-xs text-muted-foreground" data-slot="providers-loading-hint" role="status">
++              {LOADING_PROVIDERS_LABEL}
++            </p>
++          )}
+           {draft.mode === CUSTOM_PROVIDER_VALUE && (
+             <Input
+               aria-label={s.customProviderLabel}
+diff --git a/apps/desktop/src/app/settings/delegation/model-route-dialog.tsx b/apps/desktop/src/app/settings/delegation/model-route-dialog.tsx
+index ec5802f..900035e 100644
+--- a/apps/desktop/src/app/settings/delegation/model-route-dialog.tsx
++++ b/apps/desktop/src/app/settings/delegation/model-route-dialog.tsx
+@@ -21,6 +21,7 @@ import { offeredEfforts } from '@/lib/reasoning-effort'
+ 
+ import { displayProviders, useOwnerCatalog } from '../delegation-model-provider-field'
+ import { ModelSelect } from '../model-select'
++import { LOADING_PROVIDERS_LABEL } from '../wings-settings-bridge'
+ 
+ import {
+   draftFromRoute,
+@@ -52,7 +53,8 @@ interface ModelRouteDialogProps {
+ export function ModelRouteDialog({ route, taken, scope, routeKeys, onClose, onSave }: ModelRouteDialogProps) {
+   const { t } = useI18n()
+   const r = t.settings.model.subagents.routing
+-  const { providers } = useOwnerCatalog(scope)
++  const { providers, query } = useOwnerCatalog(scope)
++  const loadingProviders = query.isLoading || (query.isFetching && providers.length === 0)
+   const [draft, setDraft] = useState<ModelRouteDraft>(() => (route ? draftFromRoute(route) : emptyRouteDraft()))
+   const [submitted, setSubmitted] = useState(false)
+   const [touched, setTouched] = useState<Partial<Record<RouteField, boolean>>>({})
+@@ -185,9 +187,14 @@ export function ModelRouteDialog({ route, taken, scope, routeKeys, onClose, onSa
+                   className="[&_[data-slot=select-value]]:truncate"
+                   id="delegation-route-provider"
+                 >
+-                  <SelectValue placeholder={r.providerPlaceholder} />
++                  <SelectValue placeholder={loadingProviders ? LOADING_PROVIDERS_LABEL : r.providerPlaceholder} />
+                 </SelectTrigger>
+                 <SelectContent>
++                  {loadingProviders && (
++                    <div className="px-2 py-1.5 text-xs text-muted-foreground" data-slot="providers-loading" role="status">
++                      {LOADING_PROVIDERS_LABEL}
++                    </div>
++                  )}
+                   {displayProviders(providers, draft.provider).map(provider => (
+                     <SelectItem key={provider.slug} value={provider.slug}>
+                       {provider.name}
+@@ -195,6 +202,14 @@ export function ModelRouteDialog({ route, taken, scope, routeKeys, onClose, onSa
+                   ))}
+                 </SelectContent>
+               </Select>
++              {query.isError && (
++                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
++                  <span>{t.settings.model.subagents.catalogFailed}</span>
++                  <Button disabled={query.isFetching} onClick={() => void query.refetch()} size="xs" variant="secondary">
++                    Try again
++                  </Button>
++                </div>
++              )}
+               {errorFor('provider') && <FieldHint error>{errorFor('provider')}</FieldHint>}
+               {route?.base_url && !draft.provider && <FieldHint>{r.baseUrlRoute(route.base_url)}</FieldHint>}
+             </Field>
+diff --git a/apps/desktop/src/app/settings/delegation/routing-section.tsx b/apps/desktop/src/app/settings/delegation/routing-section.tsx
+index 6ac57e7..85188c0 100644
+--- a/apps/desktop/src/app/settings/delegation/routing-section.tsx
++++ b/apps/desktop/src/app/settings/delegation/routing-section.tsx
+@@ -13,7 +13,9 @@ import {
+   agentPluginRestartNotificationId,
+   isAgentPluginRestartRequired
+ } from '@/store/agent-plugin-restart'
++import { $activeConnectionId } from '@/store/connections'
+ import { notify } from '@/store/notifications'
++import { $activeProfile } from '@/store/profile'
+ import { $settingsRequestProfile } from '@/store/settings-scope'
+ import { usePortalShell } from '@/store/shell-variant'
+ import { $gatewayRestarting, runGatewayRestart } from '@/store/system-actions'
+@@ -23,6 +25,7 @@ import { Pill, SectionHeading, SettingsSection } from '../primitives'
+ import { settingsScopeProfile, useSettingsRequestScope } from '../profile-scope'
+ import { SettingsCard, SettingsGroup } from '../settings-card'
+ import { useSettingsGatewayRequest } from '../settings-owner-request'
++import { useWingsPreview } from '../wings-settings-bridge'
+ 
+ import { ModelRoutesEditor } from './model-routes'
+ import { enableAdvancedDelegation, installAdvancedDelegation, useAdvancedDelegationPlugin } from './plugin-actions'
+@@ -61,16 +64,35 @@ export function DelegationRoutingSection({ scope }: { scope: ProfileScope }) {
+   const { t } = useI18n()
+   const r = t.settings.model.subagents.routing
+   const portal = usePortalShell()
++  const activeProfile = useStore($activeProfile)
++  const activeConnectionId = useStore($activeConnectionId)
+   const query = useDelegationRouting(scope)
++  const scopeProfile = typeof scope === 'object' && scope ? scope.profile : (scope ?? activeProfile)
++  const scopeConn = typeof scope === 'object' && scope ? (scope.connectionId ?? activeConnectionId) : activeConnectionId
++  const preview = useWingsPreview<DelegationRouting>(
++    '/api/delegation/routing',
++    scopeProfile,
++    scopeConn,
++    query.data === undefined && !query.isError
++  )
+   const routing = query.data
++  const showingPreview = routing === undefined && !query.isError && preview !== null
+ 
+   if (routing === null) {
+     return null
+   }
+ 
+-  const body = routing ? (
+-    <RoutingBody routing={routing} scope={scope} />
+-  ) : query.isError ? (
++  const body =
++    routing || showingPreview ? (
++      <div
++        aria-disabled={showingPreview || undefined}
++        className={showingPreview ? 'pointer-events-none opacity-80 select-none' : undefined}
++        data-slot={showingPreview ? 'settings-preview-readonly' : undefined}
++        inert={showingPreview || undefined}
++      >
++        <RoutingBody readOnly={showingPreview} routing={(routing ?? preview)!} scope={scope} />
++      </div>
++    ) : query.isError ? (
+     <div className="flex items-center gap-2" role="status">
+       <p className="text-xs text-muted-foreground">{r.loadFailed}</p>
+       <Button disabled={query.isFetching} onClick={() => void query.refetch()} size="xs" variant="secondary">
+@@ -117,7 +139,15 @@ export function DelegationRoutingSection({ scope }: { scope: ProfileScope }) {
+   )
+ }
+ 
+-function RoutingBody({ routing, scope }: { routing: DelegationRouting; scope: ProfileScope }) {
++function RoutingBody({
++  readOnly = false,
++  routing,
++  scope
++}: {
++  readOnly?: boolean
++  routing: DelegationRouting
++  scope: ProfileScope
++}) {
+   const { t } = useI18n()
+   const r = t.settings.model.subagents.routing
+   const portal = usePortalShell()
+@@ -128,11 +158,15 @@ function RoutingBody({ routing, scope }: { routing: DelegationRouting; scope: Pr
+   const pluginNeeded = (isPluginMode(mode) && blocked) || PLUGIN_MODES.some(option => !modeAvailable(routing, option))
+   const options = modeChoices(routing).map(option => (
+     <ModeOption
+-      available={modeAvailable(routing, option)}
++      available={!readOnly && modeAvailable(routing, option)}
+       blocked={blocked && option === mode}
+       key={option}
+       mode={option}
+-      onChoose={() => void chooseDelegationMode(scope, option, r.modeFailed)}
++      onChoose={() => {
++        if (!readOnly) {
++          void chooseDelegationMode(scope, option, r.modeFailed)
++        }
++      }}
+       routing={routing}
+       selected={option === mode}
+     />
+diff --git a/apps/desktop/src/app/settings/fallback-models-field.tsx b/apps/desktop/src/app/settings/fallback-models-field.tsx
+index 455f1a1..387412d 100644
+--- a/apps/desktop/src/app/settings/fallback-models-field.tsx
++++ b/apps/desktop/src/app/settings/fallback-models-field.tsx
+@@ -14,6 +14,7 @@ import { CONTROL_TEXT } from './constants'
+ import { ModelSelect } from './model-select'
+ import { useSettingsRequestScope } from './profile-scope'
+ import { SettingsAddRow, SettingsCard, SettingsEmptyRow } from './settings-card'
++import { LOADING_PROVIDERS_LABEL } from './wings-settings-bridge'
+ 
+ // An entry is `{provider, model}` plus whatever routing the user hand-wrote
+ // (`base_url`, `api_key`, `key_env`, `api_mode`, ...). The editor only edits
+@@ -194,9 +195,20 @@ export function FallbackModelsField({
+             aria-label={`Fallback ${index + 1} ${m.provider}`}
+             className={cn(isCard ? 'fallback-models-select min-w-32' : 'min-w-36', CONTROL_TEXT)}
+           >
+-            <SelectValue placeholder={m.provider} />
++            <SelectValue
++              placeholder={
++                modelOptions.isLoading || (modelOptions.isFetching && providers.length === 0)
++                  ? LOADING_PROVIDERS_LABEL
++                  : m.provider
++              }
++            />
+           </SelectTrigger>
+           <SelectContent>
++            {(modelOptions.isLoading || (modelOptions.isFetching && providers.length === 0)) && (
++              <div className="px-2 py-1.5 text-xs text-muted-foreground" data-slot="providers-loading" role="status">
++                {LOADING_PROVIDERS_LABEL}
++              </div>
++            )}
+             {providers.map(provider => (
+               <SelectItem key={provider.slug} value={provider.slug}>
+                 {provider.name}
+diff --git a/apps/desktop/src/app/settings/model-settings.tsx b/apps/desktop/src/app/settings/model-settings.tsx
+index 3f32931..f898d86 100644
+--- a/apps/desktop/src/app/settings/model-settings.tsx
++++ b/apps/desktop/src/app/settings/model-settings.tsx
+@@ -58,6 +58,7 @@ import { useOnProfileSwitch } from '../hooks/use-on-profile-switch'
+ import { useSaveOnLeave } from '../hooks/use-save-on-leave'
+ import { PanelEmpty } from '../overlays/panel'
+ import { SETTINGS_ROUTE } from '../routes'
++import { onWingsSettingsCacheUpdated } from './wings-settings-bridge'
+ 
+ import {
+   AUX_FOLLOW_BASE,
+@@ -988,6 +989,26 @@ export function ModelSettings({
+     reloadMoaStatus()
+   })
+ 
++  useEffect(
++    () =>
++      onWingsSettingsCacheUpdated(detail => {
++        if (detail.path !== '/api/model/options') {
++          return
++        }
++
++        const epoch = profileEpoch.current
++
++        void getGlobalModelOptions(undefined, scopeProfile)
++          .then(options => {
++            if (profileEpoch.current === epoch) {
++              setCatalogProviders(options.providers || [])
++            }
++          })
++          .catch(() => {})
++      }),
++    [scopeProfile]
++  )
++
+   const providerOptions = providers.length ? providers : NO_PROVIDERS
+   const mainProviderOptions = mainProviderOptionsFor(providers, selectedProvider)
+ 
+diff --git a/apps/desktop/src/app/settings/wings-settings-bridge.ts b/apps/desktop/src/app/settings/wings-settings-bridge.ts
+new file mode 100644
+index 0000000..17d4087
+--- /dev/null
++++ b/apps/desktop/src/app/settings/wings-settings-bridge.ts
+@@ -0,0 +1,90 @@
++import { useEffect, useState } from 'react'
++
++export interface WingsSettingsCacheUpdate {
++  path?: string
++  query?: string
++  profile?: string
++  connectionId?: string
++}
++
++interface WingsSettingsBridge {
++  preview: (path: string, profile?: null | string, connectionId?: null | string) => Promise<unknown>
++  prefetch: (route: string, profile?: null | string, connectionId?: null | string) => Promise<unknown>
++}
++
++export const LOADING_PROVIDERS_LABEL = 'Loading providers\u2026'
++
++function bridge(): WingsSettingsBridge | undefined {
++  if (typeof window === 'undefined') {
++    return undefined
++  }
++
++  return (window as Window & { __wingsSettings?: WingsSettingsBridge }).__wingsSettings
++}
++
++export function onWingsSettingsCacheUpdated(handler: (detail: WingsSettingsCacheUpdate) => void): () => void {
++  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
++    return () => {}
++  }
++
++  const listener = (event: Event) => {
++    handler(((event as CustomEvent<WingsSettingsCacheUpdate>).detail ?? {}) as WingsSettingsCacheUpdate)
++  }
++
++  window.addEventListener('wings:settings-cache-updated', listener)
++
++  return () => window.removeEventListener('wings:settings-cache-updated', listener)
++}
++
++export function requestWingsPrefetch(route: string, profile?: null | string, connectionId?: null | string): void {
++  const host = bridge()
++
++  if (host) {
++    void host.prefetch(route, profile ?? null, connectionId ?? null).catch(() => {})
++  }
++}
++
++/** Reads an in-memory, read-only preview of a saved settings record while the fresh fetch is in flight.
++ *  Keyed synchronously on `(path, profile, connectionId)` so a scope change never renders an older record. */
++export function useWingsPreview<T>(
++  path: string,
++  profile: null | string | undefined,
++  connectionId: null | string | undefined,
++  enabled: boolean
++): T | null {
++  const normProfile = profile ?? ''
++  const normConn = connectionId ?? ''
++  const key = `${normConn}\0${normProfile}\0${path}`
++  const [entry, setEntry] = useState<{ key: string; data: T } | null>(null)
++
++  useEffect(() => {
++    if (!enabled) {
++      setEntry(null)
++
++      return
++    }
++
++    const host = bridge()
++
++    if (!host) {
++      return
++    }
++
++    let cancelled = false
++
++    void host.preview(path, profile ?? null, connectionId ?? null).then(
++      data => {
++        if (!cancelled && data !== null && data !== undefined) {
++          setEntry({ key, data: data as T })
++        }
++      },
++      () => {}
++    )
++
++    return () => {
++      cancelled = true
++    }
++  }, [connectionId, enabled, key, path, profile])
++
++  return enabled && entry && entry.key === key ? entry.data : null
++}
