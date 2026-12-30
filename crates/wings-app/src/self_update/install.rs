@@ -250,8 +250,11 @@ fn read_ready(root: &Path) -> io::Result<Value> {
     Ok(v)
 }
 fn startup(app: &Path) -> io::Result<()> {
+    startup_within(app, Duration::from_secs(120))
+}
+fn startup_within(app: &Path, wait: Duration) -> io::Result<()> {
     let mut child = Command::new(app.join(EXE)).arg("--check-startup").spawn()?;
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + wait;
     while Instant::now() < deadline {
         if let Some(status) = child.try_wait()? {
             if status.success() {
@@ -261,6 +264,8 @@ fn startup(app: &Path) -> io::Result<()> {
         }
         thread::sleep(Duration::from_millis(100));
     }
+    let _ = child.kill();
+    let _ = child.wait();
     Err(Error::other("The new app failed its startup check."))
 }
 fn start(app: &Path) -> io::Result<()> {
