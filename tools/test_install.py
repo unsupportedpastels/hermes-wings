@@ -231,6 +231,34 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.tree(), before)
         self.assertEqual(self.calls.read_text(encoding="utf-8"), "")
 
+    def test_disk_check_counts_reusable_build_same_fs_only(self) -> None:
+        write_exec(self.root / "bin" / "du", 'echo "${DU_KB:-0}\t${@: -1}"')
+        res = self.install("--dry-run", FREE_GB="4")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("install: DISK_SPACE", res.stderr)
+        self.assertIn("reusable_kb=0", res.stderr)
+
+        build = self.clone / "target" / "install"
+        build.mkdir(parents=True)
+        ok = self.install("--dry-run", FREE_GB="4", DU_KB=str(5 * 1048576))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        staged = self.root / "staged"
+        clear = self.install(
+            "--stage-only", "--dest", str(staged), "--dry-run", FREE_GB="0", DU_KB=str(9 * 1048576)
+        )
+        self.assertEqual(clear.returncode, 0, clear.stderr)
+        self.assertIn("install: DISK_SPACE_CLEAR", clear.stderr)
+
+        # Symlinked build folder is never counted as reusable.
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        shutil.rmtree(build)
+        build.symlink_to(elsewhere)
+        sym = self.install("--dry-run", FREE_GB="4", DU_KB=str(5 * 1048576))
+        self.assertEqual(sym.returncode, 1)
+        self.assertIn("reusable_kb=0", sym.stderr)
+
     def test_each_missing_tool_names_its_command(self) -> None:
         res = self.install(XCODE_ERROR="You have not agreed to the Xcode license agreements")
         self.assertIn("sudo xcodebuild -license accept", res.stderr)

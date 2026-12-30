@@ -127,22 +127,71 @@ function Test-WebView2 {
         'winget install --id Microsoft.EdgeWebView2Runtime -e --source winget')
 }
 
+function Test-ReparsePoint([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    } catch { return $true }
+}
+
 function Get-FolderBytes([string]$Folder) {
     $sum = 0L
-    if (Test-Path -LiteralPath $Folder) {
-        Get-ChildItem -LiteralPath $Folder -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $sum += $_.Length }
+    $parent = Split-Path -Parent $Folder
+    if ((Test-ReparsePoint $parent) -or (Test-ReparsePoint $Folder)) { return 0L }
+    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return 0L }
+    $stack = New-Object System.Collections.Generic.Stack[string]
+    $stack.Push($Folder)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        try {
+            $info = New-Object System.IO.DirectoryInfo $dir
+            foreach ($file in $info.EnumerateFiles()) {
+                if (-not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    $sum += $file.Length
+                }
+            }
+            foreach ($sub in $info.EnumerateDirectories()) {
+                if (-not ($sub.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    $stack.Push($sub.FullName)
+                }
+            }
+        } catch {}
     }
     return $sum
+}
+
+function Format-GB([long]$Bytes) {
+    $tenths = [math]::Floor(($Bytes * 10.0) / 1GB)
+    if ($tenths % 10 -eq 0) { return ([long]($tenths / 10)).ToString([Globalization.CultureInfo]::InvariantCulture) }
+    return ($tenths / 10.0).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)
 }
 
 function Test-Disk {
     $free = if ($env:WINGS_TEST_FREE_GB) { [long]$env:WINGS_TEST_FREE_GB * 1GB } else {
         (New-Object System.IO.DriveInfo ([IO.Path]::GetPathRoot($Root))).AvailableFreeSpace
     }
-    if ($free -ge $NeededGB * 1GB) { return }
-    # What an earlier run already built does not have to fit again.
-    if ($free + (Get-FolderBytes $Build) -lt $NeededGB * 1GB) {
-        Add-Missing "$NeededGB GB of free disk space for the build ($([math]::Floor($free / 1GB)) GB free at $Root)."
+    $needed = [long]$NeededGB * 1GB
+    if ($free -ge $needed) { return }
+    # What an earlier run already built on the same volume does not have to fit again.
+    $reusable = if ($env:WINGS_TEST_FREE_GB -and $env:WINGS_TEST_REUSABLE_GB) { [long]$env:WINGS_TEST_REUSABLE_GB * 1GB } else {
+        $sameRoot = [IO.Path]::GetPathRoot($Build).Equals([IO.Path]::GetPathRoot($Root), [StringComparison]::OrdinalIgnoreCase)
+        if ($sameRoot) { Get-FolderBytes $Build } else { 0L }
+    }
+    $freeKb = [long][math]::Floor($free / 1KB)
+    $reuseKb = [long][math]::Floor($reusable / 1KB)
+    $needKb = [long][math]::Floor($needed / 1KB)
+    if ($free + $reusable -lt $needed) {
+        [Console]::Error.WriteLine("install: DISK_SPACE free_kb=$freeKb reusable_kb=$reuseKb needed_kb=$needKb path=$Root")
+        $freeDisp = Format-GB $free
+        if ($reusable -gt 0) {
+            $reuseDisp = Format-GB $reusable
+            Add-Missing "$NeededGB GB of free disk space for the build ($freeDisp GB free, $reuseDisp GB reusable at $Root)."
+        } else {
+            Add-Missing "$NeededGB GB of free disk space for the build ($freeDisp GB free at $Root)."
+        }
+    } elseif ($StageOnly -and $reusable -gt 0 -and $free -lt 1GB) {
+        [Console]::Error.WriteLine('install: DISK_SPACE_CLEAR')
     }
 }
 

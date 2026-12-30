@@ -101,10 +101,35 @@ elif [[ -x $RUST_BIN/rustup ]]; then
   actual=$(RUSTUP_AUTO_INSTALL=0 "$RUST_BIN/rustup" which rustc 2>/dev/null || :)
   if [[ -x $actual ]]; then RUST_BIN=$(dirname -- "$actual"); else need "Cannot locate Rust $RUST."; fi
 fi
-free=$(df -Pk "$ROOT" | awk 'NR==2 { print $4 }')
+fmt_gib() {
+  awk -v kb="$1" 'BEGIN { t = int((kb * 10) / 1048576); if (t % 10 == 0) printf "%d", t / 10; else printf "%.1f", t / 10 }'
+}
+need_kb=$((8 * 1048576))
+root_df=$(df -Pk "$ROOT" | awk 'NR==2 { print $1 "\t" $4 }')
+root_dev=${root_df%%$'\t'*}
+free=${root_df#*$'\t'}
 used=0
-if [[ -d $BUILD ]]; then used=$(du -sk "$BUILD" | cut -f1); fi
-((free + used >= 8 * 1048576)) || need 'Free at least 8 GiB for the build.'
+if [[ -d $BUILD && ! -L $ROOT/target && ! -L $BUILD ]] \
+  && [[ -f $BUILD/.wings-build || -z $(ls -A "$BUILD" 2>/dev/null) ]]; then
+  build_dev=$(df -Pk "$BUILD" 2>/dev/null | awk 'NR==2 { print $1 }' || true)
+  if [[ -n $build_dev && $build_dev == "$root_dev" ]]; then
+    used=$(du -sk "$BUILD" 2>/dev/null | awk 'NR==1 { print $1 }' || true)
+  fi
+fi
+used=${used:-0}
+free=${free:-0}
+if ((free + used < need_kb)); then
+  free_disp=$(fmt_gib "$free")
+  printf 'install: DISK_SPACE free_kb=%s reusable_kb=%s needed_kb=%s path=%s\n' "$free" "$used" "$need_kb" "$ROOT" >&2
+  if ((used > 0)); then
+    reuse_disp=$(fmt_gib "$used")
+    need "8 GiB of free disk space for the build ($free_disp GiB free, $reuse_disp GiB reusable at $ROOT)."
+  else
+    need "8 GiB of free disk space for the build ($free_disp GiB free at $ROOT)."
+  fi
+elif ((STAGE_ONLY && used > 0 && free < 1048576)); then
+  printf 'install: DISK_SPACE_CLEAR\n' >&2
+fi
 
 writable() {
   local path=$1

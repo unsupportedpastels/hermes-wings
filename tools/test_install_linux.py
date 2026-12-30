@@ -197,6 +197,53 @@ echo "checked $0 $HOME" >> "$CALLS"
         self.assertIn("xdg-mime default", calls)
         self.assertNotIn(f"HOME={self.home}", calls)
 
+    def test_disk_check_counts_reusable_build_and_reports_details(self):
+        write_exec(
+            self.root / "bin/du",
+            'echo "${DU_KB:-0}\t${@: -1}"',
+        )
+        # First install (no reusable build folder): strictly requires 8 GiB.
+        out = self.install("--dry-run", code=1, FREE_GB="4")
+        self.assertIn("4 GiB free", out)
+        self.assertIn("8 GiB", out)
+        self.assertIn(str(self.clone), out)
+        self.assertIn(
+            f"install: DISK_SPACE free_kb={4 * 1048576} reusable_kb=0 needed_kb={8 * 1048576}",
+            out,
+        )
+
+        # Later update with a real Wings build folder on the same filesystem passes.
+        self.build.mkdir(parents=True)
+        (self.build / ".wings-build").write_text("ok")
+        self.install("--dry-run", code=0, FREE_GB="4", DU_KB=str(5 * 1048576))
+
+        # A build folder on a different filesystem is not counted.
+        write_exec(
+            self.root / "bin/df",
+            (
+                "echo header\n"
+                'if [[ "${@: -1}" == *install-linux* ]]; then '
+                'echo "other 0 0 $((${FREE_GB:-100} * 1048576)) 0% /other"; '
+                'else echo "disk 0 0 $((${FREE_GB:-100} * 1048576)) 0% /"; fi'
+            ),
+        )
+        out_diff = self.install("--dry-run", code=1, FREE_GB="4", DU_KB=str(5 * 1048576))
+        self.assertIn("reusable_kb=0", out_diff)
+
+        # Restored same-fs df: when free < 1 GiB but free + reusable >= 8 GiB, ask stage to clear.
+        write_exec(self.root / "bin/df", STUBS["df"])
+        staged = self.root / "staged"
+        out_clear = self.install(
+            "--stage-only",
+            "--dest",
+            str(staged),
+            "--dry-run",
+            code=0,
+            FREE_GB="0",
+            DU_KB=str(9 * 1048576),
+        )
+        self.assertIn("install: DISK_SPACE_CLEAR", out_clear)
+
     def test_patch_invalidates_pages_and_data_survives(self):
         user_data = self.home / ".hermes/config.yaml"
         user_data.parent.mkdir()

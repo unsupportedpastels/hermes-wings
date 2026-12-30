@@ -122,7 +122,7 @@ pub(super) fn render_window(
                 .text_color(theme.text_secondary())
                 .pb(px(12.))
                 .child(format!(
-                    "Wings downloads the source and builds it on this computer (needs at least {DISK_SPACE} of free disk space). It can take 20 minutes or longer. You can keep working, and Wings asks before it restarts."
+                    "Wings downloads the source and builds it on this computer (needs at least {DISK_SPACE} of free disk space; a previous update's cached build folder counts toward it). It can take 20 minutes or longer. You can keep working, and Wings asks before it restarts."
                 )),
         );
     }

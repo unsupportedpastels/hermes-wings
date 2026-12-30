@@ -283,6 +283,23 @@ class InstallWindowsTests(unittest.TestCase):
         self.assertEqual(self.tree(), before)
         self.assertEqual(self.called(), "")
 
+    def test_disk_check_counts_reusable_build_and_emits_marker(self) -> None:
+        res = self.install("-DryRun", WINGS_TEST_FREE_GB="3")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("install: DISK_SPACE", res.stderr)
+        self.assertIn("reusable_kb=0", res.stderr)
+
+        ok = self.install("-DryRun", WINGS_TEST_FREE_GB="3", WINGS_TEST_REUSABLE_GB="4")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        staged = self.root / "staged"
+        clear = self.install(
+            "-StageOnly", "-Dest", str(staged), "-DryRun",
+            WINGS_TEST_FREE_GB="0", WINGS_TEST_REUSABLE_GB="7",
+        )
+        self.assertEqual(clear.returncode, 0, clear.stderr)
+        self.assertIn("install: DISK_SPACE_CLEAR", clear.stderr)
+
     def test_an_existing_rustup_is_asked_for_the_version(self) -> None:
         remove(self.root / "rustup")
         rustup = self.root / "home" / ".cargo" / "bin" / "rustup.exe"

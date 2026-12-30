@@ -145,13 +145,35 @@ check_rust() {
   fi
 }
 
+fmt_gb() {
+  awk -v kb="$1" 'BEGIN { t = int((kb * 10) / 1048576); if (t % 10 == 0) printf "%d", t / 10; else printf "%.1f", t / 10 }'
+}
+
 check_disk() {
-  local free used=0
+  local need_kb root_dev build_dev free used=0 free_disp reuse_disp
+  need_kb=$((NEEDED_GB * 1048576))
+  root_dev="$(df -Pk "$ROOT" | awk 'NR == 2 { print $1 }')"
   free="$(df -Pk "$ROOT" | awk 'NR == 2 { print $4 }')"
-  # What an earlier run already built does not have to fit again.
-  if [ -d "$BUILD" ]; then used="$(du -sk "$BUILD" 2>/dev/null | awk '{ print $1 }')"; fi
-  if [ $(((free + ${used:-0}) / 1048576)) -lt "$NEEDED_GB" ]; then
-    missing "$NEEDED_GB GB of free disk space for the build ($((free / 1048576)) GB free at $ROOT)."
+  # What an earlier run already built on the same volume does not have to fit again.
+  if [ -d "$BUILD" ] && [ ! -L "$ROOT/target" ] && [ ! -L "$BUILD" ]; then
+    build_dev="$(df -Pk "$BUILD" 2>/dev/null | awk 'NR == 2 { print $1 }' || true)"
+    if [ -n "$build_dev" ] && [ "$build_dev" = "$root_dev" ]; then
+      used="$(du -sk "$BUILD" 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
+    fi
+  fi
+  free="${free:-0}"
+  used="${used:-0}"
+  if [ $((free + used)) -lt "$need_kb" ]; then
+    free_disp="$(fmt_gb "$free")"
+    printf 'install: DISK_SPACE free_kb=%s reusable_kb=%s needed_kb=%s path=%s\n' "$free" "$used" "$need_kb" "$ROOT" >&2
+    if [ "$used" -gt 0 ]; then
+      reuse_disp="$(fmt_gb "$used")"
+      missing "$NEEDED_GB GB of free disk space for the build ($free_disp GB free, $reuse_disp GB reusable at $ROOT)."
+    else
+      missing "$NEEDED_GB GB of free disk space for the build ($free_disp GB free at $ROOT)."
+    fi
+  elif [ "$STAGE_ONLY" = 1 ] && [ "$used" -gt 0 ] && [ "$free" -lt 1048576 ]; then
+    printf 'install: DISK_SPACE_CLEAR\n' >&2
   fi
 }
 

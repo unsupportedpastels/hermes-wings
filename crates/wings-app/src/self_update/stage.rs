@@ -3,7 +3,7 @@ use super::install::{Layout, private_dir};
 use std::{
     env,
     fs::{self, File},
-    io::{self, Error, Read, Write},
+    io::{self, Error, Read, Seek, SeekFrom, Write},
     path::Path,
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
@@ -142,6 +142,81 @@ fn notice(log: &mut File, show: &mut impl FnMut(String)) -> io::Result<()> {
     Ok(())
 }
 
+fn read_log_since(file: &Path, start: u64) -> String {
+    let Ok(mut f) = File::open(file) else {
+        return String::new();
+    };
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::new();
+    let _ = f.take(65_536).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+fn fmt_disk_kb(kb: u64, unit: &str) -> String {
+    let tenths = kb.saturating_mul(10) / 1_048_576;
+    if tenths.is_multiple_of(10) {
+        format!("{} {unit}", tenths / 10)
+    } else {
+        format!("{}.{} {unit}", tenths / 10, tenths % 10)
+    }
+}
+
+fn disk_space_message(line: &str) -> Option<String> {
+    let rest = line
+        .trim_end_matches('\r')
+        .strip_prefix("install: DISK_SPACE ")?;
+    let (free_tok, rest) = rest.split_once(' ')?;
+    let (reuse_tok, rest) = rest.split_once(' ')?;
+    let (need_tok, path_tok) = rest.split_once(' ')?;
+    let free_kb: u64 = free_tok.strip_prefix("free_kb=")?.parse().ok()?;
+    let reuse_kb: u64 = reuse_tok.strip_prefix("reusable_kb=")?.parse().ok()?;
+    let need_kb: u64 = need_tok.strip_prefix("needed_kb=")?.parse().ok()?;
+    let raw_path = path_tok.strip_prefix("path=")?.trim();
+    let stripped = raw_path
+        .strip_suffix("/source")
+        .or_else(|| raw_path.strip_suffix("\\source"))
+        .unwrap_or(raw_path);
+    let place: String = stripped
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(240)
+        .collect();
+    if place.is_empty() {
+        return None;
+    }
+    let unit = if cfg!(target_os = "linux") {
+        "GiB"
+    } else {
+        "GB"
+    };
+    let free = fmt_disk_kb(free_kb, unit);
+    if reuse_kb > 0 && need_kb > reuse_kb {
+        let need_now = fmt_disk_kb(need_kb - reuse_kb, unit);
+        let reuse = fmt_disk_kb(reuse_kb, unit);
+        Some(format!(
+            "Not enough free disk space in {place}: {free} free, {need_now} needed ({reuse} already cached for reuse); your installed Hermes Wings was not changed."
+        ))
+    } else {
+        let need = fmt_disk_kb(need_kb, unit);
+        Some(format!(
+            "Not enough free disk space in {place}: {free} free, {need} needed; your installed Hermes Wings was not changed."
+        ))
+    }
+}
+
+fn log_disk_space_error(file: &Path, start: u64) -> Option<String> {
+    let slice = read_log_since(file, start);
+    slice.lines().rev().find_map(disk_space_message)
+}
+
+fn log_requests_clear(file: &Path, start: u64) -> bool {
+    read_log_since(file, start)
+        .lines()
+        .any(|line| line.trim_end_matches('\r') == "install: DISK_SPACE_CLEAR")
+}
+
 fn run(
     mut command: Command,
     file: &Path,
@@ -152,6 +227,7 @@ fn run(
         return Err(Error::other(STOP));
     }
     let dest = File::options().append(true).open(file)?;
+    let start = dest.metadata().map(|m| m.len()).unwrap_or(0);
     let mut reader = File::open(file)?;
     let mut child = command.stdout(dest.try_clone()?).stderr(dest).spawn()?;
     let mut canceled = false;
@@ -166,6 +242,9 @@ fn run(
             }
             if let Ok(mut log) = File::options().append(true).open(file) {
                 let _ = writeln!(log, "install: command exited with {status}");
+            }
+            if let Some(message) = log_disk_space_error(file, start) {
+                return Err(Error::other(message));
             }
             return Err(Error::other(
                 "The update could not finish. Your installed Hermes Wings was not changed. Choose Open log for the full details.",
@@ -365,7 +444,12 @@ pub(super) fn prepare(
     }
     remove(&layout.destination())?;
     show("Checking tools and free disk space".into());
+    let dry_start = fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
     run(installer(layout, target, true), &log, cancel, &mut show)?;
+    if log_requests_clear(&log, dry_start) {
+        show("Clearing the cached build folder to free disk space".into());
+        remove(&src.join("target"))?;
+    }
     show("Preparing the settings pages".into());
     run(installer(layout, target, false), &log, cancel, &mut show)?;
     show("Verifying the new app".into());
@@ -433,4 +517,49 @@ fn failed_command_returns_plain_sentence_while_keeping_raw_output_in_log() {
         log.contains("RAW_COMPILER_TAIL_TOKEN"),
         "raw output missing from log: {log}"
     );
+}
+
+#[cfg(test)]
+#[test]
+fn disk_space_failure_returns_one_sentence_with_free_needed_and_where() {
+    crate::install_test_guards();
+    let path = env::temp_dir().join(format!("stage-disk-{}.log", std::process::id()));
+    File::create(&path).unwrap();
+    let marker = format!(
+        "install: DISK_SPACE free_kb={} reusable_kb={} needed_kb={} path=/tmp/wings-upd/source",
+        2 * 1048576,
+        3 * 1048576,
+        6 * 1048576
+    );
+    let cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd.exe");
+        c.args(["/C", &format!("echo {marker} 1>&2 & exit /B 1")]);
+        c
+    } else {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", &format!("echo '{marker}' >&2; exit 1")]);
+        c
+    };
+    let cancel = AtomicBool::new(false);
+    let err = run(cmd, &path, &cancel, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    let _ = fs::remove_file(&path);
+    assert!(err.contains("2 "), "missing free amount: {err}");
+    assert!(err.contains("3 "), "missing effective needed amount: {err}");
+    assert!(err.contains("/tmp/wings-upd"), "missing path: {err}");
+    assert!(err.contains("not changed"), "missing unchanged note: {err}");
+    let sentences = err.matches(". ").count() + usize::from(err.ends_with('.'));
+    assert_eq!(sentences, 1, "must be one sentence: {err}");
+
+    let fractional = disk_space_message(&format!(
+        "install: DISK_SPACE free_kb={} reusable_kb=0 needed_kb={} path=C:\\upd\\source\r",
+        5 * 1_048_576 + 1_040_000,
+        6 * 1_048_576
+    ))
+    .unwrap();
+    assert!(fractional.contains("5.9 "), "{fractional}");
+    assert!(fractional.contains("6 "), "{fractional}");
+    assert!(fractional.contains("C:\\upd"), "{fractional}");
+    assert!(!fractional.contains("cached for reuse"), "{fractional}");
 }
