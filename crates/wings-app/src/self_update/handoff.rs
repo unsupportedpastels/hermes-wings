@@ -159,6 +159,24 @@ pub fn recover_at_start() -> io::Result<bool> {
     Ok(true)
 }
 
+pub(super) fn recover_and_launch(
+    root: &Path,
+    gate: File,
+    launch: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    if !root.join("transaction.json").try_exists()? {
+        return Ok(());
+    }
+    let (layout, v) = Layout::from_record(root)?;
+    exclusive(&gate, WAIT)?;
+    let reopen = layout.recover(&v)?;
+    drop(gate);
+    if reopen {
+        launch(&layout.app)?;
+    }
+    Ok(())
+}
+
 pub fn helper(recover: bool) -> io::Result<()> {
     ordinary_user()?;
     let root = root()?;
@@ -170,14 +188,7 @@ pub fn helper(recover: bool) -> io::Result<()> {
     exclusive(&lock, WAIT)?;
     let gate = lockfile(&root, "running")?;
     if recover {
-        if !root.join("transaction.json").try_exists()? {
-            return Ok(());
-        }
-        let (layout, v) = Layout::from_record(&root)?;
-        exclusive(&gate, WAIT)?;
-        layout.recover(&v)?;
-        drop(gate);
-        return start(&layout.app);
+        return recover_and_launch(&root, gate, start);
     }
     let v = read_ready(&root)?;
     let app = PathBuf::from(v["app"].as_str().ok_or_else(|| Error::other(MOVED))?);

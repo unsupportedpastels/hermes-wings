@@ -199,16 +199,18 @@ impl Layout {
         // Older receipts lack a directory ID. Never overwrite an unknown tree.
         Ok(v["seal"] == json!(bundle_digest(&self.app)?))
     }
-    pub(super) fn recover(&self, v: &Value) -> io::Result<()> {
+    pub(super) fn recover(&self, v: &Value) -> io::Result<bool> {
         let restore = self.needs_restore(v)?;
         if restore {
             self.restore(v["old"].as_str().ok_or_else(|| Error::other(MOVED))?)?;
         }
-        if restore || (v["phase"] == "prepared" && v["old"] == json!(bundle_digest(&self.app)?)) {
+        let reopen =
+            restore || (v["phase"] == "prepared" && v["old"] == json!(bundle_digest(&self.app)?));
+        if reopen {
             self.report("The update was interrupted. Restored your previous Hermes Wings.");
         }
         // A transient cleanup failure must not prevent reopening the app.
         let _ = self.finish();
-        Ok(())
+        Ok(reopen)
     }
 }

@@ -91,3 +91,70 @@ fn interrupted_check_cannot_replace_a_later_manual_install() {
         });
     }
 }
+
+#[test]
+fn stale_recovery_stays_silent_without_launching_wings() {
+    for (case, expect_launch, expect_item, expect_error) in [
+        ("missing", false, "old", false),
+        ("committed", false, "new", false),
+        ("manual", false, "manual", false),
+        ("prepared", true, "old", true),
+        ("checking", true, "old", true),
+    ] {
+        transaction(&format!("silent-{case}"), |layout, seal| {
+            let old = bundle_digest(&layout.app).unwrap();
+            let id = wings_platform::file_identity(&layout.staged()).unwrap();
+            let write_receipt = |phase: &str| {
+                let v = json!({
+                    "app": layout.app,
+                    "backup": layout.previous(),
+                    "stage": layout.staged(),
+                    "old": old,
+                    "seal": seal,
+                    "phase": phase,
+                    "candidate": [id.volume, id.index],
+                });
+                fs::write(layout.root.join("transaction.json"), v.to_string()).unwrap();
+            };
+            match case {
+                "missing" => {}
+                "committed" | "checking" => {
+                    fs::remove_dir_all(layout.previous()).unwrap();
+                    fs::rename(&layout.app, layout.previous()).unwrap();
+                    fs::rename(layout.staged(), &layout.app).unwrap();
+                    write_receipt(case);
+                }
+                "manual" => {
+                    fs::remove_dir_all(layout.previous()).unwrap();
+                    fs::rename(&layout.app, layout.previous()).unwrap();
+                    let manual = layout.root.join("manual");
+                    fs::create_dir(&manual).unwrap();
+                    fs::write(manual.join("item"), "manual").unwrap();
+                    fs::rename(manual, &layout.app).unwrap();
+                    write_receipt("checking");
+                }
+                "prepared" => write_receipt("prepared"),
+                _ => unreachable!(),
+            }
+            let gate = lockfile(&layout.root, "running").unwrap();
+            let mut launched = false;
+            handoff::recover_and_launch(&layout.root, gate, |_| {
+                launched = true;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(launched, expect_launch, "{case}");
+            assert_eq!(
+                fs::read_to_string(layout.app.join("item")).unwrap(),
+                expect_item,
+                "{case}"
+            );
+            assert_eq!(
+                layout.root.join("error.txt").exists(),
+                expect_error,
+                "{case}"
+            );
+            assert!(!layout.pending(), "{case}");
+        });
+    }
+}
