@@ -11,6 +11,7 @@ Newest first. Add a new numbered section when publishing changes under `crates/`
 - Chat names stay readable in narrow split panes.
 - When you reopen the app with several agents, the chat that was in front comes back.
 - While an update is being built, Wings shows a small spinner, the current step, and how many minutes it has been running, and shows Updating in the status bar while the update window is closed.
+- Settings pages load faster, above all when you come back to one, and provider lists say when they are still loading.
 
 ## Update 7 — 2026-12-30
 
