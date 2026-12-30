@@ -159,6 +159,12 @@ fn apply_grid_4_to_2_preserves_non_front_work_and_pauses_slow_opening(cx: &mut T
             false,
             json!({"question": "Where?"}),
         );
+        t.chat.ask(
+            json!("appr-d"),
+            Some(exec_gen),
+            true,
+            json!({"kind": "network", "host": "a.example", "choices": ["once", "deny"]}),
+        );
         t.queue.entries.push(QueuedPrompt {
             id: "q1".into(),
             text: "waiting".into(),
@@ -205,20 +211,6 @@ fn apply_grid_4_to_2_preserves_non_front_work_and_pauses_slow_opening(cx: &mut T
                     "type": "message.delta",
                     "session_id": "rt:d",
                     "payload": {"text": "stream-in-d", "execution_generation": d_gen}
-                }),
-            },
-            Event::Notification {
-                method: "event".into(),
-                params: json!({
-                    "type": "approval.request",
-                    "session_id": "rt:d",
-                    "payload": {
-                        "prompt_id": "appr-d",
-                        "kind": "approval",
-                        "command": "check",
-                        "choices": ["once", "deny"],
-                        "execution_generation": d_gen
-                    }
                 }),
             },
         ],
@@ -408,13 +400,12 @@ fn apply_grid_4_to_2_preserves_non_front_work_and_pauses_slow_opening(cx: &mut T
             Some("q1")
         );
         assert_eq!(ws.composer_input.read(cx).text(), "waiting longer");
-        if had_deny {
-            assert_eq!(
-                ws.approval.input.as_ref().unwrap().0.read(cx).text(),
-                "not now",
-                "d approval deny reason lost"
-            );
-        }
+        assert!(had_deny, "network approval must open deny reason input");
+        assert_eq!(
+            ws.approval.input.as_ref().unwrap().0.read(cx).text(),
+            "not now",
+            "d approval deny reason lost"
+        );
     });
     v.read_global::<Pcg, _>(|g, _| {
         let td = &g.0.tabs[g.0.index_of(vd).unwrap()];
@@ -446,10 +437,8 @@ fn apply_grid_4_to_2_preserves_non_front_work_and_pauses_slow_opening(cx: &mut T
     assert_eq!(pane(&rig, "d", &v).entity_id(), d_id_4);
 
     // Reset (4 -> 1) keeps d's unfinished work when d is selected in flat mode.
-    win.update(&mut v, |ws, w, cx| {
-        crate::layout_editor::reset_layout(ws, w, cx);
-    })
-    .unwrap();
+    win.update(&mut v, crate::layout_editor::reset_layout)
+        .unwrap();
     draw(&mut v);
     assert!(win.read_with(&v, |ws, _| ws.live.splits.is_none()).unwrap());
     act(&mut v, win, Act::SelectTab("d".into()));
@@ -470,6 +459,11 @@ fn apply_grid_4_to_2_preserves_non_front_work_and_pauses_slow_opening(cx: &mut T
             Some("part way"),
         );
         assert_eq!(ws.composer_input.read(cx).text(), "waiting longer");
+        assert_eq!(
+            ws.approval.input.as_ref().unwrap().0.read(cx).text(),
+            "not now",
+            "d approval deny reason lost on Reset"
+        );
     })
     .unwrap();
     let _ = px(0.0);
@@ -531,8 +525,7 @@ fn floating_card_and_zone_editor_typing_in_split_pane(cx: &mut TestAppContext) {
         });
         w.focus(&chat_a.read(cx).composer_input.focus_handle(cx), cx);
     });
-    win.update(&mut v, |ws, w, cx| crate::layout_editor::open(ws, w, cx))
-        .unwrap();
+    win.update(&mut v, crate::layout_editor::open).unwrap();
     draw(&mut v);
     // Floating card alone stays modeless: typing lands in split pane a.
     v.simulate_input(" +");
@@ -543,10 +536,8 @@ fn floating_card_and_zone_editor_typing_in_split_pane(cx: &mut TestAppContext) {
     );
     // Zone editor blocks same-frame and next-frame typing and Enter (no prompt.submit).
     while rig.wire.try_recv().is_ok() {}
-    win.update(&mut v, |ws, w, cx| {
-        crate::layout_editor::open_zone_editor(ws, w, cx)
-    })
-    .unwrap();
+    win.update(&mut v, crate::layout_editor::open_zone_editor)
+        .unwrap();
     v.simulate_input("oops");
     v.simulate_keystrokes("enter");
     v.run_until_parked();

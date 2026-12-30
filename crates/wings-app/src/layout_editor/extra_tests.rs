@@ -49,8 +49,7 @@ fn floating_card_allows_chat_typing_and_zone_editor_blocks_it(cx: &mut TestAppCo
     );
 
     // Open Zone editor: focus must leave composer immediately and keys/Enter must not leak.
-    win.update(&mut v, |ws, w, cx| open_zone_editor(ws, w, cx))
-        .unwrap();
+    win.update(&mut v, open_zone_editor).unwrap();
     // Same-frame check before refresh!
     v.simulate_input("xyz");
     v.simulate_keystrokes("enter");
