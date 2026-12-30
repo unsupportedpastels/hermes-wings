@@ -716,3 +716,6 @@ fn prefetch_ignores_non_settings_routes_and_scopes_agent_profile() {
         "got={got:?}"
     );
 }
+
+#[path = "upstream_settings_cache_race_tests.rs"]
+mod race_tests;

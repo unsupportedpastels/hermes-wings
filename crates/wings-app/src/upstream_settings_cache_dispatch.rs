@@ -13,10 +13,20 @@ use super::rules::{
     prefetch_targets, strip_param,
 };
 use super::{
-    CacheKey, FlightKey, FlightResult, InFlightSlot, MAX_ENTRY_BYTES, RecordMeta, SpawnedFlight,
-    forward_once, run_flight, spawn_flight,
+    CacheKey, FlightKey, FlightResult, InFlightSlot, MAX_ENTRY_BYTES, RecordMeta, SettingsCache,
+    SpawnedFlight, forward_once, run_flight, spawn_flight,
 };
 use crate::upstream::{GatewayPortalUpstream, lock_or};
+
+struct AfterWrite<'a>(&'a SettingsCache, bool);
+
+impl Drop for AfterWrite<'_> {
+    fn drop(&mut self) {
+        if self.1 {
+            self.0.forget_for_write();
+        }
+    }
+}
 
 impl GatewayPortalUpstream {
     pub(in crate::upstream) fn send_api_request(
@@ -27,9 +37,11 @@ impl GatewayPortalUpstream {
         request: ProxyRequest,
     ) -> FlightResult {
         if request.method != "GET" && request.method != "HEAD" {
-            if own && !is_read_only_write(&request.method, trimmed_path) {
+            let invalidate = own && !is_read_only_write(&request.method, trimmed_path);
+            if invalidate {
                 self.settings_cache.forget_for_write();
             }
+            let _after = AfterWrite(&self.settings_cache, invalidate);
             return forward_once(client, request);
         }
         let (kept, def_slot) = if own {
@@ -53,7 +65,7 @@ impl GatewayPortalUpstream {
         let is_model_refresh = trimmed_path == "/api/model/options"
             && is_truthy_param(&sorted_query, "refresh")
             && !is_truthy_param(&sorted_query, "picker_usage");
-        let is_sf = !no_cache && is_singleflight_eligible(trimmed_path, &sorted_query);
+        let is_sf = own && !no_cache && is_singleflight_eligible(trimmed_path, &sorted_query);
         let digest = connection_identity_digest(client.connection());
 
         enum Plan {
