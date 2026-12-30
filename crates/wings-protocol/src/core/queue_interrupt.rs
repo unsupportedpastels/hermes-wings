@@ -1,6 +1,7 @@
 //! Busy attachment submit routing in `interrupt` mode matching Hermes Desktop
 //! `busy-submit-state.ts:26-28`, `use-composer-submit.ts:589-595`, and `submit.ts:507-516`.
 use super::*;
+use std::sync::Arc;
 
 #[cfg(test)]
 #[path = "queue_interrupt_tests.rs"]
@@ -41,11 +42,32 @@ impl Tab {
 
 impl Client {
     /// Pauses every opening queue on `slot` when the user moves to another agent or machine.
+    /// A chat that is still on screen next to the new one was not left.
     pub(in crate::core) fn pause_opening_slot(&mut self, slot: u64) {
+        if slot == self.slot {
+            return;
+        }
         for tab in &mut self.tabs {
-            if tab.slot == slot && tab.waiting_for_attach() {
+            if tab.slot == slot && tab.waiting_for_attach() && tab.on_screen.strong_count() == 0 {
                 tab.queue.parked = true;
             }
+        }
+    }
+
+    /// The chat `view` has a pane of its own for as long as the answer is held.
+    pub fn show_pane(&mut self, view: u64) -> Option<Arc<()>> {
+        let tab = self.tabs.iter_mut().find(|t| t.view_id == view)?;
+        Some(tab.on_screen.upgrade().unwrap_or_else(|| {
+            let shown = Arc::new(());
+            tab.on_screen = Arc::downgrade(&shown);
+            shown
+        }))
+    }
+
+    /// The pane of `view` is gone; call it after giving back what `show_pane` gave.
+    pub fn pane_closed(&mut self, view: u64) {
+        if let Some(slot) = self.tabs.iter().find(|t| t.view_id == view).map(|t| t.slot) {
+            self.pause_opening_slot(slot);
         }
     }
 

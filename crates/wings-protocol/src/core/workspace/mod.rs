@@ -50,6 +50,7 @@ pub struct Decision {
 #[derive(Default)]
 pub struct Tab {
     pub(in crate::core) pane_revision: u64,
+    pub(in crate::core) on_screen: std::sync::Weak<()>,
     pub(in crate::core) slot: u64,
     pub profile: String,
     // A picker may name the physical tip, while resume returns its canonical owner.
@@ -409,9 +410,7 @@ impl Client {
                 if let Some(prev) = self.tabs.get_mut(self.selected) {
                     prev.clear_held_enter();
                     let left = prev.slot;
-                    if left != self.slot {
-                        self.pause_opening_slot(left);
-                    }
+                    self.pause_opening_slot(left);
                 }
                 self.tabs[index].chat.compaction.retire();
             }

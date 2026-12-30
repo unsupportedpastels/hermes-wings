@@ -128,6 +128,8 @@ struct Slot {
     owner: Owner,
     drawn: Option<PaneRevision>,
     panel: std::cell::Cell<u64>,
+    /// Tells the client that this chat is on screen, front or not.
+    _shown: Option<std::sync::Arc<()>>,
     _toasts: gpui::Subscription,
 }
 impl Drop for Slot {
@@ -370,7 +372,9 @@ impl Slot {
     }
 
     fn new(root: &Ws, owner: Owner, cx: &mut Context<Ws>) -> Self {
+        let chat_view = owner.view;
         let chat = cx.new(|cx| Ws::new_pane(root, owner.clone(), cx));
+        let _shown = cx.global_mut::<Pcg>().0.show_pane(chat_view);
         let mut overlays = 0;
         let _toasts = cx.observe(&chat, move |root, chat, cx| {
             let open = crate::focus_return::open_workspace_mask(chat.read(cx));
@@ -399,6 +403,7 @@ impl Slot {
             owner,
             drawn: None,
             panel: Default::default(),
+            _shown,
             _toasts,
         }
     }
@@ -479,6 +484,7 @@ impl Host {
             .filter_map(|s| s.parse::<u64>().ok())
             .collect();
         let generation = root.live.connection_generation;
+        let before: Vec<_> = self.slots.keys().copied().collect();
         self.slots.retain(|v, s| {
             if ids.contains(v) && (s.owner.current(generation, cx) || s.rebind(root, cx)) {
                 return true;
@@ -490,6 +496,9 @@ impl Host {
             }
             false
         });
+        for view in before.iter().filter(|v| !ids.contains(v)) {
+            cx.global_mut::<Pcg>().0.pane_closed(*view);
+        }
         self.reading
             .retain(|v, _| root.live.tab_view_ids.values().any(|open| open == v));
         for view in ids {

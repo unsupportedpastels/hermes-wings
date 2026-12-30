@@ -100,3 +100,71 @@ fn two_slow_chats_wait_say_so_and_send_apart(cx: &mut TestAppContext) {
     assert_eq!(sent, [("rt:a".to_owned(), "words for a".to_owned())]);
     assert_eq!(notice(&rig, "a", cx), None);
 }
+
+fn parked(cx: &TestAppContext, name: &str) -> bool {
+    cx.read_global::<Pcg, _>(|g, _| {
+        let tab = g.0.tabs.iter().find(|t| t.chat.stored == name).unwrap();
+        assert_eq!(tab.queue.entries.len(), 1, "{name}");
+        tab.queue.parked
+    })
+}
+
+/// Two agents side by side; the chat of the first one still opens and has a
+/// message waiting. The front is that chat.
+fn waiting_pair(cx: &mut TestAppContext, name: &str) -> (Rig, Held) {
+    let mut window = saved(&["a", "b"], 0, &[]);
+    window.tabs[1].agent = "ops".into();
+    let mut rig = launch(cx, name, vec![divided(window, Edge::Right)], true);
+    sync(cx, rig.main);
+    let (held, _) = traffic(&mut rig);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    act(&mut v, rig.main, Act::SelectTab("a".into()));
+    let chat = pane(&rig, "a", &v);
+    v.update(|w, cx| w.focus(&chat.read(cx).composer_input.focus_handle(cx), cx));
+    v.simulate_input("words for a");
+    v.simulate_keystrokes("enter");
+    v.run_until_parked();
+    assert!(!parked(cx, "a"));
+    (rig, held)
+}
+
+/// Going to another agent pauses what waits in the chat that was left. A pane
+/// that is still on screen was not left.
+#[gpui::test]
+fn a_click_into_another_agents_pane_leaves_the_waiting_one_alone(cx: &mut TestAppContext) {
+    let (mut rig, mut held) = waiting_pair(cx, "slow-agents");
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    act(&mut v, rig.main, Act::SelectTab("b".into()));
+    sync(cx, rig.main);
+    assert!(!parked(cx, "a"), "its pane is still there");
+    let (more, _) = traffic(&mut rig);
+    held.extend(more);
+    answer(&rig, cx, "a", &mut held);
+    let (_, sent) = traffic(&mut rig);
+    assert_eq!(sent, [("rt:a".to_owned(), "words for a".to_owned())]);
+}
+
+#[gpui::test]
+fn a_waiting_chat_that_leaves_the_screen_is_paused(cx: &mut TestAppContext) {
+    let (mut rig, mut held) = waiting_pair(cx, "slow-left");
+    // Its pane now shows a chat of the other agent.
+    cx.update_global::<Pcg, _>(|g, _| assert!(g.0.open_agent_session("ops", "other")));
+    sync(cx, rig.main);
+    let shown = cx.read_global::<Pcg, _>(|g, _| {
+        let tab = g.0.tabs.iter().find(|t| t.chat.stored == "a").unwrap();
+        tab.view_id
+    });
+    let gone = rig.main.read_with(cx, |ws, _| {
+        let layout = ws.live.splits.as_ref().unwrap();
+        !layout
+            .tree
+            .on_screen()
+            .contains(&shown.to_string().as_str())
+    });
+    assert!(gone.unwrap(), "the test needs the pane to be taken over");
+    assert!(parked(cx, "a"));
+    let (more, _) = traffic(&mut rig);
+    held.extend(more);
+    answer(&rig, cx, "a", &mut held);
+    assert_eq!(traffic(&mut rig).1, []);
+}
