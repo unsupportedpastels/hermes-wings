@@ -681,6 +681,19 @@ fn each_pane_names_its_own_agent(cx: &mut TestAppContext) {
             "{front}"
         );
     }
+    // A pane that opens now takes some of its look from the window.
+    cx.update(|cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            assert!(g.0.open_agent_session_in_place("default", "new"));
+            assert!(g.0.open_agent_session_in_place("ops", "other"));
+        })
+    });
+    sync(cx, rig.main);
+    v.run_until_parked();
+    pane(&rig, "other", &v).read_with(&v, |ws, _| {
+        let given = ws.suggestion_sync.0.borrow();
+        assert_eq!(given.as_ref().unwrap().placeholder, "Ask ops anything");
+    });
 }
 
 /// The window's editor has the keys at a start, before its panes are back.
