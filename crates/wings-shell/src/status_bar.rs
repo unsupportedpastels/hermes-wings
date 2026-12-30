@@ -6,8 +6,7 @@ use wings_ui::scale::{design, px};
 
 use gpui::{
     AnyElement, App, BoxShadow, Deferred, Div, Hsla, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    div, point,
+    ParentElement, RenderOnce, Stateful, StatefulInteractiveElement, Styled, Window, div, point,
 };
 use wings_i18n::generated::strings;
 use wings_icons::generated::Icon;
@@ -30,6 +29,7 @@ use crate::status_chip::{opens_menu, reachable, slot_name, slot_tip, tabular_num
 use crate::status_fit::{self, FitPlan, spreads_inner};
 use crate::status_move::MovableChip;
 use crate::status_order::{self, StatusLift};
+use crate::status_version::{ClientVersionChip, build_client_version_chip, build_version_chip};
 pub use status_bar_items::{
     PLAN_USAGE_DANGER_BP, PLAN_USAGE_WARN_BP, PlanUsageMeta, PlanUsageTone,
     plan_usage_bp_from_label, plan_usage_fg, plan_usage_tone, plan_usage_tooltip,
@@ -130,7 +130,7 @@ pub fn format_cache_status(model: &StatusBarModel) -> Option<String> {
     }
 }
 
-fn format_version(role: &str, version: &str) -> String {
+pub(crate) fn format_version(role: &str, version: &str) -> String {
     let trimmed = short_version(version);
     format!("{role} v{trimmed}")
 }
@@ -252,7 +252,7 @@ pub fn workspace_cwd_label(raw: &str) -> String {
         .unwrap_or(path)
 }
 
-fn version_chip_action() -> ShellAction {
+pub(crate) fn version_chip_action() -> ShellAction {
     ShellAction::SelectNav(NavDestination::Updates)
 }
 
@@ -279,7 +279,7 @@ fn build_cwd_chip(
     opens_menu(chip, ChipMenuKind::Workspace, on_action)
 }
 
-fn apply_min_w(chip: Stateful<Div>, min_w: Option<f32>, spread: bool) -> Stateful<Div> {
+pub(crate) fn apply_min_w(chip: Stateful<Div>, min_w: Option<f32>, spread: bool) -> Stateful<Div> {
     match min_w {
         Some(w) if spread => chip.min_w(px(w)).justify_between(),
         Some(w) => chip.min_w(px(w)),
@@ -328,40 +328,6 @@ fn build_approval_mode_chip(
         theme,
     );
     opens_menu(chip, ChipMenuKind::Approval, on_action)
-}
-
-fn build_version_chip(
-    (role, version): (&'static str, &str),
-    (has_update, hint): (bool, Option<&str>),
-    min_w: Option<f32>,
-    fg: Hsla,
-    theme: &Theme,
-    on_action: &ShellActionHandler,
-) -> Stateful<Div> {
-    let handler = on_action.clone();
-    let selector = format!("portal-status-bar-{role}-version");
-    let chip = status_chip(theme, fg)
-        .id(SharedString::from(selector.clone()))
-        .debug_selector(move || selector.clone())
-        .cursor_pointer()
-        .on_click(move |_, window, cx| {
-            let action = if role == "client" {
-                ShellAction::OpenSettingsRoute("/settings?tab=about&page=wings-update")
-            } else {
-                version_chip_action()
-            };
-            handler(action, window, cx);
-        })
-        .child(icon(Icon::Hash, 12.0, fg))
-        .child(format_version_with_hint(role, version, has_update, hint));
-    let name = if role == "client" {
-        "Hermes Wings"
-    } else {
-        strings::SHELL_STATUSBAR_BACKEND
-    };
-    let tip = format!("{name} v{}", short_version(version));
-    let chip = apply_min_w(chip, min_w, false);
-    reachable(chip, name, Some(tip), theme)
 }
 
 /// Names the bar's toggle, with the shortcut that does the same.
@@ -576,11 +542,29 @@ fn build_status_bar_surface_with_fit(
 
     let client_update = model.client_update_available || model.update_available;
     let backend_update = model.backend_update_available || model.update_available;
-    let ver = |role, raw: Option<&str>, has_update: bool, hint: Option<&str>, mw: Option<f32>| {
-        let fg = version_chip_fg(has_update, theme);
-        non_empty_version(raw)
-            .map(|v| build_version_chip((role, v), (has_update, hint), mw, fg, theme, on_action))
-    };
+    let client_chip = build_client_version_chip(
+        ClientVersionChip {
+            version: model.client_version.as_deref(),
+            has_update: client_update,
+            hint: model.client_update_hint.as_deref(),
+            state: model.client_update_state,
+            fitted_label: fit.and_then(|plan| plan.client_update_label),
+            min_w: fit.and_then(FitPlan::client_version_width),
+        },
+        theme,
+        on_action,
+    );
+    let backend_chip = non_empty_version(model.backend_version.as_deref()).map(|v| {
+        let fg = version_chip_fg(backend_update, theme);
+        build_version_chip(
+            ("backend", v),
+            (backend_update, model.backend_update_hint.as_deref()),
+            fit.and_then(FitPlan::backend_version_width),
+            fg,
+            theme,
+            on_action,
+        )
+    });
     let rest_opacity = status_bar_rest_opacity(theme);
     div()
         .id("portal-status-bar-surface")
@@ -597,20 +581,8 @@ fn build_status_bar_surface_with_fit(
         .opacity(rest_opacity)
         .hover(|s| s.opacity(1.0))
         .child(items)
-        .children(ver(
-            "client",
-            model.client_version.as_deref(),
-            client_update,
-            model.client_update_hint.as_deref(),
-            fit.and_then(FitPlan::client_version_width),
-        ))
-        .children(ver(
-            "backend",
-            model.backend_version.as_deref(),
-            backend_update,
-            model.backend_update_hint.as_deref(),
-            fit.and_then(FitPlan::backend_version_width),
-        ))
+        .children(client_chip)
+        .children(backend_chip)
         .child(toggle_btn)
 }
 
@@ -624,6 +596,8 @@ struct StatusBarSurface {
     on_action: ShellActionHandler,
     inset_x: f32,
     scope: u64,
+    anim_paused: bool,
+    anim_fps: f32,
 }
 
 impl RenderOnce for StatusBarSurface {
@@ -643,14 +617,17 @@ impl RenderOnce for StatusBarSurface {
             )
         });
         wings_ui::work::count(|w| w.status_bar_builds += 1);
-        build_status_bar_surface_with_fit(
-            &self.model,
-            |id| self.hidden_ids.contains(id) || fit.overflow_hidden.contains(id),
-            (&self.shown, self.lifted.as_deref()),
-            Some(&fit),
-            &self.theme,
-            &self.on_action,
-        )
+        let paused = self.anim_paused || !window.is_visible() || cx.reduce_motion();
+        wings_ui::anim::with_scope(paused, self.anim_fps, || {
+            build_status_bar_surface_with_fit(
+                &self.model,
+                |id| self.hidden_ids.contains(id) || fit.overflow_hidden.contains(id),
+                (&self.shown, self.lifted.as_deref()),
+                Some(&fit),
+                &self.theme,
+                &self.on_action,
+            )
+        })
     }
 }
 
@@ -681,6 +658,8 @@ fn render_status_bar_band(
             on_action: on_action.clone(),
             inset_x,
             scope,
+            anim_paused: wings_ui::anim::is_paused(),
+            anim_fps: wings_ui::anim::indicator_fps(),
         })
 }
 

@@ -14,15 +14,16 @@ use wings_ui::direction::TextDirection;
 use wings_ui::scale::{cache_key, design, px};
 use wings_ui::{Theme, faces};
 
-use crate::model::StatusBarModel;
+use crate::model::{ClientUpdateState, StatusBarModel};
 use crate::plugin_contrib::plugin_status_specs;
 use crate::status_bar::status_bar_items::{
     STATUSBAR_WAITING, StatusItemSlot, context_usage_bar_label, context_usage_chip_label,
     format_cache_hit_rate, format_tokens_per_second, non_empty_trimmed, non_empty_version,
     prompt_cache_chip_label, prompt_cache_glyph, timer_detail, workspace_chip_label,
 };
-use crate::status_bar::{STATUS_CHIP_HEIGHT, format_version_with_hint};
+use crate::status_bar::{STATUS_CHIP_HEIGHT, format_version, format_version_with_hint};
 use crate::status_chip::tabular_nums;
+use crate::status_version::client_update_candidates;
 
 /// Slack (in design px) required before a shed chip returns on a wider bar.
 pub(crate) const OVERFLOW_HYSTERESIS_PX: f32 = 24.0;
@@ -45,6 +46,7 @@ const BACKEND_VERSION_KEY: &str = "__version-backend";
 pub(crate) struct FitPlan {
     pub(crate) min_widths: HashMap<String, f32>,
     pub(crate) overflow_hidden: BTreeSet<String>,
+    pub(crate) client_update_label: Option<Option<&'static str>>,
 }
 
 impl FitPlan {
@@ -600,6 +602,7 @@ impl FitMemory {
         let plugins = plugin_status_specs(model);
         let mut min_widths = HashMap::with_capacity(shown.len() + 2);
         let mut strip = Vec::with_capacity(shown.len());
+        let mut strip_full = Vec::with_capacity(shown.len());
 
         for id in shown {
             let Some(spec) = chip_spec(id, model, &plugins) else {
@@ -614,6 +617,7 @@ impl FitMemory {
             } else {
                 w
             };
+            strip_full.push(w);
             strip.push(StripItem {
                 id: id.clone(),
                 min_width,
@@ -622,20 +626,7 @@ impl FitMemory {
         }
 
         let gap = spacing::PORTAL_STATUS_BAR_GAP;
-        let mut trailing = STATUS_CHIP_HEIGHT + gap;
-        let client_update = model.client_update_available || model.update_available;
-        if let Some((cw, apply_floor)) = self.version_width(
-            (CLIENT_VERSION_KEY, "client"),
-            model.client_version.as_deref(),
-            (client_update, model.client_update_hint.as_deref()),
-            busy,
-            window,
-        ) {
-            if apply_floor {
-                min_widths.insert(CLIENT_VERSION_KEY.to_owned(), cw);
-            }
-            trailing += cw + gap;
-        }
+        let mut other_trailing = STATUS_CHIP_HEIGHT + gap;
         let backend_update = model.backend_update_available || model.update_available;
         if let Some((bw, apply_floor)) = self.version_width(
             (BACKEND_VERSION_KEY, "backend"),
@@ -647,8 +638,36 @@ impl FitMemory {
             if apply_floor {
                 min_widths.insert(BACKEND_VERSION_KEY.to_owned(), bw);
             }
-            trailing += bw + gap;
+            other_trailing += bw + gap;
         }
+        let client_update = model.client_update_available || model.update_available;
+        let (trailing, client_update_label) =
+            if model.client_update_state == ClientUpdateState::Idle {
+                let mut trailing = other_trailing;
+                if let Some((cw, apply_floor)) = self.version_width(
+                    (CLIENT_VERSION_KEY, "client"),
+                    model.client_version.as_deref(),
+                    (client_update, model.client_update_hint.as_deref()),
+                    busy,
+                    window,
+                ) {
+                    if apply_floor {
+                        min_widths.insert(CLIENT_VERSION_KEY.to_owned(), cw);
+                    }
+                    trailing += cw + gap;
+                }
+                (trailing, None)
+            } else {
+                self.high_water.remove(CLIENT_VERSION_KEY);
+                let (label, cw) = self.fit_client_update_chip(
+                    model,
+                    &strip,
+                    &strip_full,
+                    (other_trailing, surface_w, gap),
+                    window,
+                );
+                (other_trailing + cw + gap, Some(label))
+            };
 
         let items_avail =
             (surface_w.is_finite() && surface_w > 0.0).then_some(surface_w - trailing);
@@ -663,7 +682,85 @@ impl FitMemory {
         FitPlan {
             min_widths,
             overflow_hidden,
+            client_update_label,
         }
+    }
+
+    fn fit_client_update_chip(
+        &mut self,
+        model: &StatusBarModel,
+        strip: &[StripItem],
+        strip_full: &[f32],
+        (other_trailing, surface_w, gap): (f32, f32, f32),
+        window: &Window,
+    ) -> (Option<&'static str>, f32) {
+        let icon_only_w = (CHIP_PAD_X + ICON_12 + WIDTH_EPSILON).ceil();
+        let candidates = client_update_candidates(model.client_update_state);
+        let measured: Vec<(Option<&'static str>, f32)> = candidates
+            .iter()
+            .map(|&cand| {
+                let w = match cand {
+                    Some(text) => self.segments_width(
+                        CHIP_PAD_X + ICON_12 + CHIP_GAP,
+                        &[text.to_owned()],
+                        window,
+                    ),
+                    None => icon_only_w,
+                };
+                (cand, w)
+            })
+            .collect();
+        if !surface_w.is_finite() || surface_w <= 0.0 {
+            return measured.first().copied().unwrap_or((None, icon_only_w));
+        }
+        let base_cw = non_empty_version(model.client_version.as_deref()).map_or(0.0, |v| {
+            self.segments_width(
+                CHIP_PAD_X + ICON_12 + CHIP_GAP,
+                &[format_version("client", v)],
+                window,
+            )
+        });
+        let base_trailing = other_trailing + if base_cw > 0.0 { base_cw + gap } else { 0.0 };
+        let base_avail = surface_w - base_trailing;
+        let base_hidden = select_overflow_hidden(
+            strip,
+            Some(base_avail),
+            gap,
+            OVERFLOW_HYSTERESIS_PX,
+            &self.overflow_hidden,
+        );
+        let mut base_full_w = 0.0;
+        let mut kept = 0usize;
+        for (item, &full_w) in strip.iter().zip(strip_full) {
+            if !base_hidden.contains(&item.id) {
+                base_full_w += full_w;
+                kept += 1;
+            }
+        }
+        if kept > 1 {
+            base_full_w += gap * (kept - 1) as f32;
+        }
+        for &(cand, w) in &measured {
+            if base_cw > 0.0 && w <= base_cw {
+                return (cand, w);
+            }
+            let cand_trailing = other_trailing + w + gap;
+            let cand_avail = surface_w - cand_trailing;
+            let cand_hidden = select_overflow_hidden(
+                strip,
+                Some(cand_avail),
+                gap,
+                OVERFLOW_HYSTERESIS_PX,
+                &self.overflow_hidden,
+            );
+            if cand_hidden.is_subset(&base_hidden)
+                && cand_avail >= base_full_w
+                && (base_trailing > surface_w || cand_trailing <= surface_w)
+            {
+                return (cand, w);
+            }
+        }
+        measured.last().copied().unwrap_or((None, icon_only_w))
     }
 }
 

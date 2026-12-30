@@ -21,6 +21,7 @@ pub use wings_ui::focus::ToastTone;
 use crate::plugin_contrib::{PluginNavItem, PluginStatusItem, PluginTitlebarTool};
 use crate::rail_order::NavPrefs;
 pub use crate::rail_size::{RailAction, RailSize, clamp_rail_width};
+pub use crate::status_version::ClientUpdateState;
 pub use crate::tab_list::{TabList, TabListKey};
 pub use crate::tab_types::{TabChat, TabDrop, TabSubmenu};
 
@@ -248,6 +249,7 @@ pub struct StatusBarModel {
     pub backend_update_available: bool,
     /// Optional suffix appended to the client version chip (e.g. `"(+3)"` or `"(update)"`).
     pub client_update_hint: Option<String>,
+    pub client_update_state: ClientUpdateState,
     /// Optional suffix appended to the backend version chip (e.g. `"(+3)"` or `"(update)"`).
     pub backend_update_hint: Option<String>,
     pub plugin_status_items: Vec<PluginStatusItem>,

@@ -29,6 +29,7 @@ mod status_chip;
 mod status_fit;
 pub mod status_move;
 pub mod status_order;
+mod status_version;
 pub mod switch_indicator;
 pub mod tab_bar;
 pub mod tab_drag;
