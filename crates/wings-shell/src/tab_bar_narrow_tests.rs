@@ -1,8 +1,6 @@
 use super::*;
 use crate::model::{ShellActionHandler, ShellState, TabItem};
-use crate::tab_bar::{
-    COMPACT_GROUP_TOOLS_BELOW_PX, GroupChrome, TAB_BAR_HEIGHT, render_chat_group,
-};
+use crate::tab_bar::{COMPACT_GROUP_TOOLS_BELOW_PX, CloseGroup, GroupChrome, render_chat_group};
 use crate::window_controls::WINDOW_CONTROLS_HEIGHT;
 use gpui::{Context, Render, TestAppContext, VisualTestContext, size};
 use std::rc::Rc;
@@ -44,7 +42,7 @@ impl Render for SplitMounted {
         trail_tab.has_session = true;
         trail_state.tabs = vec![trail_tab];
 
-        let close: Rc<dyn Fn(&mut Window, &mut gpui::App)> = Rc::new(|_, _| {});
+        let close: CloseGroup = Rc::new(|_, _| {});
         let lead = render_chat_group(
             &lead_state,
             beside,
@@ -200,7 +198,6 @@ fn windows_trailing_split_tab_keeps_room_for_name_at_all_scales(cx: &mut TestApp
         assert!(v.debug_bounds("window-controls-band").is_none());
         let _ = win.update(&mut v, |_, w, _| w.remove_window());
     }
-    assert!(TAB_BAR_HEIGHT > 0.0);
 }
 
 #[gpui::test]
