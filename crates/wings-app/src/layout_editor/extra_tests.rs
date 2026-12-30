@@ -3,7 +3,13 @@ use super::grid::init_columns;
 use super::presets::{self, LayoutPreset, MAX_PRESETS};
 use super::tests::open_live;
 use super::*;
-use gpui::{Focusable, TestAppContext, VisualTestContext};
+use gpui::{
+    Focusable, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, TestAppContext,
+    VisualTestContext,
+};
+use serde_json::json;
+use wings_protocol::api::{Command, Connection};
+use wings_protocol::core::{Client, Phase, Tab};
 
 #[gpui::test]
 fn floating_card_allows_chat_typing_and_zone_editor_blocks_it(cx: &mut TestAppContext) {
@@ -505,5 +511,289 @@ fn unsaved_preset_and_failed_delete_survive_close_and_reopen(cx: &mut TestAppCon
         std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn send_key(v: &mut VisualTestContext, key: &'static str, is_held: bool) {
+    v.update(|w, cx| {
+        let os = cx.platform_info().os;
+        let keystroke = Keystroke::parse_with_os(key, os).unwrap();
+        w.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+        if !is_held {
+            w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        }
+    });
+    v.run_until_parked();
+}
+
+fn approval_responses(wire: &mut tokio::sync::mpsc::UnboundedReceiver<Command>) -> Vec<String> {
+    std::iter::from_fn(|| wire.try_recv().ok())
+        .filter_map(|cmd| match cmd {
+            Command::Rpc { method, .. }
+                if matches!(method.as_str(), "approval.respond" | "clarify.respond") =>
+            {
+                Some(method)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn draw_win(v: &mut VisualTestContext) {
+    v.refresh().unwrap();
+    v.run_until_parked();
+}
+
+fn ask_prompt(
+    win: gpui::WindowHandle<Ws>,
+    v: &mut VisualTestContext,
+    is_approval: bool,
+    payload: serde_json::Value,
+) {
+    win.update(v, |ws, w, cx| {
+        cx.update_global::<Pcg, _>(|g, _| {
+            g.0.phase = Phase::Online;
+            let tab = &mut g.0.tabs[0];
+            tab.draft.clear();
+            tab.chat.busy = true;
+            tab.chat.questions.clear();
+            tab.chat
+                .ask(json!("p0"), Some(tab.chat.generation), is_approval, payload);
+        });
+        ws.composer_input.update(cx, |i, cx| i.set_text("", cx));
+        ws.workspace.composer.text.clear();
+        ws.workspace.transcript.approval_ui.denying = None;
+        ws.workspace.transcript.approval_ui.sent = None;
+        ws.workspace.transcript.approval_ui.confirm = None;
+        ws.clarify_slot.cursor = None;
+        ws.clarify_slot.target = None;
+        ws.workspace.transcript.clarify_selections.clear();
+        ws.project_client_now(cx);
+        ws.sync_from_client(w, cx);
+        cx.notify();
+    })
+    .unwrap();
+    draw_win(v);
+    assert!(
+        win.read_with(v, |ws, _| {
+            ws.workspace.composer.text.is_empty()
+                && ws.workspace.transcript.messages.iter().any(|m| {
+                    if is_approval {
+                        m.approval.as_ref().is_some_and(|a| !a.waiting)
+                    } else {
+                        m.clarify.is_some()
+                    }
+                })
+        })
+        .unwrap(),
+        "prompt not rendered into transcript (is_approval={is_approval})"
+    );
+}
+
+#[gpui::test]
+fn layout_card_shields_approvals_clarify_and_yields_escape_to_higher_dialogs(
+    cx: &mut TestAppContext,
+) {
+    let (win, dir) = open_live(cx, "card-shields");
+    let (tx, mut wire) = tokio::sync::mpsc::unbounded_channel();
+    let mut client = Client::new(tx);
+    client.connect(Connection {
+        url: "http://127.0.0.1:9".into(),
+        profile: "default".into(),
+        ..Default::default()
+    });
+    client.phase = Phase::Online;
+    let mut tab = Tab::new(77);
+    (tab.chat.id, tab.chat.stored) = ("s1".into(), "s1".into());
+    tab.chat.push("user", "go".into());
+    (client.tabs, client.selected) = (vec![tab], 0);
+    let mut v = VisualTestContext::from_window(win.into(), cx);
+    win.update(&mut v, |ws, w, cx| {
+        cx.set_global(Pcg(client));
+        ws.live.last_projection_key = None;
+        ws.live.approval_decisions.clear();
+        ws.project_client_now(cx);
+        ws.sync_from_client(w, cx);
+        w.activate_window();
+    })
+    .unwrap();
+    draw_win(&mut v);
+    let preset_path = dir.join(presets::FILE_NAME);
+    let cmd_payload = || json!({"command": "ls", "choices": ["once", "session", "always", "deny"]});
+
+    // Baseline without the Layouts card: Enter on root focus approves the command.
+    ask_prompt(win, &mut v, true, cmd_payload());
+    let _ = approval_responses(&mut wire);
+    win.update(&mut v, |ws, w, cx| w.focus(&ws.focus, cx))
+        .unwrap();
+    draw_win(&mut v);
+    send_key(&mut v, "enter", false);
+    assert_eq!(approval_responses(&mut wire), vec!["approval.respond"]);
+
+    // With Layouts card open (floating over chat, still allowing composer typing):
+    // Enter / Cmd+Enter / Ctrl+Enter / Cmd+Escape on root focus, empty composer,
+    // after applying a preset, or inside the save-name field must never answer.
+    ask_prompt(win, &mut v, true, cmd_payload());
+    win.update(&mut v, |ws, w, cx| {
+        open(ws, w, cx);
+        set_path_for_test(ws, Some(preset_path.clone()), cx);
+        w.focus(&ws.focus, cx);
+    })
+    .unwrap();
+    draw_win(&mut v);
+    let _ = approval_responses(&mut wire);
+
+    for key in ["enter", "cmd-enter", "ctrl-enter", "cmd-escape"] {
+        send_key(&mut v, key, false);
+        assert!(approval_responses(&mut wire).is_empty(), "root {key}");
+    }
+    // Empty composer focused.
+    win.update(&mut v, |ws, w, cx| ws.focus_composer(w, cx))
+        .unwrap();
+    for key in ["enter", "cmd-enter", "ctrl-enter", "cmd-escape"] {
+        send_key(&mut v, key, false);
+        assert!(approval_responses(&mut wire).is_empty(), "composer {key}");
+    }
+    // After applying a preset (card button path).
+    let def = presets::builtin(false).remove(0);
+    win.update(&mut v, |ws, w, cx| {
+        apply_preset(ws, &def, w, cx);
+        w.focus(&ws.focus, cx);
+    })
+    .unwrap();
+    send_key(&mut v, "enter", false);
+    assert!(approval_responses(&mut wire).is_empty(), "after preset");
+
+    // Save-name input: Enter commits the layout; modified keys & Escape never approve.
+    win.update(&mut v, begin_save_current).unwrap();
+    win.update(&mut v, |ws, _, cx| {
+        let inp = ws
+            .live
+            .layout_editor
+            .as_ref()
+            .unwrap()
+            .saving
+            .as_ref()
+            .unwrap()
+            .input
+            .clone();
+        inp.update(cx, |i, cx| i.set_text("SafePreset", cx));
+    })
+    .unwrap();
+    draw_win(&mut v);
+    for key in ["cmd-enter", "ctrl-enter", "cmd-escape"] {
+        send_key(&mut v, key, false);
+        assert!(approval_responses(&mut wire).is_empty(), "save field {key}");
+    }
+    send_key(&mut v, "enter", false);
+    assert!(approval_responses(&mut wire).is_empty(), "save enter");
+    assert_eq!(presets::load_from(&preset_path).len(), 1);
+    // Focus returned to ws.focus; Enter still does not approve while card stays open.
+    send_key(&mut v, "enter", false);
+    assert!(approval_responses(&mut wire).is_empty(), "post-save enter");
+
+    // Escape in save-name input cancels only the input (card stays open, approval intact).
+    win.update(&mut v, begin_save_current).unwrap();
+    send_key(&mut v, "escape", false);
+    assert!(approval_responses(&mut wire).is_empty());
+    assert!(
+        win.read_with(&v, |ws, _| is_open(ws)
+            && ws.live.layout_editor.as_ref().unwrap().saving.is_none())
+            .unwrap()
+    );
+
+    // Higher dialog (command palette) above the Layouts card gets Escape first.
+    win.update(&mut v, |ws, _, cx| {
+        ws.shell.command_palette_open = true;
+        cx.notify();
+    })
+    .unwrap();
+    draw_win(&mut v);
+    send_key(&mut v, "escape", false);
+    assert!(
+        win.read_with(&v, |ws, _| !ws.shell.command_palette_open && is_open(ws))
+            .unwrap()
+    );
+    // Higher modal (open_failed) above the Layouts card also gets Escape first.
+    win.update(&mut v, |ws, _, cx| {
+        crate::open_failed::show(ws, "https://test.invalid", false, cx);
+    })
+    .unwrap();
+    draw_win(&mut v);
+    send_key(&mut v, "escape", false);
+    assert!(
+        win.read_with(&v, |ws, _| ws.open_failed.is_none() && is_open(ws))
+            .unwrap()
+    );
+    // Held Escape does not blow through to close the card behind it.
+    send_key(&mut v, "escape", true);
+    assert!(win.read_with(&v, |ws, _| is_open(ws)).unwrap());
+
+    // Plain Escape closes the Layouts card only; approval remains intact until next Escape.
+    send_key(&mut v, "escape", false);
+    assert!(win.read_with(&v, |ws, _| !is_open(ws)).unwrap());
+    assert!(approval_responses(&mut wire).is_empty());
+    send_key(&mut v, "escape", false);
+    assert_eq!(approval_responses(&mut wire), vec!["approval.respond"]);
+
+    // Folder and site approvals: Cmd+Escape must not begin deny while card is open.
+    for payload in [
+        json!({"kind": "access", "path": "/synthetic", "access": "read_write", "choices": ["once", "deny"]}),
+        json!({"kind": "network", "host": "test.invalid", "choices": ["once", "deny"]}),
+    ] {
+        ask_prompt(win, &mut v, true, payload);
+        win.update(&mut v, |ws, w, cx| {
+            open(ws, w, cx);
+            w.focus(&ws.focus, cx);
+        })
+        .unwrap();
+        draw_win(&mut v);
+        send_key(&mut v, "cmd-escape", false);
+        assert!(
+            win.read_with(&v, |ws, _| ws
+                .workspace
+                .transcript
+                .approval_ui
+                .denying
+                .is_none())
+                .unwrap()
+        );
+        send_key(&mut v, "escape", false);
+        assert!(
+            win.read_with(&v, |ws, _| !is_open(ws)
+                && ws.workspace.transcript.approval_ui.denying.is_none())
+                .unwrap()
+        );
+    }
+
+    // Clarify card: Enter on root focus does not pick a choice while card is open.
+    ask_prompt(
+        win,
+        &mut v,
+        false,
+        json!({"question": "Proceed?", "choices": ["One", "Two"]}),
+    );
+    win.update(&mut v, |ws, w, cx| {
+        open(ws, w, cx);
+        w.focus(&ws.focus, cx);
+    })
+    .unwrap();
+    draw_win(&mut v);
+    send_key(&mut v, "enter", false);
+    assert!(
+        win.read_with(&v, |ws, _| {
+            ws.clarify_slot.cursor.is_none()
+                && ws.clarify_slot.target.is_none()
+                && ws.workspace.transcript.clarify_selections.is_empty()
+        })
+        .unwrap()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

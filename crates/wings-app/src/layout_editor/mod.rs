@@ -148,6 +148,7 @@ pub(crate) fn open(ws: &mut Ws, _window: &mut Window, cx: &mut Context<Ws>) {
     }
     ws.shell.tab_menu_open = false;
     ws.shell.command_palette_open = false;
+    ws.workspace.transcript.approval_ui.menu = None;
     let path = presets::default_path();
     let (custom, file_unreadable) = load_for_run(path.as_deref(), cx);
     let pos = cx.try_global::<LastCardPos>().and_then(|p| p.0);
@@ -609,6 +610,20 @@ pub(crate) fn handle_capture_key(
     if !is_open(ws) {
         return false;
     }
+    if !is_zone_open(ws) {
+        let higher_modal = crate::menu_gate::any_surface(
+            ws,
+            window,
+            cx,
+            crate::menu_gate::LAYER | crate::menu_gate::EXTRA_MODAL,
+        ) || crate::narrow_glue::overview_sheet(ws);
+        // The approval dropdown sits below MODAL_CONTENT and yields to APPROVAL_COVER.
+        let higher_popup = crate::menu_gate::any_popup_open(ws, window, cx)
+            && ws.workspace.transcript.approval_ui.menu.is_none();
+        if higher_modal || higher_popup {
+            return false;
+        }
+    }
     let is_mac = cfg!(target_os = "macos");
     if let Some(combo) = crate::keymap::combo_from_keystroke(&event.keystroke, is_mac)
         && crate::keymap_glue::with_keymap(cx, |m| {
@@ -678,19 +693,25 @@ pub(crate) fn handle_capture_key(
         && input.focus_handle(cx).is_focused(window)
     {
         if plain && key == "escape" {
-            cancel_save_current(ws, window, cx);
+            if !event.is_held {
+                cancel_save_current(ws, window, cx);
+            }
             cx.stop_propagation();
             return true;
         }
         if plain && key == "enter" {
-            commit_save_current(ws, window, cx);
+            if !event.is_held {
+                commit_save_current(ws, window, cx);
+            }
             cx.stop_propagation();
             return true;
         }
         return false;
     }
     if plain && key == "escape" && !has_zone {
-        close(ws, window, cx);
+        if !event.is_held {
+            close(ws, window, cx);
+        }
         cx.stop_propagation();
         return true;
     }

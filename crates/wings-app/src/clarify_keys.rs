@@ -81,7 +81,12 @@ fn foreign_focus(ws: &Ws, window: &Window, cx: &Context<Ws>) -> bool {
         || ws.clarify_slot.target.is_some()
         || ws.workspace.sidebar.search_focused
         || ws.workspace.composer.focused
-        || menu_gate::any_blocking_surface(ws, window, cx)
+        || menu_gate::any_surface(
+            ws,
+            window,
+            cx,
+            menu_gate::BLOCKING | menu_gate::APPROVAL_COVER,
+        )
     {
         return true;
     }
