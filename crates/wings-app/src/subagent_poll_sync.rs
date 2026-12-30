@@ -67,10 +67,7 @@ pub(super) fn show_rows(client: &Client, tab: &Tab, out: &mut SubagentStackState
     if refold {
         out.live = tab.chat.subagents.clone();
     }
-    let (seed_count, seed_tasks) = match client.roster_entry_for_tab(tab) {
-        Some(entry) => (entry.subagents, entry.tasks),
-        None => (0, Vec::new()),
-    };
+    let (seed_count, seed_tasks) = client.tab_subagent_seed(tab);
     if out.seed_count != seed_count || out.seed_tasks != seed_tasks {
         (out.seed_count, out.seed_tasks) = (seed_count, seed_tasks);
         refold = true;

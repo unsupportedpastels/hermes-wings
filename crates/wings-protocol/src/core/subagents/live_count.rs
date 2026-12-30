@@ -112,6 +112,55 @@ impl Client {
         self.chat_subagents(&tab.profile, &tab.chat.stored, &tab.chat.id, lineage)
     }
 
+    /// Roster seed for `tab`'s composer tray, using the same newer-source rule as
+    /// [`Self::chat_subagents`]. Once `tab`'s own subagent feed has heard from the backend at or
+    /// after the roster read was sent, the stale roster never keeps ended children in the tray;
+    /// before `subagent.list` answers, only live roster tasks `tab` has not heard of stay seeded.
+    pub fn tab_subagent_seed(&self, tab: &Tab) -> (usize, Vec<RosterTask>) {
+        if tab.chat.stored.is_empty() && tab.chat.id.is_empty() {
+            return (0, Vec::new());
+        }
+        let lineage = lineage_of_tab(self, tab).unwrap_or_default();
+        let Some(entry) =
+            self.roster_for_aliases(&tab.profile, &tab.chat.id, &tab.chat.stored, lineage)
+        else {
+            return maps_of_tab(self, tab)
+                .and_then(|(_, work)| {
+                    aggregate_roster_aliases(work, &tab.chat.id, &tab.chat.stored, lineage)
+                })
+                .map_or((0, Vec::new()), |e| (e.subagents, e.tasks));
+        };
+        let asked = self
+            .profile_rosters
+            .get(&tab.profile)
+            .and_then(|r| r.asked_at);
+        let chat = &tab.chat;
+        let feed = chat.subagent_controls.feed;
+        let newer = feed
+            .heard_at
+            .is_some_and(|at| asked.is_none_or(|asked| at >= asked));
+        if !newer {
+            return (entry.subagents, entry.tasks);
+        }
+        if feed.listed {
+            return (0, Vec::new());
+        }
+        let live = chat.subagents.iter().filter(|s| s.status.is_live()).count();
+        if entry.tasks.is_empty() {
+            return (entry.subagents.saturating_sub(live), Vec::new());
+        }
+        let tasks: Vec<RosterTask> = entry
+            .tasks
+            .into_iter()
+            .filter(|t| {
+                t.status.is_live()
+                    && !chat.retired_subagents.contains(&t.id)
+                    && !chat.subagents.iter().any(|s| s.id == t.id)
+            })
+            .collect();
+        (tasks.len(), tasks)
+    }
+
     /// What the lists and other machines' summaries say while no roster has answered.
     fn unasked_subagents(&self, profile: &str, id: &str, root: &str, lineage: &[String]) -> usize {
         if let Some((machine, agent)) = crate::remote_owner::decode(profile) {

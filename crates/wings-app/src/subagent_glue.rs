@@ -173,10 +173,7 @@ fn active_tab_has_subagents(client: &Client) -> bool {
     let Some(tab) = client.tabs.get(client.selected) else {
         return false;
     };
-    tab.chat.subagents.iter().any(|s| s.status.is_live())
-        || client
-            .roster_entry_for_tab(tab)
-            .is_some_and(|entry| entry.subagents > 0)
+    tab.chat.subagents.iter().any(|s| s.status.is_live()) || client.tab_subagent_seed(tab).0 > 0
 }
 
 fn active_tab_has_live_subagent(client: &Client, id: &str) -> bool {

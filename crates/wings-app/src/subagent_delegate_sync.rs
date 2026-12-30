@@ -320,10 +320,7 @@ pub(crate) fn has_active_delegate_call(tab: &Tab) -> bool {
 }
 
 fn has_live_or_seeded_subagents(client: &Client, tab: &Tab) -> bool {
-    tab.chat.subagents.iter().any(|s| s.status.is_live())
-        || client
-            .roster_entry_for_tab(tab)
-            .is_some_and(|entry| entry.subagents > 0)
+    tab.chat.subagents.iter().any(|s| s.status.is_live()) || client.tab_subagent_seed(tab).0 > 0
 }
 
 /// Safety-net `subagent.list` poll when a `delegate_task` tool call is actively

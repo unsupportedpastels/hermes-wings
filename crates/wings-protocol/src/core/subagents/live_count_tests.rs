@@ -85,3 +85,53 @@ fn another_machine_counts_apart_from_a_chat_with_the_same_id_here() {
     let other = crate::remote_owner::encode("attic", "default");
     assert_eq!(count(&c, &other, "same"), (0, false));
 }
+
+#[test]
+fn tab_seed_keeps_unheard_siblings_and_other_agents_while_dropping_finished() {
+    let mut c = client();
+    let mut lab = Tab::new(2);
+    lab.profile = "lab".into();
+    lab.chat.stored = "s".into();
+    c.tabs.push(lab);
+
+    let before = Instant::now() - Duration::from_secs(10);
+    let task = |id: &str| json!({"subagent_id": id, "goal": "Scan", "status": "running"});
+    answer(
+        &mut c,
+        "default",
+        before,
+        json!([{"session_id": "s", "subagents": 2, "tasks": [task("a"), task("b")]}]),
+    );
+    answer(
+        &mut c,
+        "lab",
+        before,
+        json!([{"session_id": "s", "subagents": 2, "tasks": [task("c"), task("d")]}]),
+    );
+
+    // Only `a` finishes before `subagent.list` has answered: `b` stays seeded.
+    start(&mut c, "a");
+    let done_a = json!({"subagent_id": "a", "goal": "Scan", "status": "completed"});
+    c.tabs[0]
+        .chat
+        .upsert_subagent_event(&done_a, "subagent.complete");
+    let (n, tasks) = c.tab_subagent_seed(&c.tabs[0]);
+    assert_eq!(n, 1);
+    assert_eq!(
+        tasks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        ["b"]
+    );
+    // Same chat id on `lab` is untouched.
+    assert_eq!(c.tab_subagent_seed(&c.tabs[1]).0, 2);
+
+    // `subagent.list` answering clears any remaining stale seed, including taskless legacy rows.
+    answer(
+        &mut c,
+        "default",
+        before,
+        json!([{"session_id": "s", "subagents": 2}]),
+    );
+    assert_eq!(c.tab_subagent_seed(&c.tabs[0]).0, 2);
+    c.tabs[0].chat.subagent_controls.feed.hear(true);
+    assert_eq!(c.tab_subagent_seed(&c.tabs[0]), (0, Vec::new()));
+}
