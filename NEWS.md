@@ -10,6 +10,7 @@ Newest first. Add a new numbered section when publishing changes under `crates/`
 - Choose Reset to return to the normal layout without closing your chats or losing your drafts.
 - Chat names stay readable in narrow split panes.
 - When you reopen the app with several agents, the chat that was in front comes back.
+- While an update is being built, Wings shows a small spinner, the current step, and how many minutes it has been running, and shows Updating in the status bar while the update window is closed.
 
 ## Update 7 — 2026-12-30
 
