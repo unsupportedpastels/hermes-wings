@@ -244,7 +244,8 @@ pub(crate) fn ensure_window_observer(
         if !visible {
             crate::live_project::subagent_sidebar_sync::dismiss_all_hovers(this, cx);
         }
-        poll_sync::handle_visibility_transition(this, visible, window, cx);
+        let seen = crate::hud::seen_when(this, visible, cx);
+        poll_sync::handle_visibility_transition(this, seen, window, cx);
         if visible {
             crate::workspace_actions::session_actions::connection_notice_glue::handle_window_wake(
                 this,
@@ -253,7 +254,7 @@ pub(crate) fn ensure_window_observer(
                 cx,
             );
             quiet_wait::flush_deferred(this, cx);
-        } else {
+        } else if !seen {
             this.live.subagent_polls.clear_hidden();
         }
         crate::live_client::helpers::presence_glue::on_window_state_with(
@@ -291,7 +292,7 @@ pub(crate) fn on_connected(
     if !ws.is_live_mode() || !cx.has_global::<ProtocolClientGlobal>() {
         return;
     }
-    let pane_visible = window.is_visible() && ws.shell.active_nav.is_native();
+    let pane_visible = crate::hud::seen(ws, window, cx) && ws.shell.active_nav.is_native();
     let now = Instant::now();
     let first = crate::live_client::sync::note_shared_connected(ws, now, cx);
     let polls = &mut ws.live.subagent_polls;
@@ -341,7 +342,7 @@ pub(crate) fn on_sync(ws: &mut WingsWorkspace, window: &Window, cx: &mut Context
     if !ws.is_live_mode() || !cx.has_global::<ProtocolClientGlobal>() {
         return;
     }
-    let pane_visible = window.is_visible() && ws.shell.active_nav.is_native();
+    let pane_visible = crate::hud::seen(ws, window, cx) && ws.shell.active_nav.is_native();
     let now = Instant::now();
     let polls = &mut ws.live.subagent_polls;
     cx.update_global::<ProtocolClientGlobal, _>(|g, _| {

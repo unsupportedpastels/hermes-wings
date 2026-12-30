@@ -191,11 +191,12 @@ pub(crate) fn ensure_window_observer(ws: &mut Ws, window: &mut Window, cx: &mut 
         this.status_card.bg_sync.window_was_active = active;
         if focused {
             let now = cx.background_executor().now();
-            on_focus_at(this, window.is_visible(), now, cx);
+            let seen = crate::hud::seen(this, window, cx);
+            on_focus_at(this, seen, now, cx);
         }
     });
     let vis_sub = cx.observe_window_visibility(window, |this, visibility, window, cx| {
-        let visible = visibility.is_visible();
+        let visible = crate::hud::seen_when(this, visibility.is_visible(), cx);
         if visible {
             let now = cx.background_executor().now();
             on_sync_at(this, true, now, cx);
@@ -281,7 +282,8 @@ pub(crate) fn on_connected(ws: &mut Ws, cx: &mut Context<Ws>) {
 /// Synchronizes `process.list` for the displayed tab after client projection or navigation.
 pub(crate) fn on_sync(ws: &mut Ws, window: &mut Window, cx: &mut Context<Ws>) {
     let now = cx.background_executor().now();
-    on_sync_at(ws, window.is_visible(), now, cx);
+    let seen = crate::hud::seen(ws, window, cx);
+    on_sync_at(ws, seen, now, cx);
     schedule_auto_dismiss(ws, window, now, cx);
 }
 

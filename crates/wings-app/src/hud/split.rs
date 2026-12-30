@@ -290,3 +290,28 @@ fn the_panel_paints_its_own_ground_under_the_messages(cx: &mut TestAppContext) {
         assert!(solid, "nothing solid under the whole panel");
     });
 }
+
+/// The window behind the panel is hidden. Its chats still count as seen, the
+/// one in front and its neighbor, until the panel goes.
+#[gpui::test]
+fn chats_behind_the_panel_count_as_seen_until_it_closes(cx: &mut TestAppContext) {
+    let rig = start(cx);
+    let seen = |cx: &mut TestAppContext| {
+        let root = rig.win.entity(cx).unwrap();
+        let mut all = root.read_with(cx, |ws, _| {
+            let host = ws.live.splits.as_ref().unwrap().host.as_ref().unwrap();
+            rig.views.map(|view| host.chat(view)).to_vec()
+        });
+        all.push(root);
+        all.iter()
+            .map(|chat| chat.update(cx, |ws, cx| seen_when(ws, false, cx)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(seen(cx), [false; 3]);
+    let mut main = V::from_window(rig.win.into(), cx);
+    press(&mut main, "secondary-shift-h");
+    let mut hud = panel(cx);
+    assert_eq!(seen(cx), [true; 3]);
+    press(&mut hud, "secondary-shift-h");
+    assert_eq!(seen(cx), [false; 3]);
+}
