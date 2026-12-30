@@ -29,6 +29,14 @@ impl Layout {
         else {
             return false;
         };
+        if let Some(existing) = ws.live.splits.as_mut()
+            && existing.gateway == gateway
+            && existing.host.is_some()
+        {
+            existing.tree = tree;
+            return true;
+        }
+        crate::workspace::chat_host::work::collapse(&mut ws.live);
         ws.live.splits = Some(Box::new(Self {
             gateway,
             tree,

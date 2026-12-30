@@ -719,6 +719,8 @@ fn typing_right_after_a_start_goes_to_the_front_pane(cx: &mut TestAppContext) {
 
 #[path = "chat_fin_tests.rs"]
 mod fin;
+#[path = "layout_editor_split_tests.rs"]
+mod layout_split;
 #[path = "chat_slow_tests.rs"]
 mod slow;
 

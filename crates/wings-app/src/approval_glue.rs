@@ -37,9 +37,9 @@ const SEND_FAILED_TOAST: &str = "approval-send-failed";
 #[derive(Default)]
 pub(crate) struct ApprovalGlue {
     /// Field for a denial's reason, made when it is first needed.
-    input: Option<(Entity<ComposerInput>, Subscription)>,
+    pub(crate) input: Option<(Entity<ComposerInput>, Subscription)>,
     /// The reason field should take the keyboard on the next frame.
-    focus_input: bool,
+    pub(crate) focus_input: bool,
     /// The composer had the keyboard before the reason field took it.
     from_composer: bool,
     /// The open "Always allow…" dialog's buttons, and what had the keyboard before it.

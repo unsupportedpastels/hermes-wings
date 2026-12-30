@@ -74,12 +74,16 @@ pub(crate) fn stage_live_items(
             let _ = tx.try_send(());
         });
     });
+    let parent = ws.chat_owner.as_ref().map(|o| o.window.clone());
     ws.sync_live_attachments(cx);
     cx.spawn(async move |weak, cx| {
-        if rx.recv().await.is_ok() {
-            let _ = weak.update(cx, |this, cx| {
-                finish_stage_live_items(this, epoch, cx);
-            });
+        if rx.recv().await.is_ok()
+            && weak
+                .update(cx, |this, cx| finish_stage_live_items(this, epoch, cx))
+                .is_err()
+            && let Some(root) = parent
+        {
+            let _ = root.update(cx, |this, cx| finish_stage_live_items(this, epoch, cx));
         }
     })
     .detach();

@@ -11,27 +11,53 @@ pub(crate) struct Cache {
 struct Work {
     owner: Owner,
     edit: Option<Pending>,
+    find_open: bool,
     query: String,
     answers: HashMap<(String, String), String>,
+    deny: Option<(String, String)>,
+    reading: Option<workspace_scroll::Bookmark>,
 }
 
 impl Work {
     fn take(ws: &mut Ws, owner: Owner, cx: &mut Context<Ws>) -> Option<Self> {
         ws.flush_pending_input(cx);
         // The queue editor uses the protocol tab's draft and prior_draft.
-        // Only the other three fields live exclusively in the editor.
+        // Only the remaining fields live exclusively in the editor.
         let edit = Pending::take(ws, owner.view, cx);
+        let reading = workspace_scroll::Bookmark::capture(ws);
+        let deny = ws
+            .workspace
+            .transcript
+            .approval_ui
+            .denying
+            .clone()
+            .and_then(|card| {
+                ws.approval
+                    .input
+                    .as_ref()
+                    .map(|(i, _)| (card, i.read(cx).text().to_owned()))
+            });
         let transcript = &mut ws.workspace.transcript;
+        let find_open = transcript.find.open;
         let query = transcript.find.query.clone();
         let answers = std::mem::take(&mut transcript.clarify_drafts);
-        if edit.is_none() && query.is_empty() && answers.is_empty() {
+        if edit.is_none()
+            && !find_open
+            && query.is_empty()
+            && answers.is_empty()
+            && deny.is_none()
+            && reading.is_none()
+        {
             return None;
         }
         Some(Self {
             owner,
             edit,
+            find_open,
             query,
             answers,
+            deny,
+            reading,
         })
     }
 
@@ -44,18 +70,37 @@ impl Work {
         if let Some(edit) = self.edit {
             edit.restore(ws, self.owner.view, cx);
         }
-        if !self.query.is_empty() {
+        if self.find_open || !self.query.is_empty() {
             ws.workspace.transcript.find.open();
-            ws.find
-                .input
-                .update(cx, |i, cx| i.set_text(self.query.clone(), cx));
-            find_glue::apply_query(ws, self.query, false, cx);
+            if !self.query.is_empty() {
+                ws.find
+                    .input
+                    .update(cx, |i, cx| i.set_text(self.query.clone(), cx));
+                find_glue::apply_query(ws, self.query, false, cx);
+            }
         }
         for ((card, q), text) in self.answers {
             // The question itself can come back later than its chat.
             let kept = &mut ws.workspace.transcript.clarify_drafts;
             kept.insert((card.clone(), q.clone()), text.clone());
             crate::clarify_input_glue::apply_draft_change(ws, &card, &q, &text);
+        }
+        if let Some((card, text)) = self.deny {
+            crate::approval_glue::handle_ui(
+                ws,
+                wings_transcript::approval_state::ApprovalUiAction::BeginDeny(card),
+                None,
+                cx,
+            );
+            ws.approval.focus_input = false;
+            if ws.workspace.transcript.approval_ui.denying.is_some()
+                && let Some((input, _)) = &ws.approval.input
+            {
+                input.update(cx, |i, cx| i.set_text(text, cx));
+            }
+        }
+        if let Some(mark) = self.reading {
+            mark.apply(ws);
         }
         cx.notify();
     }
