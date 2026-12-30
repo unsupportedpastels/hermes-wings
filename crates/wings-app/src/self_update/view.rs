@@ -2,6 +2,8 @@
 //! Only its own button may begin a build or hand off to the swap helper.
 #[path = "prompt.rs"]
 mod prompt;
+#[path = "view_body.rs"]
+mod view_body;
 use super::{COMMIT, DATE, check, install::Layout, stage};
 use crate::{globals::ProtocolClientGlobal, workspace::WingsWorkspace};
 use gpui::{
@@ -42,6 +44,7 @@ enum Event {
     Done(Result<String, String>),
     Restart,
     Failed(String),
+    ToggleCommits,
 }
 #[derive(Default)]
 struct State {
@@ -58,6 +61,7 @@ struct State {
     retry_at: u64,
     check_gen: u64,
     confirming: bool,
+    show_commits: bool,
 }
 impl Global for State {}
 struct View;
@@ -286,6 +290,9 @@ fn handle(event: Event, cx: &mut App) {
                 state.check_error = None;
                 state.retry_at = 0;
             }
+            if status["targetSha"] != state.status["targetSha"] {
+                state.show_commits = false;
+            }
             state.status = status;
             let delay = next_check_delay(state, now_secs());
             for window in cx.windows() {
@@ -362,6 +369,7 @@ fn handle(event: Event, cx: &mut App) {
             }
         }
         Event::Failed(error) => fail(state, error),
+        Event::ToggleCommits => state.show_commits = !state.show_commits,
         Event::Restart => {
             if let Some(seal) = state.seal.clone()
                 && !state.confirming
@@ -736,22 +744,19 @@ impl Render for View {
         {
             body=body.child(div().pb(px(12.)).child("As with a manual install, macOS may ask again for microphone, notification or Keychain access after each update."));
         }
-        if let Some(rows) = status["commits"].as_array() {
-            for row in rows {
-                let change = row["summary"].as_str().unwrap_or_default();
-                let sha = short(&row["sha"]);
-                body = body.child(
-                    div()
-                        .py(px(7.))
-                        .border_b_1()
-                        .border_color(theme.border_floating())
-                        .child(format!("{sha}   {change}")),
-                );
-            }
-        }
+        let changes = view_body::append_changes(
+            div().flex().flex_col(),
+            status,
+            state.show_commits,
+            &theme,
+            |_| {
+                send(Event::ToggleCommits);
+            },
+        );
+        body = body.child(changes);
         let installed = COMMIT.and_then(|s| s.get(..9)).unwrap_or("unknown");
         let date = DATE.and_then(|s| s.get(..10)).unwrap_or("");
-        let latest = short(&status["targetSha"]);
+        let latest = view_body::short(&status["targetSha"]);
         div()
             .size_full()
             .flex()
@@ -770,9 +775,6 @@ impl Render for View {
             .child(body)
             .child(actions)
     }
-}
-fn short(value: &Value) -> &str {
-    value.as_str().and_then(|s| s.get(..9)).unwrap_or("—")
 }
 
 #[cfg(test)]

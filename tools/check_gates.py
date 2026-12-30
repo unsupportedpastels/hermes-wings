@@ -24,6 +24,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -43,6 +44,7 @@ RULE_NAMES: dict[str, str] = {
     "R11": "gpui-measure-text-style",
     "R13": "scaled-sizes",
     "R14": "static-group-names",
+    "R15": "news-entry",
 }
 
 UI_CRATES: frozenset[str] = frozenset(
@@ -399,6 +401,7 @@ class GateConfig:
     file_size_error: int = FILE_SIZE_ERROR
     external_names: tuple[str, ...] = tuple(EXTERNAL_PROJECT_CONFIG["disallowed"])
     privacy_denylist: tuple[str, ...] | None = None
+    news_base: str | None = None
 
 
 @dataclasses.dataclass
@@ -3052,6 +3055,155 @@ def _is_test_rust_path(rel_to_crate: Path) -> bool:
     return "tests" in rel_to_crate.parts[:-1] or rel_to_crate.name == "tests.rs"
 
 
+_NEWS_HEADING_RE = re.compile(r"^## Update ([1-9][0-9]*) — (\d{4}-\d{2}-\d{2})$")
+_PUBLIC_REPO_URL = "https://github.com/unsupportedpastels/hermes-wings"
+
+
+def _parse_news_sections(text: str) -> list[tuple[int, str, int, int]]:
+    """Return `(number, date, line_no, item_count)` tuples in file order."""
+    sections: list[tuple[int, str, int, int]] = []
+    cur: tuple[int, str, int] | None = None
+    items = 0
+    for idx, raw in enumerate(text.splitlines(), start=1):
+        line = raw.rstrip("\r")
+        match = _NEWS_HEADING_RE.match(line)
+        if match:
+            if cur is not None:
+                sections.append((*cur, items))
+            cur = (int(match.group(1)), match.group(2), idx)
+            items = 0
+            continue
+        if cur is None:
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("<!--"):
+            continue
+        items += 1
+    if cur is not None:
+        sections.append((*cur, items))
+    return sections
+
+
+def _news_git(root: Path, *args: str) -> str | None:
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_INDEX_FILE", "GIT_NO_LAZY_FETCH")}
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=env,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    return res.stdout.strip()
+
+
+def _check_r15_news(
+    root: Path,
+    cfg: GateConfig,
+    findings: list[Finding],
+    scanned_paths: set[Path],
+    r10_re: re.Pattern[str] | None,
+    r8_privacy_re: re.Pattern[str] | None,
+) -> None:
+    """Remind the publisher when `crates/` changed without a new `NEWS.md` section (warning only)."""
+    news_path = root / "NEWS.md"
+    head_max = 0
+    if news_path.is_file():
+        try:
+            text = news_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        scanned_paths.add(news_path)
+        _check_r8_text(text, "NEWS.md", findings, r8_privacy_re)
+        _check_r10_text(text, "NEWS.md", Path("NEWS.md"), r10_re, findings)
+        sections = _parse_news_sections(text)
+        prev_num: int | None = None
+        for num, _date, line_no, count in sections:
+            if num > head_max:
+                head_max = num
+            if prev_num is not None and num >= prev_num:
+                findings.append(
+                    Finding(
+                        rule="R15",
+                        severity="WARNING",
+                        file="NEWS.md",
+                        line=line_no,
+                        message=(
+                            f"Update {num} is not strictly below previous Update {prev_num}; "
+                            "keep NEWS.md newest first with unique rising numbers"
+                        ),
+                    )
+                )
+            prev_num = num
+            if count > 8:
+                findings.append(
+                    Finding(
+                        rule="R15",
+                        severity="WARNING",
+                        file="NEWS.md",
+                        line=line_no,
+                        message=f"Update {num} has {count} items (keep each section at most 8 plain sentences)",
+                    )
+                )
+
+    if not (root / "crates").is_dir() or not os.path.lexists(root / ".git"):
+        return
+    base = cfg.news_base
+    if base is None:
+        if _news_git(root, "rev-parse", "--verify", "-q", "refs/remotes/public/main"):
+            base = "refs/remotes/public/main"
+        elif _news_git(root, "rev-parse", "--verify", "-q", "refs/remotes/origin/main"):
+            origin = (_news_git(root, "remote", "get-url", "origin") or "").rstrip("/")
+            if origin.removesuffix(".git") == _PUBLIC_REPO_URL:
+                base = "refs/remotes/origin/main"
+        if base is not None:
+            head_sha = _news_git(root, "rev-parse", "HEAD")
+            base_sha = _news_git(root, "rev-parse", base)
+            if head_sha and base_sha and head_sha == base_sha and head_max > 0:
+                last_news = _news_git(root, "log", "-n", "1", "--format=%H", "--", "NEWS.md")
+                if last_news and last_news != head_sha:
+                    changed = _news_git(root, "diff", "--name-only", f"{last_news}..HEAD", "--", "crates/")
+                    if changed:
+                        findings.append(
+                            Finding(
+                                rule="R15",
+                                severity="WARNING",
+                                file="NEWS.md",
+                                line=1,
+                                message=(
+                                    f"crates/ changed since the last NEWS.md section (Update {head_max}); "
+                                    "add a new numbered section before publishing"
+                                ),
+                            )
+                        )
+                return
+    if base is None:
+        return
+    changed = _news_git(root, "diff", "--name-only", f"{base}...HEAD", "--", "crates/")
+    if not changed:
+        return
+    base_news = _news_git(root, "show", f"{base}:NEWS.md")
+    base_max = max((s[0] for s in _parse_news_sections(base_news or "")), default=0)
+    if head_max <= base_max:
+        findings.append(
+            Finding(
+                rule="R15",
+                severity="WARNING",
+                file="NEWS.md",
+                line=1,
+                message=(
+                    f"crates/ changed relative to {base} without adding a newer section to NEWS.md "
+                    f"(still Update {head_max}); add a new numbered section before publishing"
+                ),
+            )
+        )
+
+
 def run_checks(root: Path, config: GateConfig | None = None) -> dict[str, Any]:
     cfg = config or GateConfig()
     root = root.resolve()
@@ -3166,6 +3318,8 @@ def run_checks(root: Path, config: GateConfig | None = None) -> dict[str, Any]:
 
     # Scan crates/*/Cargo.toml for R2, R5, and R9.
     _check_cargo_manifests(root, findings, scanned_paths)
+    # Check NEWS.md hygiene and publisher reminder (R15, warning only).
+    _check_r15_news(root, cfg, findings, scanned_paths, r10_re, r8_privacy_re)
     files_scanned = len(scanned_paths)
 
     # Never echo a denylisted term through any rule's path or message text.
@@ -3284,6 +3438,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional single repo-relative path where annotated lint suppressions are allowed (R5).",
     )
+    parser.add_argument(
+        "--news-base",
+        type=str,
+        default=None,
+        help="Optional git ref to compare against HEAD for the NEWS.md reminder warning (R15).",
+    )
     args = parser.parse_args(argv)
 
     if not args.root.exists() or not args.root.is_dir():
@@ -3330,6 +3490,7 @@ def main(argv: list[str] | None = None) -> int:
         allow_lint_files=allow_lint_files,
         external_names=external_names,
         privacy_denylist=privacy_denylist,
+        news_base=args.news_base,
     )
     report = run_checks(args.root, cfg)
 

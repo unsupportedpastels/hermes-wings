@@ -65,8 +65,42 @@ fn source() {
     }
 }
 
+fn news_number() {
+    let path = std::path::Path::new("../../NEWS.md");
+    println!("cargo:rerun-if-changed=../../NEWS.md");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let max = text
+        .lines()
+        .filter_map(|line| {
+            let rest = line.trim_end_matches('\r').strip_prefix("## Update ")?;
+            let (num, date) = rest.split_once(" — ")?;
+            if num.is_empty() || num.starts_with('0') || !num.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let b = date.as_bytes();
+            if b.len() != 10
+                || b[4] != b'-'
+                || b[7] != b'-'
+                || !b
+                    .iter()
+                    .enumerate()
+                    .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+            {
+                return None;
+            }
+            num.parse::<u64>().ok()
+        })
+        .max();
+    if let Some(n) = max {
+        println!("cargo:rustc-env=WINGS_NEWS_NUMBER={n}");
+    }
+}
+
 fn main() {
     source();
+    news_number();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=resources/windows/wings.rc");
     println!("cargo:rerun-if-changed=resources/windows/wings.ico");

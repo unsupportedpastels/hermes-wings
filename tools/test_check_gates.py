@@ -2081,6 +2081,81 @@ __WS__
             errs,
         )
 
+    # --- R15: news-entry ---
+    def test_r15_news_entry_warns_without_failing(self) -> None:
+        import subprocess
+
+        def git(*args: str) -> str:
+            res = subprocess.run(
+                ["git", "-C", str(self.root), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+                env={
+                    **{k: v for k, v in __import__("os").environ.items() if not k.startswith("GIT_")},
+                    "GIT_AUTHOR_NAME": "Test",
+                    "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                    "GIT_COMMITTER_NAME": "Test",
+                    "GIT_COMMITTER_EMAIL": "test@example.invalid",
+                },
+            )
+            return res.stdout.strip()
+
+        self.write("NEWS.md", "# What's new\n\n## Update 1 — 2026-12-29\n\n- Initial note.\n")
+        self.write("crates/wings-ui/src/a.rs", "pub fn a() {}\n")
+        git("init", "-q", "-b", "main")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+
+        # 1. Changing crates/ without a new NEWS section warns, does not fail.
+        self.write("crates/wings-ui/src/a.rs", "pub fn a() { let _ = 1; }\n")
+        git("add", ".")
+        git("commit", "-qm", "change crate")
+        report = check_gates.run_checks(self.root, check_gates.GateConfig(news_base=base))
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["exit_code"], 0, report)
+        warns = [f for f in report["findings"] if f["rule"] == "R15" and f["severity"] == "WARNING"]
+        self.assertEqual(len(warns), 1, report["findings"])
+        self.assertIn("NEWS.md", warns[0]["message"])
+
+        # 2. Editing NEWS.md without raising the section number still warns.
+        self.write("NEWS.md", "# What's new\n\n## Update 1 — 2026-12-29\n\n- Edited typo.\n")
+        git("add", ".")
+        git("commit", "-qm", "edit typo")
+        report = check_gates.run_checks(self.root, check_gates.GateConfig(news_base=base))
+        self.assertTrue(report["ok"])
+        warns = [f for f in report["findings"] if f["rule"] == "R15" and f["severity"] == "WARNING"]
+        self.assertEqual(len(warns), 1, report["findings"])
+
+        # 3. Adding a higher NEWS section clears the warning.
+        self.write(
+            "NEWS.md",
+            "# What's new\n\n## Update 2 — 2026-12-30\n\n- Second note.\n\n## Update 1 — 2026-12-29\n\n- Initial note.\n",
+        )
+        git("add", ".")
+        git("commit", "-qm", "add update 2")
+        report = check_gates.run_checks(self.root, check_gates.GateConfig(news_base=base))
+        self.assertTrue(report["ok"])
+        warns = [f for f in report["findings"] if f["rule"] == "R15"]
+        self.assertEqual(warns, [], report["findings"])
+
+        # 4. Changing only a non-crates file does not warn.
+        base2 = git("rev-parse", "HEAD")
+        self.write("tools/note.txt", "hello\n")
+        git("add", ".")
+        git("commit", "-qm", "change tool")
+        report = check_gates.run_checks(self.root, check_gates.GateConfig(news_base=base2))
+        self.assertEqual([f for f in report["findings"] if f["rule"] == "R15"], [])
+
+        # 5. Section with more than 8 items warns without failing.
+        items = "".join(f"- Item {i}.\n" for i in range(1, 10))
+        self.write("NEWS.md", f"# What's new\n\n## Update 3 — 2026-12-30\n\n{items}")
+        report = check_gates.run_checks(self.root, check_gates.GateConfig(news_base=base2))
+        self.assertTrue(report["ok"])
+        warns = [f for f in report["findings"] if f["rule"] == "R15" and f["severity"] == "WARNING"]
+        self.assertTrue(any("8" in w["message"] for w in warns), warns)
+
 
 if __name__ == "__main__":
     unittest.main()

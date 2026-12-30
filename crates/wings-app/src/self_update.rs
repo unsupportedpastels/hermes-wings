@@ -16,7 +16,12 @@ use wings_protocol::source_update::History;
 const COMMIT: Option<&str> = option_env!("WINGS_SOURCE_COMMIT");
 const TREE: Option<&str> = option_env!("WINGS_SOURCE_TREE");
 const DATE: Option<&str> = option_env!("WINGS_SOURCE_DATE");
+const NEWS_NUMBER: Option<&str> = option_env!("WINGS_NEWS_NUMBER");
 const PUBLIC: bool = option_env!("WINGS_PUBLIC_BUILD").is_some();
+
+pub(super) fn installed_news_number() -> Option<u64> {
+    NEWS_NUMBER.and_then(|s| s.parse().ok()).filter(|n| *n > 0)
+}
 
 /// Compile-time identity of the installed build.
 #[derive(Clone, Copy, Debug)]
@@ -66,7 +71,11 @@ pub(crate) fn check(denied: bool) -> Value {
             .get_or_init(Mutex::default)
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        let res = history.check(COMMIT.unwrap_or_default(), TREE.unwrap_or_default());
+        let res = history.check(
+            COMMIT.unwrap_or_default(),
+            TREE.unwrap_or_default(),
+            installed_news_number(),
+        );
         (res, history.retry_at())
     };
     match result {

@@ -190,3 +190,40 @@ fn update_window_size_scales_with_zoom_and_fits_display() {
     );
     wings_ui::scale::set_interface_scale(prev);
 }
+
+#[test]
+fn compiled_news_number_matches_repository_news_file() {
+    crate::install_test_guards();
+    let news = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../NEWS.md"),
+    )
+    .expect("NEWS.md must exist at repository root");
+    let latest = wings_protocol::source_update::latest_number(&news)
+        .expect("NEWS.md must contain at least one numbered section");
+    assert_eq!(super::super::installed_news_number(), Some(latest));
+    assert_eq!(view_body::toggle_label(84, false), "Show all changes (84)");
+    assert_eq!(view_body::toggle_label(84, true), "Hide all changes (84)");
+}
+
+#[gpui::test]
+fn toggle_commits_flips_and_resets_only_when_target_changes(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(State {
+            status: json!({"targetSha": "a".repeat(40), "behind": 3}),
+            ..State::default()
+        });
+        assert!(!cx.global::<State>().show_commits);
+        handle(Event::ToggleCommits, cx);
+        assert!(cx.global::<State>().show_commits);
+        handle(
+            Event::Checked(json!({"targetSha": "a".repeat(40), "behind": 3})),
+            cx,
+        );
+        assert!(cx.global::<State>().show_commits);
+        handle(
+            Event::Checked(json!({"targetSha": "b".repeat(40), "behind": 4})),
+            cx,
+        );
+        assert!(!cx.global::<State>().show_commits);
+    });
+}
