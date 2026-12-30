@@ -1,5 +1,6 @@
 //! Integration checks for split-pane notices, focus, and lifecycle.
 use super::*;
+use crate::notif_items::MEET_HERMES_ID;
 use crate::workspace::workspace_scroll::timeline_glue::{self, navigation as rail};
 use gpui::{Modifiers, MouseButton};
 use wings_shell::model::{ToastItem, ToastTone};
@@ -298,4 +299,26 @@ fn closing_last_tab_of_pane_keeps_focus_in_remaining_chat(cx: &mut TestAppContex
         focused,
         "flat composer must be focused after CloseTab collapses split"
     );
+}
+
+#[gpui::test]
+fn window_blocking_modal_stops_typing_into_front_split_pane(cx: &mut TestAppContext) {
+    let window = divided(saved(&["a", "b"], 1, &[]), Edge::Right);
+    let mut rig = launch(cx, "fin-modal-key", vec![window], true);
+    resume(&mut rig, cx);
+    sync(cx, rig.main);
+    let mut v = VisualTestContext::from_window(rig.main.into(), cx);
+    rig.main
+        .update(&mut v, |ws, w, cx| {
+            assert!(ws.open_guidance(MEET_HERMES_ID, w, cx));
+            w.focus(&ws.focus, cx);
+            cx.notify();
+        })
+        .unwrap();
+    v.run_until_parked();
+    v.simulate_keystrokes("x");
+    v.run_until_parked();
+    let b = pane(&rig, "b", &v);
+    let text = b.read_with(&v, |ws, cx| ws.composer_input.read(cx).text().to_owned());
+    assert_eq!(text, "", "typing leaked behind window guidance modal");
 }

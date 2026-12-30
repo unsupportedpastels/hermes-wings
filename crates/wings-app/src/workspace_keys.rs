@@ -236,6 +236,9 @@ impl WingsWorkspace {
         }
         if !popup_open
             && !self.workspace.sidebar.search_focused
+            && !self.switcher.is_active()
+            && !crate::narrow_glue::overview_sheet(self)
+            && !crate::menu_gate::any_blocking_surface(self, window, cx)
             && self
                 .on_front(cx, |chat, cx| chat.handle_key_down(event, window, cx))
                 .is_some()
