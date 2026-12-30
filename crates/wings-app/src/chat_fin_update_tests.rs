@@ -367,7 +367,7 @@ fn update_losses_blocks_back_pane_work_and_routes_hidden_hud_risks(cx: &mut Test
     cx.run_until_parked();
     let (_, detail) = cx.pending_prompt().expect("quit guard prompt");
     assert!(detail.contains("notes.rs"), "{detail}");
-    let hidden = cx.update(crate::hud::owns_any_for_test);
+    let hidden = cx.read(crate::hud::owns_any_for_test);
     assert!(
         !hidden,
         "HUD must be dismissed/owner revealed before quit prompt"
