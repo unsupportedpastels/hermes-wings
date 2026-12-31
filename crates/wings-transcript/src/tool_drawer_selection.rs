@@ -61,7 +61,7 @@ pub(crate) fn visit_open_drawer(item: &ToolCallItem, mut emit: impl FnMut(&str))
             }
             S::Summary => {
                 let mut left = cap;
-                for line in visible_summary_lines(item) {
+                for line in shown_summary(item, prefs) {
                     if left == 0 {
                         break;
                     }

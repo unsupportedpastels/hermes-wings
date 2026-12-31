@@ -8,7 +8,6 @@ use gpui::{
     div,
 };
 use wings_icons::generated::Icon;
-use wings_protocol::tool_title::tool_arg_text;
 use wings_tokens::generated::{ColorPair, colors};
 use wings_ui::Theme;
 use wings_ui::icon::icon;
@@ -76,16 +75,26 @@ fn tool_row_title(item: &ToolCallItem) -> String {
     }
 }
 
-/// The glyph of an edited file, by its extension (`lib/markdown-code.ts:56-150`). Languages whose
-/// Desktop glyph is not in the Wings icon set take the plain code one.
+/// The glyph of an edited file, by its extension (`lib/markdown-code.ts:56-150`). Markdown takes
+/// the page glyph the changed-files card uses; JSON, whose Desktop glyph is not in the Wings icon
+/// set, takes the plain code one.
 fn file_edit_icon(path: &str) -> Icon {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let ext = name.rsplit('.').next().unwrap_or(name);
     match ext.to_ascii_lowercase().as_str() {
-        "bash" | "sh" | "zsh" | "ps1" => Icon::Terminal,
-        "cfg" | "conf" | "ini" | "env" | "toml" | "yaml" | "yml" => Icon::Settings,
-        "gql" | "graphql" | "psql" | "sql" => Icon::Database,
-        "dockerfile" => Icon::Package,
+        "md" | "markdown" | "mdx" => Icon::FileText,
+        "bash" | "cmd" | "console" | "fish" | "powershell" | "sh" | "shell" | "zsh" | "ps1" => {
+            Icon::Terminal
+        }
+        "cfg" | "conf" | "dotenv" | "ini" | "env" | "toml" | "yaml" | "yml" => Icon::Settings,
+        "gql" | "graphql" | "mysql" | "postgres" | "postgresql" | "psql" | "sql" | "sqlite" => {
+            Icon::Database
+        }
+        "css" | "less" | "sass" | "scss" | "svg" => Icon::ColorsSwatch,
+        "diff" | "patch" => Icon::GitCommit,
+        "curl" | "http" => Icon::Globe,
+        "mmd" | "mermaid" => Icon::Activity,
+        "docker" | "dockerfile" => Icon::Package,
         _ => Icon::Code,
     }
 }
@@ -105,7 +114,7 @@ fn tool_row_glyph(item: &ToolCallItem, theme: &Theme) -> Option<Svg> {
             (Icon::Lightbulb, ink)
         }
         ToolCallStatus::Done if is_file_edit(&item.name) => {
-            let path = tool_arg_text(item.args_json.as_deref(), &["path", "file", "filepath"]);
+            let path = super::tool_drawer::edited_path(item);
             let path = path.or_else(|| item.subtitle.clone());
             let path = path.as_deref().unwrap_or(&item.title);
             (file_edit_icon(path), theme.text_tertiary())
@@ -241,6 +250,12 @@ mod tests {
             ("q.sql", Icon::Database),
             ("deploy/Dockerfile", Icon::Package),
             ("notes", Icon::Code),
+            ("/srv/notes/body_after.md", Icon::FileText),
+            ("a.mdx", Icon::FileText),
+            ("site.css", Icon::ColorsSwatch),
+            ("fix.patch", Icon::GitCommit),
+            ("api.http", Icon::Globe),
+            ("flow.mmd", Icon::Activity),
         ] {
             assert_eq!(file_edit_icon(path), icon, "{path}");
         }

@@ -42,16 +42,18 @@ fn edits(messages: &[TranscriptMessage], capture: bool) -> Vec<Edit> {
             continue;
         }
         let result = json(tool.result_json.as_ref());
-        let Some(raw) = [
+        let Some(diff) = [
             tool.inline_diff.as_deref(),
             result["inline_diff"].as_str(),
             result["diff"].as_str(),
         ]
         .into_iter()
         .flatten()
+        .map(wings_protocol::ansi::clean_diff)
         .find(|d| !d.trim().is_empty())
         .or_else(|| {
-            (tool.name == "write_file" && result["bytes_written"].as_u64().is_some()).then_some("")
+            (tool.name == "write_file" && result["bytes_written"].as_u64().is_some())
+                .then_some("".into())
         }) else {
             continue;
         };
@@ -78,7 +80,6 @@ fn edits(messages: &[TranscriptMessage], capture: bool) -> Vec<Edit> {
             files.len() - 1
         });
         let file = &mut files[index];
-        let diff = wings_transcript::cards::clean_edit_diff(raw);
         let (added, removed) = count_diff_lines(&diff);
         file.added += added;
         file.removed += removed;

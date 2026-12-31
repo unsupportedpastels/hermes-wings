@@ -38,11 +38,9 @@ fn has_diff(tool: &ToolData) -> bool {
     tool.inline_diff.as_deref().is_some_and(|d| !d.is_empty())
 }
 
-/// A file edit opens on its diff unless code is hidden (`tool/fallback.tsx:581`).
+/// A call that brought a diff opens on it unless code is hidden (`tool/fallback.tsx:581`).
 pub(crate) fn opens_on_diff(tool: &ToolData) -> bool {
-    is_file_edit(&tool.name)
-        && has_diff(tool)
-        && !wings_transcript::cards::tool_drawer_prefs().hide_code_diffs
+    has_diff(tool) && !wings_transcript::cards::tool_drawer_prefs().hide_code_diffs
 }
 
 /// True for a call Desktop keeps off the transcript.

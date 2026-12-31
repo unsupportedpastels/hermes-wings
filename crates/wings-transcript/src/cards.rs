@@ -53,8 +53,7 @@ pub use tool_cards_view::render_interactive_tool_card;
 #[cfg(test)]
 pub(crate) use tool_drawer::build_tool_drawer_body;
 pub use tool_drawer::{
-    ToolDrawerPrefs, clean_edit_diff, count_diff_lines, set_tool_drawer_prefs, tool_copy_payload,
-    tool_drawer_prefs,
+    ToolDrawerPrefs, count_diff_lines, set_tool_drawer_prefs, tool_copy_payload, tool_drawer_prefs,
 };
 #[cfg(test)]
 pub(crate) use tool_row_face::tool_title_color;
@@ -247,7 +246,8 @@ pub(crate) fn render_tool_card_with_slots(
         item.duration_label.as_deref().filter(|s| {
             !s.trim().is_empty()
                 && item.status != ToolCallStatus::Running
-                && tool_drawer::diff_stats(item).is_none()
+                // An edited file shows its counts, never how long it took (fallback.tsx:811).
+                && !is_file_edit_tool(&item.name)
         }),
         |row, dur| {
             row.child(

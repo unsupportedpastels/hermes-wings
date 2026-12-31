@@ -17,6 +17,8 @@ use crate::markdown::parse_cache::{
     self, JS_KW, JS_TY, PY_KW, PY_TY, RUST_KW, RUST_TY, SH_KW, SQL_KW, SQL_TY,
 };
 
+#[path = "syntax_markdown.rs"]
+pub(crate) mod markdown;
 #[path = "syntax_markup.rs"]
 mod markup;
 #[path = "syntax_ops.rs"]
@@ -43,6 +45,7 @@ pub(crate) enum Lang {
     Sql,
     Diff,
     Markup,
+    Markdown,
 }
 
 /// Theme-independent lexical token category mapped to a [`HighlightStyle`] on read.
@@ -59,6 +62,10 @@ pub(crate) enum TokenKind {
     Constant,
     Key,
     Deleted,
+    Heading,
+    Strong,
+    Emphasis,
+    LinkText,
 }
 
 impl Lang {
@@ -88,7 +95,7 @@ impl Lang {
             Self::Toml => matches!(word, "true" | "false"),
             Self::Yaml => matches!(word, "true" | "false" | "null" | "yes" | "no"),
             Self::Sql => contains_ascii_ci(SQL_KW, word),
-            Self::Diff | Self::Markup => false,
+            Self::Diff | Self::Markup | Self::Markdown => false,
         }
     }
 
@@ -126,8 +133,14 @@ fn contains_ascii_ci(sorted_lower: &[&str], word: &str) -> bool {
 /// How `kind` is drawn. Desktop keeps one light and one dark palette for code in every theme
 /// (`components/chat/shiki-config.ts`).
 pub(crate) fn style_for(kind: TokenKind, theme: &Theme) -> HighlightStyle {
+    if let Some(style) = markdown::style(kind, theme) {
+        return style;
+    }
     let pair = match kind {
         TokenKind::Comment => code_colors::COMMENT,
+        TokenKind::Heading | TokenKind::Strong | TokenKind::Emphasis | TokenKind::LinkText => {
+            code_colors::INK
+        }
         TokenKind::String => code_colors::STRING,
         TokenKind::Keyword => code_colors::KEYWORD,
         TokenKind::Type => code_colors::TYPE,
@@ -162,6 +175,7 @@ pub(crate) fn scan_tokens(code: &str, lang: Lang) -> Vec<TokenSpan> {
     match lang {
         Lang::Diff => return markup::scan_diff(code),
         Lang::Markup => return markup::scan_markup(code),
+        Lang::Markdown => return markdown::scan_markdown(code),
         _ => {}
     }
     let (bytes, len) = (code.as_bytes(), code.len());

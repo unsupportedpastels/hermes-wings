@@ -53,6 +53,18 @@ impl ToolDrawerPrefs {
         self.hides_edit(item) && item.status != ToolCallStatus::Error
     }
 
+    /// True when `item` is a landed file edit that shows its diff, which stands alone: no path
+    /// or note is drawn under it (`fallback.tsx:661-662`).
+    pub(crate) fn diff_alone(self, item: &ToolCallItem) -> bool {
+        !self.hide_code_diffs
+            && item.status == ToolCallStatus::Done
+            && is_file_edit(&item.name)
+            && item
+                .inline_diff
+                .as_deref()
+                .is_some_and(|d| !d.trim().is_empty())
+    }
+
     /// True when the raw payload is shown even beside structured output (`fallback.tsx:591`).
     pub(crate) fn shows_payload(self, item: &ToolCallItem) -> bool {
         self.technical && !self.hides_edit(item)

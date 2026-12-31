@@ -398,7 +398,7 @@ fn map_tool_row(row: &Row, fallback_id: &str, running: bool) -> ToolCallItem {
         exit_code: tool.exit_code,
         stdout: tool.stdout.clone().filter(|s| !s.is_empty()),
         stderr: tool.stderr.clone().filter(|s| !s.is_empty()),
-        inline_diff: tool.inline_diff.clone().filter(|s| !s.is_empty()),
+        inline_diff: (tool.inline_diff.as_deref()).and_then(wings_protocol::ansi::owned_diff),
         search_hits: tool.search_hits.clone(),
         clarify_qa: tool
             .clarify_qa

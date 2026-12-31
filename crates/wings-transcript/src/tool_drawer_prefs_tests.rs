@@ -119,6 +119,25 @@ fn default_prefs_keep_diff_and_hide_payload() {
 }
 
 #[test]
+fn a_landed_edit_draws_no_path_under_its_diff() {
+    let mut item = edit(ToolCallStatus::Done);
+    item.summary_lines = vec!["/srv/notes/x".into()];
+    assert_eq!(
+        drawer_sections(&item, false, ToolDrawerPrefs::default()),
+        [S::Diff]
+    );
+    let mut found = Vec::new();
+    super::super::visit_open_drawer(&item, |t| found.push(t.to_owned()));
+    assert_eq!(found, ["old", "new", "more", "ctx"]);
+    super::super::visit_drawer_search_text(&item, true, |t| found.push(t.to_owned()));
+    assert!(!found.iter().any(|t| t.contains("/srv")));
+    item.status = ToolCallStatus::Error;
+    assert_eq!(drawer_sections(&item, false, HIDE), [S::Summary]);
+    let prefs = ToolDrawerPrefs::default();
+    assert_eq!(drawer_sections(&item, false, prefs), [S::Diff, S::Summary]);
+}
+
+#[test]
 fn hide_code_diffs_folds_edits_but_keeps_failure_explanations() {
     for name in ["edit_file", "patch", "write_file"] {
         for (status, folded) in [

@@ -713,3 +713,6 @@ fn drag_across_sparse_table_preserves_empty_columns_and_rows(cx: &mut gpui::Test
         "BEGIN\ncat\tdog\tbird\nA\t\tB\n\tC\t\n\t\t\nZ\tY\tX\nEND"
     );
 }
+
+#[path = "clean_diff_tests.rs"]
+mod clean_diff_tests;

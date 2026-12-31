@@ -10,7 +10,7 @@ pub(super) fn is_constant(lang: Lang, word: &str) -> bool {
         Lang::Js => matches!(word, "true" | "false" | "null" | "undefined"),
         Lang::Python => matches!(word, "True" | "False" | "None" | "self" | "cls"),
         Lang::Json | Lang::Toml | Lang::Yaml => lang.is_keyword(word),
-        Lang::Shell | Lang::Sql | Lang::Diff | Lang::Markup => false,
+        Lang::Shell | Lang::Sql | Lang::Diff | Lang::Markup | Lang::Markdown => false,
     }
 }
 
@@ -22,7 +22,7 @@ fn is_operator(lang: Lang, b: u8) -> bool {
         Lang::Shell => b"=|<>;&".contains(&b),
         Lang::Sql => b"=+-*/%<>!".contains(&b),
         Lang::Toml => b == b'=',
-        Lang::Json | Lang::Yaml | Lang::Diff | Lang::Markup => false,
+        Lang::Json | Lang::Yaml | Lang::Diff | Lang::Markup | Lang::Markdown => false,
     }
 }
 

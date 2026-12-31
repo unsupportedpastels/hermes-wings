@@ -194,6 +194,15 @@ pub(crate) fn visible_summary_lines(item: &ToolCallItem) -> &[String] {
     &item.summary_lines
 }
 
+/// The summary lines drawn under `prefs`.
+fn shown_summary(item: &ToolCallItem, prefs: ToolDrawerPrefs) -> &[String] {
+    if prefs.diff_alone(item) {
+        &[]
+    } else {
+        visible_summary_lines(item)
+    }
+}
+
 /// Returns `true` when `item.summary_lines` should be shown without duplicating `stdout`,
 /// `stderr`, or `inline_diff`.
 #[cfg(test)]
@@ -405,7 +414,11 @@ pub(crate) fn visit_drawer_search_text<'a>(
         emit(q);
         emit(a);
     }
-    for line in visible_summary_lines(item) {
+    let prefs = ToolDrawerPrefs {
+        hide_code_diffs: !show_diff,
+        technical: false,
+    };
+    for line in shown_summary(item, prefs) {
         emit(line);
     }
 }
@@ -632,10 +645,7 @@ fn drawer_sections_with_result(
                 .iter()
                 .any(|(q, a)| !q.trim().is_empty() || !a.trim().is_empty()),
         ),
-        (
-            S::Summary,
-            detail && !visible_summary_lines(item).is_empty(),
-        ),
+        (S::Summary, detail && !shown_summary(item, prefs).is_empty()),
     ];
     let mut sections: Vec<S> = candidates
         .into_iter()
@@ -681,7 +691,7 @@ pub(super) fn is_display_clamped(item: &ToolCallItem, prefs: ToolDrawerPrefs) ->
         return true;
     }
     let mut sum_chars = 0usize;
-    for line in visible_summary_lines(item) {
+    for line in shown_summary(item, prefs) {
         sum_chars = sum_chars.saturating_add(line.chars().count());
         if sum_chars > MAX_RENDER_CHARS {
             return true;
@@ -757,7 +767,7 @@ pub(crate) fn build_rich_sections_with_prefs(
                 surface(build_clarify_qa(&item.clarify_qa, theme)).into_any_element()
             }
             DrawerSection::Summary => {
-                surface(build_summary(visible_summary_lines(item), cap)).into_any_element()
+                surface(build_summary(shown_summary(item, prefs), cap)).into_any_element()
             }
             DrawerSection::RawJson => {
                 let args = item

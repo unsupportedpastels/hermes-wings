@@ -12,7 +12,8 @@ use wings_ui::scale::px;
 
 use super::tool_drawer_rich::tool_styled_text;
 use crate::model::ToolCallItem;
-use crate::syntax::{code_ink, highlight_lines_data, is_known_language};
+use crate::syntax::code_ink;
+use crate::syntax::markdown::{file_language, highlight_file_lines};
 
 /// Tallest the diff grows before it scrolls (`max-h-[12rem]`).
 const DIFF_MAX_HEIGHT_PX: f32 = 192.0;
@@ -111,24 +112,41 @@ fn exceeds_highlight_budget(raw: &str, line_count: usize) -> bool {
     raw.len() > MAX_HIGHLIGHT_CHARS || line_count > MAX_HIGHLIGHT_LINES
 }
 
+/// The file `item` edited: named by its arguments, its result (`fallback-model/index.ts:71`) or
+/// the diff's own header.
+pub(crate) fn edited_path(item: &ToolCallItem) -> Option<String> {
+    const KEYS: [&str; 4] = ["path", "file", "filepath", "resolved_path"];
+    tool_arg_text(item.args_json.as_deref(), &KEYS[..3])
+        .or_else(|| tool_arg_text(item.result_json.as_deref(), &KEYS))
+        .or_else(|| header_path(item.inline_diff.as_deref()?).map(str::to_owned))
+}
+
+fn header_path(diff: &str) -> Option<&str> {
+    let path = diff
+        .lines()
+        .take_while(|l| !l.starts_with("@@"))
+        .find_map(|l| {
+            l.strip_prefix("+++ ")
+                .or_else(|| l.split_once(" \u{2192} ").map(|(_, to)| to))
+        })?
+        .trim();
+    let path = path.strip_prefix("b/").unwrap_or(path);
+    (!path.is_empty() && path != "?").then_some(path)
+}
+
 /// Builds the scrolling diff of `item`, in the file's own syntax colors when they are known
 /// and within Desktop's highlight budget (`diff-lines.tsx:590-661`).
 pub(super) fn build_diff(id: ElementId, item: &ToolCallItem, theme: &Theme) -> Stateful<Div> {
     let raw = item.inline_diff.as_deref().unwrap_or_default();
     let rows = diff_rows(raw);
 
-    let path = tool_arg_text(item.args_json.as_deref(), &["path", "file", "filepath"]);
     let lang = (!exceeds_highlight_budget(raw, rows.len()))
-        .then(|| {
-            path.as_deref()
-                .and_then(|p| p.rsplit_once('.'))
-                .map(|(_, ext)| ext)
-                .filter(|ext| is_known_language(ext))
-        })
-        .flatten();
-    let code = if lang.is_some() {
+        .then(|| edited_path(item))
+        .flatten()
+        .and_then(|path| file_language(&path));
+    let code = if let Some(lang) = lang {
         let joined: Vec<&str> = rows.iter().map(|(_, text)| *text).collect();
-        highlight_lines_data(&joined.join("\n"), lang, theme)
+        highlight_file_lines(&joined.join("\n"), lang, theme)
     } else {
         rows.iter()
             .map(|(_, text)| (SharedString::from((*text).to_owned()), Vec::new()))
@@ -217,6 +235,25 @@ mod tests {
             assert_eq!(el.style().overflow.y, Some(Overflow::Scroll));
             assert!(el.style().border_color.is_none() && el.style().background.is_none());
         }
+    }
+
+    #[test]
+    fn the_edited_file_is_known_without_arguments() {
+        let mut item = ToolCallItem {
+            inline_diff: Some("a//srv/a.md \u{2192} b//srv/a.md\n@@ -1 +1 @@\n+# a".into()),
+            ..ToolCallItem::default()
+        };
+        assert_eq!(edited_path(&item).as_deref(), Some("/srv/a.md"));
+        assert_eq!(
+            header_path("--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@"),
+            Some("x.rs")
+        );
+        assert_eq!(header_path("a/? \u{2192} b/?\n@@ -1 +1 @@"), None);
+        assert_eq!(header_path("@@ -1 +1 @@\n a \u{2192} b.rs"), None);
+        item.result_json = Some(r#"{"resolved_path":"/srv/b.rs"}"#.into());
+        assert_eq!(edited_path(&item).as_deref(), Some("/srv/b.rs"));
+        item.args_json = Some(r#"{"path":"c.py"}"#.into());
+        assert_eq!(edited_path(&item).as_deref(), Some("c.py"));
     }
 
     #[test]
