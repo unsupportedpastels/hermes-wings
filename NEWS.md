@@ -2,6 +2,11 @@
 
 Newest first. Add a new numbered section when publishing changes under `crates/`.
 
+## Update 9 — 2026-12-31
+
+- When an agent edits a file, the chat shows the changed lines in color, with the number of lines added and removed, instead of stray codes.
+- Output from commands and tools in the chat no longer shows those stray codes either.
+
 ## Update 8 — 2026-12-30
 
 - Open Layouts from the View menu, from the command palette, or with Cmd+Shift+\ (Ctrl+Shift+\ on Windows and Linux).
