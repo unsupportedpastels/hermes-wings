@@ -164,3 +164,32 @@ fn the_box_shows_counts_and_finds_selects_and_copies_clean_text(cx: &mut gpui::T
         .unwrap();
     assert_eq!(marks, 1);
 }
+
+#[test]
+fn colored_tool_output_is_drawn_found_and_copied_plain() {
+    let out = "\x1b[32mbuild\x1b[0m finished without errors";
+    let plain = "build finished without errors";
+    for (name, result, hits) in [
+        ("terminal", json!({"output": out, "exit_code": 0}), 1),
+        ("execute_code", json!({"stdout": out, "stderr": out}), 2),
+        ("execute_code", json!(out), 1),
+        ("custom_tool", json!({"content": out}), 1),
+    ] {
+        let mut chat = Chat::default();
+        let done =
+            json!({"tool_id": "o1", "name": name, "args": {"command": "make"}, "result": result});
+        chat.receive(&json!({"type": "tool.complete", "payload": done}));
+        let messages = projected(&chat);
+        let item = &messages[0].tool_calls[0];
+        let shown = [&item.stdout, &item.stderr].into_iter().flatten();
+        let shown: Vec<&String> = shown.chain(&item.summary_lines).collect();
+        assert!(shown.iter().any(|t| *t == plain), "{name}: {shown:?}");
+        assert!(
+            shown.iter().all(|t| !t.contains("32m")),
+            "{name}: {shown:?}"
+        );
+        assert_eq!(search_messages(&messages, plain).len(), hits, "{name}");
+        let copied = tool_copy_payload(item).unwrap().1;
+        assert!(copied.starts_with(plain), "{name}: {copied:?}");
+    }
+}

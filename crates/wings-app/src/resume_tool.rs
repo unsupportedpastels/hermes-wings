@@ -12,7 +12,9 @@ pub(crate) use rows::{
 };
 
 fn map_tool_row(row: &Row, id: &str) -> ToolCallItem {
-    super::map_tool_row(row, id, row.streaming)
+    let mut item = super::map_tool_row(row, id, row.streaming);
+    rows::drop_terminal_codes(&mut item);
+    item
 }
 
 // Only tool.start supplies this clock. Stored rows may have no result either,

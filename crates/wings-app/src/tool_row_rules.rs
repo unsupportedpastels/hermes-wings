@@ -22,6 +22,17 @@ pub(crate) fn map_tool_rows(row: &Row, id: &str) -> Vec<ToolCallItem> {
     parts.map(part).collect()
 }
 
+/// Drops terminal color codes from what a call printed, so the drawer, Find and Copy all read the
+/// same plain text. Desktop colors `terminal` and `execute_code` output (`tool/fallback.tsx:888`).
+pub(crate) fn drop_terminal_codes(item: &mut ToolCallItem) {
+    let streams = [&mut item.stdout, &mut item.stderr].into_iter().flatten();
+    for text in streams.chain(&mut item.summary_lines) {
+        if wings_protocol::ansi::has_ansi(text) {
+            *text = wings_protocol::ansi::strip_ansi(text);
+        }
+    }
+}
+
 /// The stored call a drawn row belongs to: labelled rows are `<call>:<index>`.
 pub(crate) fn call_of(item_id: &str) -> &str {
     match item_id.rsplit_once(':') {

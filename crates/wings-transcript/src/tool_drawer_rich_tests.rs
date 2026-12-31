@@ -27,8 +27,12 @@ fn strip_ansi_csi_removes_escape_sequences_and_keeps_utf8() {
     assert_eq!(strip_ansi_csi("a\x1b[2Kb\x1b[?25hc"), "abc");
     assert_eq!(strip_ansi_csi("tail\x1b[38;5"), "tail");
     assert_eq!(strip_ansi_csi("\x1b[0m"), "");
-    // Lone ESC not starting a CSI sequence stays intact.
-    assert_eq!(strip_ansi_csi("x\x1by"), "x\x1by");
+    // Other escape sequences go too, as in Desktop's `stripAnsi` (apps/shared/src/ansi.ts).
+    assert_eq!(strip_ansi_csi("x\x1by"), "x");
+    assert_eq!(
+        strip_ansi_csi("\x1b]8;;https://example.test\x07link\x1b]8;;\x07"),
+        "link"
+    );
 }
 
 #[test]

@@ -406,8 +406,14 @@ impl Client {
         self.slash_rpc(kind, "slash.exec", params);
     }
 
+    /// Adds a note to the chat. Slash output from the backend can carry terminal colors, which
+    /// are dropped (`use-prompt-actions/index.ts:415-419`).
     pub(super) fn sys(&mut self, msg: impl Into<String>) {
-        self.chat.push("system", msg.into());
+        let mut msg = msg.into();
+        if crate::ansi::has_ansi(&msg) {
+            msg = crate::ansi::strip_ansi(&msg);
+        }
+        self.chat.push("system", msg);
     }
 
     fn rpc_with_aliases(&mut self, seen: Vec<String>, f: impl FnOnce(&mut Self)) {

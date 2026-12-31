@@ -52,35 +52,9 @@ fn exceeds_chars(s: &str, max_chars: usize) -> bool {
     s.len() > max_chars && s.char_indices().nth(max_chars).is_some()
 }
 
-/// Strips ANSI CSI (`ESC [ ... final`) escape sequences while preserving all UTF-8 text.
+/// Strips terminal escape sequences while preserving all UTF-8 text.
 pub(crate) fn strip_ansi_csi(input: &str) -> String {
-    if !input.contains('\x1b') {
-        return input.to_owned();
-    }
-    let bytes = input.as_bytes();
-    let mut out = String::with_capacity(input.len());
-    let mut copy_start = 0usize;
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'\x1b' && bytes.get(i + 1) == Some(&b'[') {
-            out.push_str(&input[copy_start..i]);
-            i += 2;
-            while i < bytes.len() && matches!(bytes[i], 0x30..=0x3f) {
-                i += 1;
-            }
-            while i < bytes.len() && matches!(bytes[i], 0x20..=0x2f) {
-                i += 1;
-            }
-            if i < bytes.len() && matches!(bytes[i], 0x40..=0x7e) {
-                i += 1;
-            }
-            copy_start = i;
-        } else {
-            i += 1;
-        }
-    }
-    out.push_str(&input[copy_start..]);
-    out
+    wings_protocol::ansi::plain_text(input).into_owned()
 }
 
 fn has_text(opt: &Option<String>) -> bool {

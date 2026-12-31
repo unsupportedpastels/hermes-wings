@@ -430,3 +430,31 @@ fn slash_send_allowed_during_pending_approval_when_not_busy_and_guards_blockers(
         assert!(rx.try_recv().is_err(), "unexpected rpc for blocker {case}");
     }
 }
+
+#[test]
+fn slash_output_drops_terminal_colors() {
+    let (mut c, mut rx) = online(true);
+    for (reply, want) in [
+        (
+            json!({"type": "exec", "output": "\x1b[1;31mUnknown command\x1b[0m"}),
+            "/status\nUnknown command",
+        ),
+        (
+            json!({"output": "\x1b[32mready\x1b[0m", "warning": "\x1b[33mold\x1b[0m"}),
+            "/status\nwarning: old\nready",
+        ),
+        (
+            json!({"output": "keep [31m as typed"}),
+            "/status\nkeep [31m as typed",
+        ),
+    ] {
+        assert!(c.execute_slash("/status".into()));
+        let (id, method, _) = next_rpc(&mut rx);
+        assert_eq!(method, "slash.exec");
+        c.event(Event::Result {
+            id,
+            result: Ok(reply),
+        });
+        assert_eq!(c.chat.rows.last().unwrap().text, want);
+    }
+}
