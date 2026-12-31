@@ -83,7 +83,7 @@ impl WorkspaceChanges {
 
 fn may_write(payload: &Value) -> bool {
     let diff = payload["inline_diff"].as_str();
-    if diff.is_some_and(|d| !d.trim().is_empty()) {
+    if diff.is_some_and(|d| !crate::ansi::clean_diff(d).trim().is_empty()) {
         return true;
     }
     let name = ["name", "tool_name", "tool"]

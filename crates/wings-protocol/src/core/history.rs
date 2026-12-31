@@ -66,6 +66,8 @@ mod tests;
 #[cfg(test)]
 mod tests_audit;
 #[cfg(test)]
+mod tests_clean_diff;
+#[cfg(test)]
 mod tests_graft;
 #[cfg(test)]
 mod tests_media;

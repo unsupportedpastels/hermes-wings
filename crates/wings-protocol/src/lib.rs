@@ -3,6 +3,7 @@
 //! This crate has zero dependency on GPUI and is the sole crate permitted to open network sockets
 //! or HTTP connections.
 
+pub mod ansi;
 pub mod api;
 pub mod chat_items;
 pub mod core;

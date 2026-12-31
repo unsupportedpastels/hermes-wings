@@ -52,7 +52,8 @@ pub(super) fn absorb(row: &mut Row, content: &str) {
         return;
     };
     fresh.duration_ms = fresh.duration_ms.or(old.duration_ms);
-    fresh.inline_diff = fresh.inline_diff.or(old.inline_diff);
+    let held = || old.inline_diff.as_deref().and_then(crate::ansi::owned_diff);
+    fresh.inline_diff = fresh.inline_diff.take().or_else(held);
     fresh.local_device |= old.local_device;
     fresh.labels = old.labels;
     fresh.full_output = true;

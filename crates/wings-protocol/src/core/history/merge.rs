@@ -61,10 +61,8 @@ pub(super) fn transfer_tool_meta(target: &mut Row, dur: Option<u64>, diff: Optio
         if pt.duration_ms.is_none() && dur.is_some() {
             pt.duration_ms = dur;
         }
-        if pt.inline_diff.is_none()
-            && let Some(d) = diff
-        {
-            pt.inline_diff = Some(d.to_owned());
+        if pt.inline_diff.is_none() {
+            pt.inline_diff = diff.and_then(crate::ansi::owned_diff);
         }
     }
 }

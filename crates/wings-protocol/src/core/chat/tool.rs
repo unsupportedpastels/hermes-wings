@@ -3,6 +3,7 @@ use super::{
     Chat, Row, RowMedia, SearchHit, ToolData, ToolIndex, body, generated_image_from_value, pretty,
     row_sig,
 };
+use crate::ansi;
 use crate::core::*;
 
 #[path = "tool_result.rs"]
@@ -59,10 +60,7 @@ fn inline_diff_from_display_metadata(v: &Value) -> Option<String> {
     }
     let display = parse_obj(v)?;
     let meta = parse_obj(&display["tool_result_metadata"])?;
-    meta["inline_diff"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+    ansi::owned_diff(meta["inline_diff"].as_str()?)
 }
 
 impl ToolIndex {
@@ -271,6 +269,7 @@ impl Chat {
             text.push('\n');
             text.push_str(&pretty(&p["args"]));
         }
+        let top_diff = ansi::owned_diff(field(p, "inline_diff"));
         if done {
             let output = if history {
                 if p["content"].is_null() {
@@ -287,8 +286,9 @@ impl Chat {
                 text.push_str("\n\n");
                 text.push_str(&output);
             }
-            let diff = field(p, "inline_diff");
-            if !diff.is_empty() && !(reused_settled_text && prev_has_diff) {
+            if let Some(diff) = &top_diff
+                && !(reused_settled_text && prev_has_diff)
+            {
                 text.push('\n');
                 text.push_str(diff);
             }
@@ -418,8 +418,8 @@ impl Chat {
         {
             meta.duration_ms = Some(((s * 1000.).round() as u64).max(1));
         }
-        if !field(p, "inline_diff").is_empty() {
-            meta.inline_diff = Some(field(p, "inline_diff").to_owned());
+        if top_diff.is_some() {
+            meta.inline_diff = top_diff;
         } else if meta.inline_diff.is_none()
             && let Some(diff) = inline_diff_from_display_metadata(&p["display_metadata"])
         {
@@ -457,13 +457,8 @@ impl Chat {
                 {
                     meta.stderr = Some(err.to_owned());
                 }
-                if meta.inline_diff.is_none()
-                    && let Some(d) = obj["inline_diff"]
-                        .as_str()
-                        .or_else(|| obj["diff"].as_str())
-                        .filter(|s| !s.is_empty())
-                {
-                    meta.inline_diff = Some(d.to_owned());
+                if meta.inline_diff.is_none() {
+                    meta.inline_diff = ansi::result_diff(obj);
                 }
                 if meta.name != "web_search"
                     && let Some(arr) = obj["results"]

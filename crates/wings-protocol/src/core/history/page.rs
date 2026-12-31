@@ -298,7 +298,7 @@ pub(super) fn parse(
                 }
                 if preview {
                     let clen = field(msg, "content").len();
-                    let diff = field(msg, "inline_diff");
+                    let diff = crate::ansi::clean_diff(field(msg, "inline_diff"));
                     let diff_len = if diff.is_empty() { 0 } else { diff.len() + 1 };
                     row.preview = Some(row.text.len().saturating_sub(clen + diff_len));
                     row.text.push_str(PREVIEW_SUFFIX);
